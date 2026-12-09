@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
+import 'package:XL/pages/collect/collect_controller.dart';
 import 'package:XL/theme/glass/lu_glass_kit.dart';
 import 'package:XL/theme/glass/lu_glass_tokens.dart';
 import 'package:XL/theme/lu_glass.dart';
@@ -33,6 +34,18 @@ class LuV2Shell extends StatefulWidget {
 
 class _LuV2ShellState extends State<LuV2Shell> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 追番库是懒加载的：老收藏页在自己的 initState 里 loadCollectibles()。
+    // v2 的媒体库和「在看」都读同一份数据，在壳这里拉一次，
+    // 两个页签都拿得到；放在单个页里的话另一个页签就是空的。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      inject<CollectController>().loadCollectibles();
+    });
+  }
 
   static const List<_V2Tab> _tabs = <_V2Tab>[
     _V2Tab(

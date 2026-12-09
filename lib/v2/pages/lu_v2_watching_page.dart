@@ -25,7 +25,7 @@ class LuV2WatchingPage extends StatelessWidget {
       actions: [
         LuV2GlassAction(
           icon: Icons.history_rounded,
-          onTap: () {},
+          onTap: () => context.pushNamed('/history'),
           tooltip: '观看历史',
         ),
       ],

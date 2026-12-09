@@ -42,7 +42,7 @@ class _LuV2MediaPageState extends State<LuV2MediaPage> {
       actions: [
         LuV2GlassAction(
           icon: Icons.search_rounded,
-          onTap: () {},
+          onTap: () => context.pushNamed('/v2/search'),
           tooltip: '搜索',
         ),
         LuV2GlassAction(
