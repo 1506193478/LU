@@ -64,14 +64,16 @@ abstract final class LuBackground {
   /// 不会因为页面 setState 而重建，所以必须走 notifier。
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
+  // 默认底色换成「油画」：玻璃的观感来自背景被折射，
+  // 原来的 aurora/night 饱和度压在 0.3 左右，玻璃贴上去是灰板。
   static const SettingKey<String> _lightKey = SettingKey<String>(
     'lu.bg.light',
-    'aurora',
+    'oil_light',
     group: SettingGroup.theme,
   );
   static const SettingKey<String> _darkKey = SettingKey<String>(
     'lu.bg.dark',
-    'night',
+    'oil',
     group: SettingGroup.theme,
   );
   static const SettingKey<String> _imageKey = SettingKey<String>(
@@ -309,6 +311,55 @@ abstract final class LuBackground {
         LuBgOrb(dx: 0.50, dy: 0.44, radius: 0.44, color: Color(0xFFC8E8D4), strength: 0.07),
       ],
     ),
+    // ── 油画 ──────────────────────────────────────────────────────────
+    //
+    // 这套是给液态玻璃用的，不是给普通页面用的。
+    //
+    // 上面所有预设的饱和度都压在 0.24~0.42 —— 那是「拟态/白卡」时代的
+    // 安全值，浅色块压在内容后面不会抢戏。但玻璃的观感来自「背景被折射」，
+    // 背景太平，玻璃就是灰板。
+    //
+    // 这套把三团主色拉到 0.62~0.72，并且刻意让它们**不均匀分布**
+    // （左上紫、右侧青、左下橙），加上底色本身三段有明暗差，
+    // 玻璃边缘才会出现真正的色散和镜面高光。
+    //
+    // 参照：CapyPlayer 的 onboarding 底图（手绘油画，同一种思路）。
+    LuBgPreset(
+      id: 'oil',
+      name: '油画',
+      dark: true,
+      colors: <Color>[
+        Color(0xFF1A1430),
+        Color(0xFF0E1A2A),
+        Color(0xFF221428),
+        Color(0xFF0A0C14),
+      ],
+      orbs: <LuBgOrb>[
+        LuBgOrb(dx: 0.16, dy: 0.08, radius: 0.58, color: Color(0xFF7B5BFF), strength: 0.70),
+        LuBgOrb(dx: 0.88, dy: 0.30, radius: 0.54, color: Color(0xFF00C2B2), strength: 0.62),
+        LuBgOrb(dx: 0.10, dy: 0.74, radius: 0.56, color: Color(0xFFFF7A3D), strength: 0.58),
+        LuBgOrb(dx: 0.84, dy: 0.90, radius: 0.50, color: Color(0xFFE0489A), strength: 0.46),
+        LuBgOrb(dx: 0.48, dy: 0.42, radius: 0.40, color: Color(0xFF6FD8FF), strength: 0.24),
+      ],
+    ),
+    LuBgPreset(
+      id: 'oil_light',
+      name: '油画（浅）',
+      dark: false,
+      colors: <Color>[
+        Color(0xFFEFE8FF),
+        Color(0xFFE2F2FF),
+        Color(0xFFFFE8DC),
+        Color(0xFFF6E6F2),
+      ],
+      orbs: <LuBgOrb>[
+        LuBgOrb(dx: 0.16, dy: 0.08, radius: 0.58, color: Color(0xFF8F76FF), strength: 0.52),
+        LuBgOrb(dx: 0.88, dy: 0.30, radius: 0.54, color: Color(0xFF3ED8C8), strength: 0.46),
+        LuBgOrb(dx: 0.10, dy: 0.74, radius: 0.56, color: Color(0xFFFF9A5C), strength: 0.44),
+        LuBgOrb(dx: 0.84, dy: 0.90, radius: 0.50, color: Color(0xFFF26FAE), strength: 0.34),
+        LuBgOrb(dx: 0.48, dy: 0.42, radius: 0.40, color: Color(0xFFFFFFFF), strength: 0.30),
+      ],
+    ),
   ];
 
   static List<LuBgPreset> presetsFor(bool dark) =>
@@ -327,7 +378,7 @@ abstract final class LuBackground {
     // 存的是另一套主题的 id（手改设置或版本迁移），退回该主题的默认。
     final LuBgPreset p = byId(id);
     if (p.dark != dark) {
-      return dark ? 'night' : 'aurora';
+      return dark ? 'oil' : 'oil_light';
     }
     return p.id;
   }

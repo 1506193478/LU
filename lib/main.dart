@@ -10,6 +10,7 @@ import 'package:XL/bean/settings/theme_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:XL/services/deep_links/app_deep_links.dart';
 import 'package:XL/services/storage/storage.dart';
+import 'package:XL/services/theme/lu_background.dart';
 import 'package:XL/services/download/download_directory_service.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -76,10 +77,12 @@ void main() async {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
     await GStorage.init();
-    // 三个互相独立的初始化并行跑：通知欢迎语、后台播放迁移、原生崩溃日志收集。
+    // 四个互相独立的初始化并行跑：通知欢迎语、后台播放迁移、底色迁移、
+    // 原生崩溃日志收集。
     await Future.wait(<Future<void>>[
       LuNotificationCenter.instance.seedIfNeeded(429),
       _migrateBackgroundPlayback(),
+      _migrateOilBackdrop(),
       _collectNativeCrashLog(),
     ]);
   } catch (e) {
@@ -214,3 +217,34 @@ Future<void> _collectNativeCrashLog() async {
     // 收集失败不影响启动。
   }
 }
+
+/// 一次性迁移：把默认底色换成「油画」。
+///
+/// 背景从「拟态安全色」（饱和度 0.3 左右的浅色块）换成高饱和色斑，
+/// 是为了让液态玻璃有东西可折射 —— 旧底色上玻璃就是一块灰板。
+///
+/// 只覆盖**用户从没主动改过**的情况（存的值还是旧默认值），
+/// 用户自己选过的预设不动。老用户可以在「外观 → 背景」里改回去。
+Future<void> _migrateOilBackdrop() async {
+  try {
+    if (GStorage.getSetting(_oilBackdropMigrated)) return;
+    const Set<String> legacyDefaults = <String>{'aurora', 'night'};
+    if (legacyDefaults.contains(LuBackground.presetIdFor(true))) {
+      await LuBackground.setPreset(true, 'oil');
+    }
+    if (legacyDefaults.contains(LuBackground.presetIdFor(false))) {
+      await LuBackground.setPreset(false, 'oil_light');
+    }
+    await GStorage.putSetting(_oilBackdropMigrated, true);
+  } catch (_) {
+    // 迁移失败不影响启动，下次启动重试。
+  }
+}
+
+/// 迁移标记。放在这里而不是 SettingsKeys：它只服务一次性迁移，
+/// 没有设置页会读它。
+const SettingKey<bool> _oilBackdropMigrated = SettingKey<bool>(
+  'lu.bg.oilMigrated',
+  false,
+  group: SettingGroup.theme,
+);

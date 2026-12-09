@@ -5,6 +5,8 @@ import 'package:XL/bean/widget/image_preview.dart';
 import 'package:XL/pages/collect/collect_module.dart';
 import 'package:XL/pages/emby/emby_module.dart';
 import 'package:XL/pages/index_page.dart';
+import 'package:XL/v2/lu_v2_module.dart';
+import 'package:XL/v2/settings/lu_v2_settings_module.dart';
 import 'package:XL/pages/info/info_module.dart';
 import 'package:XL/pages/init_page.dart';
 import 'package:XL/pages/my/my_module.dart';
@@ -105,6 +107,8 @@ final indexModule = createModule(
           ),
         ),
       )
+      ..module(luV2Module)
+      ..module(luV2SettingsModule)
       ..module(tabModule)
       ..module(videoModule)
       ..route(

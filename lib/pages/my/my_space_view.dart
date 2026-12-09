@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_modular/flutter_modular.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:XL/bean/dialog/dialog.dart';
@@ -8,6 +9,7 @@ import 'package:XL/bean/widget/state_presentation.dart';
 import 'package:XL/modules/my/watch_stats.dart';
 import 'package:XL/pages/my/profile_card.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:XL/v2/lu_v2_shell.dart';
 import 'package:XL/request/config/api_endpoints.dart';
 import 'package:XL/services/lu_profile.dart';
 import 'package:XL/services/notification/lu_notification_center.dart';
@@ -155,6 +157,14 @@ class _PreviewSpaceLayout extends StatelessWidget {
               title: '关于',
               value: ApiEndpoints.version,
               onTap: () => onOpen(MyDestination.about),
+            ),
+            // v2 入口：液态玻璃新壳。老页面全部保留，v2 是并行分支，
+            // 迁完一个页签换一个。
+            PvRow(
+              icon: Icons.blur_on_rounded,
+              iconColor: const Color(0xFF7B61FF),
+              title: '液态玻璃界面（v2）',
+              onTap: () => context.pushNamed(LuV2Shell.routePath),
               showDivider: false,
             ),
           ],

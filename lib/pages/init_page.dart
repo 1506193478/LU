@@ -90,6 +90,11 @@ class _InitPageState extends State<InitPage> {
       isEnabled: () => GStorage.getSetting(SettingsKeys.autoUpdate),
       checkForUpdate: () => updateController.checkUpdate(type: 'auto'),
     ));
+    // v2 壳是重构后的主界面。关掉这个开关才回落到老的四页签壳。
+    if (GStorage.getSetting(SettingsKeys.luV2Shell)) {
+      context.navigate('/v2');
+      return;
+    }
     context.navigate(
       GStorage.getSetting(SettingsKeys.defaultStartupPage) == '/tab/timeline/'
           ? '/tab/popular/'

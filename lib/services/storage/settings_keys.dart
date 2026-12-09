@@ -1056,6 +1056,49 @@ class SettingsKeys {
     group: SettingGroup.player,
   );
 
+  /// AI 字幕翻译的服务商列表，整份 JSON 数组。
+  ///
+  /// 结构对齐 CapyPlayer 的 `ai_services_v1`：每个服务商就是一组
+  /// 「OpenAI 兼容 baseUrl + apiKey + model」，所以通义 DashScope
+  /// (`https://dashscope.aliyuncs.com/compatible-mode/v1`)、智谱
+  /// (`https://open.bigmodel.cn/api/paas/v4`) 和自建 one-api 都能直接填。
+  static const aiProviders = SettingKey<String>(
+    'lu.ai.providers',
+    '[]',
+    group: SettingGroup.misc,
+  );
+
+  /// 当前选中的服务商 id。空串表示还没选。
+  static const aiActiveProvider = SettingKey<String>(
+    'lu.ai.activeProvider',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  /// 字幕翻译目标语言（BCP-47 的粗粒度代码）。
+  static const aiSubtitleTargetLang = SettingKey<String>(
+    'lu.ai.targetLang',
+    'zh',
+    group: SettingGroup.misc,
+  );
+
+  /// 打开外挂字幕时自动翻译。默认关：翻译要花 token，别默认替用户花钱。
+  static const aiSubtitleAutoTranslate = SettingKey<bool>(
+    'lu.ai.autoTranslate',
+    false,
+    group: SettingGroup.misc,
+  );
+
+  /// 是否用 v2（液态玻璃）壳作为启动界面。
+  ///
+  /// 默认开：v2 就是重构后的主界面。关掉会回到老的 `/tab/...` 四页签壳，
+  /// 用来在 v2 出问题时有一个不刷机的退路。
+  static const luV2Shell = SettingKey<bool>(
+    'lu.v2.shell',
+    true,
+    group: SettingGroup.interface,
+  );
+
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {
     return [
       for (final key in all)
