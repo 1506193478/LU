@@ -1,9 +1,12 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:XL/bean/dialog/dialog.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/theme/rex_design.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
@@ -12,15 +15,19 @@ import 'package:XL/pages/history/history_controller.dart';
 import 'package:XL/services/emby/emby_playback_builder.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/discover/watchlist_store.dart';
 
 /// 剧集 / 电影详情 —— 对齐 3.9.20 预览稿（视频 ca688619）。
 ///
-/// 版式：顶部一整块通栏大图顶到状态栏、底部渐隐进页面底色；
-/// 标题 34px 白字居中压在渐变上，下面评分行 / meta 行 / 白底播放胶囊 /
-/// 已看收藏圆钮 / 两三行简介；季下拉 + 倒正序 + 「更多」打开全集列表页；
-/// 集号圆点横滑（选中白底深字放大）+ 集卡横滑（47% 宽、白圈选中、
-/// 点集卡联动 meta / 简介 / 圆点 / 自动滚动）；最后是类似作品和
-/// 当前集媒体信息胶囊。旧版「集数按钮墙」彻底废弃。
+/// 版式（对齐参考截图）：顶部沉浸式通栏背景图、底部渐隐进页面底色；
+/// 标题优先用服务端 Logo 图（透明底片名字体），没有才退回大字排版；
+/// 下面 ★评分行 / meta 行（时长 · 日期）+ 媒体徽标（4K / HDR / 码率 /
+/// 大小…）/ 白底播放大胶囊（续播时带剩余时间）/ 动作行
+/// （已看·收藏·预告·音频·评论）/ 简介；季下拉 + 集号圆点 + 横版
+/// 剧照集卡横滑（E02·标题 + 简介 + 徽标）；最后演职员、类似作品和
+/// 当前集媒体信息。竖屏居中、横屏左对齐。
+/// 数据：列表条目先画，详情接口（People / MediaSources / Logo /
+/// RemoteTrailers）回来后补齐，拿不到也不影响打开。
 class EmbyDetailPage extends StatefulWidget {
   const EmbyDetailPage({super.key, required this.item});
 
@@ -44,6 +51,12 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   bool _overviewExpanded = false;
   bool _favorite = false;
   bool _played = false;
+
+  /// 详情接口补齐后的条目（演职员 / 媒体源 / Logo / 预告）。
+  /// 没回来之前用列表传进来的那份先画。
+  EmbyItem? _detailItem;
+
+  EmbyItem get _item => _detailItem ?? widget.item;
 
   /// 选中集的播放信息缓存：itemId -> mediaSource（可能为 null = 加载失败）。
   final Map<String, EmbyMediaSource?> _mediaCache = {};
@@ -70,6 +83,17 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
       return const _DetailData(server: null, seasons: [], similar: []);
     }
     final client = service.clientFor(server);
+    // 详情补齐（Logo / 演职员 / 媒体源徽标 / 预告外链）。失败返回
+    // null，退回列表条目，不挡页面。
+    final detail = await client.fetchItemDetail(
+      itemId: widget.item.id,
+      userId: server.userId,
+    );
+    if (detail != null && mounted) {
+      _detailItem = detail;
+      _favorite = detail.isFavorite;
+      _played = detail.played;
+    }
     var seasons = <EmbyItem>[];
     if (widget.item.isSeries) {
       try {
@@ -109,8 +133,9 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
         seasonId: seasonId,
       );
     } else {
-      // 电影、单个视频：它自己就是唯一一集。
-      episodes = [widget.item];
+      // 电影、单个视频：它自己就是唯一一集。用详情版（带媒体源，
+      // 徽标不用再等 PlaybackInfo）。
+      episodes = [_item];
     }
     // 恢复观看：上次看到第几集就选中第几集。
     final progress = inject<HistoryController>().lastWatching(
@@ -168,6 +193,12 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   /// 选中集变了就把它的媒体流信息拉回来（媒体信息胶囊用）。
   Future<void> _ensureMedia(EmbyItem episode) async {
     if (_mediaCache.containsKey(episode.id)) return;
+    // 条目自带媒体源（详情 / 单集列表带了 MediaSources）就直接用，
+    // 徽标立刻有，不必再打一发 PlaybackInfo。
+    if (episode.mediaSources.isNotEmpty) {
+      _mediaCache[episode.id] = episode.mediaSources.first;
+      return;
+    }
     _mediaCache[episode.id] = null;
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
@@ -190,13 +221,30 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     }
     if (index < 0 || index >= items.length) return;
     setState(() => _starting = true);
+    // 秒播：选中集时 _ensureMedia 已经预取过 PlaybackInfo 并进了客户端
+    // 60 秒缓存，播放器起播直接命中。这里再补一发当前集（缓存过期时
+    // 请求与路由跳转并行，播放器等的是同一份在途请求）和下一集预热。
+    final client = EmbyService.instance.clientFor(server);
+    client.prefetchPlaybackInfo(
+      itemId: items[index].id,
+      userId: server.userId,
+    );
+    if (index + 1 < items.length) {
+      client.prefetchPlaybackInfo(
+        itemId: items[index + 1].id,
+        userId: server.userId,
+      );
+    }
+    KazumiLogger().i(
+      '[Emby秒播] play tap item=${items[index].id} index=$index',
+    );
     try {
       // 走 Emby 自己的播放器，不再借番剧那条链路（弹幕/一起看/假插件）。
       await context.pushNamed(
         '/emby/player',
         arguments: EmbyPlaybackLaunch(
           server: server,
-          title: widget.item.name,
+          title: _item.name,
           episodes: items,
           initialIndex: index,
         ),
@@ -215,7 +263,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     try {
       await EmbyService.instance
           .clientFor(server)
-          .setFavorite(widget.item.id, next, userId: server.userId);
+          .setFavorite(_item.id, next, userId: server.userId);
     } catch (e) {
       KazumiLogger().w('Emby detail: set favorite failed', error: e);
       if (mounted) setState(() => _favorite = !next);
@@ -228,7 +276,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     try {
       await EmbyService.instance
           .clientFor(server)
-          .setPlayed(widget.item.id, next, userId: server.userId);
+          .setPlayed(_item.id, next, userId: server.userId);
     } catch (e) {
       KazumiLogger().w('Emby detail: set played failed', error: e);
       if (mounted) setState(() => _played = !next);
@@ -267,9 +315,17 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     if (server == null) return const SizedBox.shrink();
 
     final bool desktop = embyIsDesktop(context);
-    final double heroH = desktop ? 400 : 424;
-    final double overlap = desktop ? 190 : 196;
-    final double inset = desktop ? 24 : 20;
+    final size = MediaQuery.sizeOf(context);
+    // 竖屏居中、横屏左对齐（参考截图）。桌面窗口通常是横的，
+    // 一并走左对齐，只是内容列限宽更宽。
+    final bool landscape = size.width > size.height;
+    final double heroH = landscape
+        ? (size.height * 1.05).clamp(320.0, 540.0)
+        : (desktop ? 400 : 424);
+    final double overlap = landscape ? heroH * 0.52 : (desktop ? 190 : 196);
+    final double inset = landscape
+        ? (MediaQuery.paddingOf(context).left + 28).clamp(28.0, 64.0)
+        : (desktop ? 24 : 20);
 
     // 集数部分单独一个 Future：季切换时会换。
     final episodesFuture = _episodesFuture;
@@ -288,12 +344,13 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
               left: 0,
               right: 0,
               height: heroH,
-              child: _Hero(item: widget.item, server: server),
+              child: _Hero(item: _item, server: server),
             ),
             Padding(
               padding: EdgeInsets.only(top: heroH - overlap),
               child: _InfoColumn(
-                item: widget.item,
+                item: _item,
+                landscape: landscape,
                 server: server,
                 seasons: data.seasons,
                 similar: data.similar,
@@ -327,11 +384,11 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
       ],
     );
 
-    // 宽屏：整列限宽居中。
-    if (desktop) {
+    // 宽屏：整列限宽。横屏左对齐排版，限宽放宽到 1080。
+    if (desktop || landscape) {
       content = Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: BoxConstraints(maxWidth: landscape ? 1080 : 760),
           child: content,
         ),
       );
@@ -408,6 +465,7 @@ class _Hero extends StatelessWidget {
 class _InfoColumn extends StatelessWidget {
   const _InfoColumn({
     required this.item,
+    required this.landscape,
     required this.server,
     required this.seasons,
     required this.similar,
@@ -434,6 +492,9 @@ class _InfoColumn extends StatelessWidget {
   });
 
   final EmbyItem item;
+
+  /// 横屏左对齐 / 竖屏居中。
+  final bool landscape;
   final EmbyServer server;
   final List<EmbyItem> seasons;
   final List<EmbyItem> similar;
@@ -478,65 +539,97 @@ class _InfoColumn extends StatelessWidget {
             ? item.name
             : _currentSeasonName(seasons);
 
+        final wrapAlign =
+            landscape ? WrapAlignment.start : WrapAlignment.center;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // —— 标题（白字居中，压在渐变上）
+            // —— 标题：Logo 图优先（透明底片名字体），没有退回大字排版。
+            // 竖屏居中、横屏左对齐，都压在背景渐变上。
             Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
-              child: Text(
-                item.name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 34,
-                  fontWeight: FontWeight.w800,
-                  height: 1.1,
-                  letterSpacing: -1.2,
-                  shadows: [Shadow(color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 3))],
-                ),
+              child: _LogoTitle(
+                item: item,
+                server: server,
+                landscape: landscape,
               ),
             ),
             // —— 评分行：★ 分数 · 分级胶囊 · 类型
             const SizedBox(height: 11),
-            _RateRow(item: item),
-            // —— meta 行：时长 / 年份 / 媒体流摘要（选中集）
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              child: _RateRow(item: item, alignment: wrapAlign),
+            ),
+            // —— meta 行：时长 · 日期（选中集）
             const SizedBox(height: 10),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
-              child: _MetaRow(item: pickedItem, source: source),
+              child: _MetaRow(
+                item: pickedItem,
+                fallback: item,
+                alignment: wrapAlign,
+              ),
             ),
-            // —— 播放大按钮（白底胶囊）
+            // —— 媒体徽标：4K / HDR / FPS / 编码 / 音频 / 码率 / 大小…
+            if (embyBadgesFor(pickedItem, source: source).isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: EmbyBadgeRow(
+                  badges: embyBadgesFor(pickedItem, source: source),
+                  alignment: wrapAlign,
+                ),
+              ),
+            ],
+            // —— 播放大按钮（白底胶囊；续播时带剩余时间）
             const SizedBox(height: 16),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
-              child: _PlayButton(
-                label: episodes.length > 1
-                    ? '播放 · 第 ${picked + 1} 集'
-                    : '播放',
-                starting: playStarting,
-                onTap: () => onPlayPicked(episodes, picked),
+              child: Align(
+                alignment:
+                    landscape ? Alignment.centerLeft : Alignment.center,
+                child: SizedBox(
+                  width: landscape ? 340 : double.infinity,
+                  child: _PlayButton(
+                    label: _playLabel(episodes.length, pickedItem),
+                    starting: playStarting,
+                    onTap: () => onPlayPicked(episodes, picked),
+                  ),
+                ),
               ),
             ),
-            // —— 操作行：已看 / 收藏
+            // —— 动作行：已看 / 收藏 / 预告 / 音频 / 评论
             const SizedBox(height: 14),
-            _ActionRow(
-              played: played,
-              favorite: favorite,
-              onTogglePlayed: onTogglePlayed,
-              onToggleFavorite: onToggleFavorite,
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              child: _ActionRow(
+                played: played,
+                favorite: favorite,
+                landscape: landscape,
+                hasTrailer:
+                    (item.remoteTrailerUrl ?? '').trim().isNotEmpty,
+                audioStreams: source?.audioStreams ?? const [],
+                onTogglePlayed: onTogglePlayed,
+                onToggleFavorite: onToggleFavorite,
+                onTrailer: () => _openTrailer(context),
+                onAudio: () => _showAudioSheet(context, source),
+                onComment: () => KazumiDialog.showToast(
+                  message: 'Emby 服务端没有评论功能',
+                ),
+                item: item,
+                server: server,
+              ),
             ),
-            // —— 简介
-            if (pickedItem.overview != null &&
-                pickedItem.overview!.trim().isNotEmpty) ...[
+            // —— 简介（单集没简介时退回整部剧的）
+            if (_overviewText(pickedItem).isNotEmpty) ...[
               const SizedBox(height: 16),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: inset),
                 child: _Overview(
-                  prefix: '[${item.name} · $seasonName · 第 ${picked + 1} 集] ',
-                  text: pickedItem.overview!.trim(),
+                  prefix: episodes.length > 1
+                      ? '[${item.name} · $seasonName · 第 ${picked + 1} 集] '
+                      : '',
+                  text: _overviewText(pickedItem),
                   expanded: overviewExpanded,
                   onToggle: onToggleOverview,
                 ),
@@ -576,6 +669,12 @@ class _InfoColumn extends StatelessWidget {
                 onPick: (i) => onPick(episodes, i),
               ),
             ],
+            // —— 演职员（详情 People，有才显示）
+            if (item.people.isNotEmpty) ...[
+              const SizedBox(height: 26),
+              EmbySectionHeader(title: '演职员'),
+              _CastRail(people: item.people, server: server, inset: inset),
+            ],
             // —— 类似作品
             if (similar.isNotEmpty) ...[
               const SizedBox(height: 26),
@@ -600,15 +699,128 @@ class _InfoColumn extends StatelessWidget {
                 },
               ),
             ],
-            // —— 媒体信息（选中集）
+            // —— 媒体信息（选中集）：徽标全集 + 每条流的原始名字
             if (source != null && _streamsOf(source).isNotEmpty) ...[
               const SizedBox(height: 26),
               EmbySectionHeader(title: '媒体信息'),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: EmbyBadgeRow(
+                  badges: embyBadgesFor(pickedItem, source: source),
+                  alignment: WrapAlignment.start,
+                ),
+              ),
+              const SizedBox(height: 10),
               _MediaInfoScroll(source: source, inset: inset),
             ],
           ],
         );
       },
+    );
+  }
+
+  String _overviewText(EmbyItem pickedItem) {
+    final own = pickedItem.overview?.trim() ?? '';
+    if (own.isNotEmpty) return own;
+    return item.overview?.trim() ?? '';
+  }
+
+  /// 播放胶囊文案：续播带剩余时间（横屏截图就是这个形态，
+  /// 竖屏一并带上，信息不藏）。
+  String _playLabel(int episodeCount, EmbyItem pickedItem) {
+    final base = episodeCount > 1 ? '播放 · 第 ${picked + 1} 集' : '播放';
+    final resume = pickedItem.resumePosition;
+    final total = pickedItem.runTime;
+    if (resume == null || total == null || resume >= total) return base;
+    final remaining = total - resume;
+    final label = remaining.inHours >= 1
+        ? '剩余 ${remaining.inHours} 小时 ${remaining.inMinutes % 60} 分'
+        : '剩余 ${remaining.inMinutes} 分钟';
+    return episodeCount > 1 ? '继续播放 · 第 ${picked + 1} 集 · $label' : '继续播放 · $label';
+  }
+
+  Future<void> _openTrailer(BuildContext context) async {
+    final url = item.remoteTrailerUrl?.trim() ?? '';
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok) {
+      KazumiDialog.showToast(message: '打不开预告片链接');
+    }
+  }
+
+  /// 音频动作：列出选中集的音轨（只看信息；真正切换在播放器里，
+  /// 这里不假装能预选，避免和播放器的轨道选择打架）。
+  void _showAudioSheet(BuildContext context, EmbyMediaSource? source) {
+    final tracks = source?.audioStreams ?? const <EmbyMediaStream>[];
+    if (tracks.isEmpty) {
+      KazumiDialog.showToast(message: '没有读到音轨信息');
+      return;
+    }
+    final p = RexPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '音频',
+                style: TextStyle(
+                  color: p.inkPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '播放时在播放器里切换音轨',
+                style: TextStyle(color: p.inkTertiary, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              for (final track in tracks)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 18,
+                        color: track.isDefault ? p.accent : p.inkTertiary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          track.label,
+                          style: TextStyle(
+                            color: p.inkPrimary,
+                            fontSize: 14,
+                            fontWeight: track.isDefault
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      if (track.isDefault)
+                        Text(
+                          '默认',
+                          style:
+                              TextStyle(color: p.inkTertiary, fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -642,11 +854,190 @@ class _InfoColumn extends StatelessWidget {
 
 // ------------------------------------------------------------- 小组件
 
-/// ★ 评分 + 分级胶囊 + 类型。
-class _RateRow extends StatelessWidget {
-  const _RateRow({required this.item});
+/// 标题：服务端 Logo 图（透明底片名字体）优先，没有 / 加载失败
+/// 退回大字排版。竖屏居中、横屏左对齐。
+///
+/// Logo 图不能走 [EmbyImage]：那个组件强制铺满 + 失败画渐变占位，
+/// 透明 Logo 会被拉变形、失败时还会留一块渐变块。这里用
+/// [CachedNetworkImage] 按比例 contain，失败直接换文字标题。
+class _LogoTitle extends StatelessWidget {
+  const _LogoTitle({
+    required this.item,
+    required this.server,
+    required this.landscape,
+  });
 
   final EmbyItem item;
+  final EmbyServer server;
+  final bool landscape;
+
+  @override
+  Widget build(BuildContext context) {
+    final align = landscape ? Alignment.centerLeft : Alignment.center;
+    if (!item.hasLogo) {
+      return Align(alignment: align, child: _textTitle());
+    }
+    final maxHeight = landscape ? 104.0 : 88.0;
+    return Align(
+      alignment: align,
+      child: Semantics(
+        label: item.name,
+        image: true,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: maxHeight,
+            maxWidth: landscape ? 480 : 320,
+          ),
+          child: CachedNetworkImage(
+            imageUrl: embyLogoUrl(
+              serverUrl: server.url,
+              itemId: item.logoItemId,
+              accessToken: server.accessToken,
+              tag: item.effectiveLogoTag,
+            ),
+            httpHeaders: embyAuthHeaders(server),
+            fit: BoxFit.contain,
+            alignment: landscape ? Alignment.centerLeft : Alignment.center,
+            // 加载中先占住高度，避免标题区跳动；失败退回文字。
+            placeholder: (_, _) => SizedBox(height: maxHeight * 0.72),
+            errorWidget: (_, _, _) => _textTitle(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _textTitle() {
+    return Text(
+      item.name,
+      textAlign: landscape ? TextAlign.left : TextAlign.center,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: landscape ? 40 : 34,
+        fontWeight: FontWeight.w800,
+        height: 1.1,
+        letterSpacing: -1.2,
+        shadows: const [
+          Shadow(color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 3)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 演职员横滑：圆头像 + 名字 + 角色。没头像的给首字占位。
+class _CastRail extends StatelessWidget {
+  const _CastRail({
+    required this.people,
+    required this.server,
+    required this.inset,
+  });
+
+  final List<EmbyPerson> people;
+  final EmbyServer server;
+  final double inset;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = RexPalette.of(context);
+    // 演员在前、导演等在后，最多 20 个，免得整页被客串名单占满。
+    final sorted = [...people]
+      ..sort((a, b) {
+        int rank(EmbyPerson person) => switch (person.type) {
+              'Actor' => 0,
+              'GuestStar' => 1,
+              'Director' => 2,
+              _ => 3,
+            };
+        return rank(a).compareTo(rank(b));
+      });
+    final shown = sorted.take(20).toList();
+    return SizedBox(
+      height: 118,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        itemCount: shown.length,
+        itemBuilder: (context, index) {
+          final person = shown[index];
+          final hasImage = person.id.isNotEmpty &&
+              (person.primaryImageTag ?? '').isNotEmpty;
+          return Padding(
+            padding: EdgeInsets.only(right: index == shown.length - 1 ? 0 : 14),
+            child: SizedBox(
+              width: 72,
+              child: Column(
+                children: [
+                  ClipOval(
+                    child: SizedBox(
+                      width: 62,
+                      height: 62,
+                      child: hasImage
+                          ? EmbyImage(
+                              url: embyImageUrl(
+                                serverUrl: server.url,
+                                itemId: person.id,
+                                accessToken: server.accessToken,
+                                maxHeight: 200,
+                                tag: person.primaryImageTag,
+                              ),
+                              headers: embyAuthHeaders(server),
+                            )
+                          : ColoredBox(
+                              color: p.surfaceSunken,
+                              child: Center(
+                                child: Text(
+                                  person.name.isEmpty
+                                      ? '?'
+                                      : String.fromCharCode(person.name.runes.first),
+                                  style: TextStyle(
+                                    color: p.inkSecondary,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    person.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: p.inkPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (person.role.isNotEmpty)
+                    Text(
+                      person.role,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: p.inkTertiary, fontSize: 11),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// ★ 评分 + 分级胶囊 + 类型。
+class _RateRow extends StatelessWidget {
+  const _RateRow({required this.item, this.alignment = WrapAlignment.center});
+
+  final EmbyItem item;
+  final WrapAlignment alignment;
 
   @override
   Widget build(BuildContext context) {
@@ -689,7 +1080,7 @@ class _RateRow extends StatelessWidget {
     ];
     if (chips.isEmpty) return const SizedBox.shrink();
     return Wrap(
-      alignment: WrapAlignment.center,
+      alignment: alignment,
       spacing: 8,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -698,24 +1089,32 @@ class _RateRow extends StatelessWidget {
   }
 }
 
-/// meta 行：时长 · 年份 · 媒体流摘要（4K / HDR / fps…）。
+/// meta 行：时长 · 日期。画质类信息（4K / SDR / FPS / 大小…）
+/// 走下面的徽标行，这里只放文字 meta，和参考截图一致。
 class _MetaRow extends StatelessWidget {
-  const _MetaRow({required this.item, required this.source});
+  const _MetaRow({
+    required this.item,
+    required this.fallback,
+    this.alignment = WrapAlignment.center,
+  });
 
+  /// 选中集（时长看它的）。
   final EmbyItem item;
-  final EmbyMediaSource? source;
+
+  /// 整部剧 / 电影本体（日期优先看它的，单集首播日不一定准）。
+  final EmbyItem fallback;
+  final WrapAlignment alignment;
 
   @override
   Widget build(BuildContext context) {
     final p = RexPalette.of(context);
     final parts = <String>[
       if (item.runTime != null) _formatRuntime(item.runTime!),
-      if (item.productionYear != null) '${item.productionYear}',
-      ..._mediaChips(source),
+      if (_dateLabel() != null) _dateLabel()!,
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Wrap(
-      alignment: WrapAlignment.center,
+      alignment: alignment,
       spacing: 10,
       runSpacing: 6,
       children: [
@@ -732,17 +1131,14 @@ class _MetaRow extends StatelessWidget {
     );
   }
 
-  List<String> _mediaChips(EmbyMediaSource? source) {
-    if (source == null) return const [];
-    final out = <String>[];
-    for (final s in source.mediaStreams) {
-      final t = s.label;
-      if (t.isEmpty) continue;
-      // 视频流的 displayTitle 常自带「4K · HDR · 60FPS」这类描述。
-      if (out.length >= 3) break;
-      out.add(t);
+  String? _dateLabel() {
+    final date = fallback.premiereDate ?? item.premiereDate;
+    if (date != null) {
+      return '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+          '${date.day.toString().padLeft(2, '0')}';
     }
-    return out;
+    final year = fallback.productionYear ?? item.productionYear;
+    return year == null ? null : '$year';
   }
 
   String _formatRuntime(Duration value) {
@@ -812,66 +1208,159 @@ class _PlayButton extends StatelessWidget {
   }
 }
 
-/// 已看 / 收藏 圆圈按钮行。
+/// 动作行：已看 / 收藏 / 预告 / 音频 / 评论（图标 + 小字标签）。
+///
+/// 预告只在服务端给了 RemoteTrailers 时出现；音频列选中集音轨；
+/// 评论 Emby 服务端没有这个功能，点了明确告知，不做假入口。
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.played,
     required this.favorite,
+    required this.landscape,
+    required this.hasTrailer,
+    required this.audioStreams,
     required this.onTogglePlayed,
     required this.onToggleFavorite,
+    required this.onTrailer,
+    required this.onAudio,
+    required this.onComment,
+    required this.item,
+    required this.server,
   });
 
   final bool played;
   final bool favorite;
+  final bool landscape;
+  final bool hasTrailer;
+  final List<EmbyMediaStream> audioStreams;
   final VoidCallback onTogglePlayed;
   final VoidCallback onToggleFavorite;
+  final VoidCallback onTrailer;
+  final VoidCallback onAudio;
+  final VoidCallback onComment;
+
+  /// 想看票根（TASK D）：库内条目也能收一张票，状态自理。
+  final EmbyItem item;
+  final EmbyServer server;
 
   @override
   Widget build(BuildContext context) {
-    Widget circle({required bool on, required IconData icon, required String tip, required VoidCallback onTap}) {
-      return Tooltip(
-        message: tip,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 24,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: on ? const Color(0xFF0A84FF) : const Color(0x38000000),
-                width: 1.4,
+    final p = RexPalette.of(context);
+
+    Widget action({
+      required bool on,
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+    }) {
+      return InkResponse(
+        onTap: onTap,
+        radius: 26,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: on ? const Color(0xFF0A84FF) : p.hairlineStrong,
+                  width: 1.4,
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: 17,
+                color: on ? const Color(0xFF0A84FF) : p.inkPrimary,
               ),
             ),
-            child: Icon(
-              icon,
-              size: 16,
-              color: on ? const Color(0xFF0A84FF) : const Color(0xFF2A2A30),
+            const SizedBox(height: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: on ? const Color(0xFF0A84FF) : p.inkSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
+          ],
         ),
       );
     }
 
+    final actions = <Widget>[
+      action(
+        on: played,
+        icon: Icons.check_rounded,
+        label: '已看',
+        onTap: onTogglePlayed,
+      ),
+      action(
+        on: favorite,
+        icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        label: '收藏',
+        onTap: onToggleFavorite,
+      ),
+      ValueListenableBuilder<int>(
+        valueListenable: WatchlistStore.instance.revision,
+        builder: (context, _, __) {
+          final ticket = WatchlistTicket.fromEmby(item, server);
+          final inWatchlist = WatchlistStore.instance.contains(ticket.key);
+          return action(
+            on: inWatchlist,
+            icon: inWatchlist
+                ? Icons.confirmation_number_rounded
+                : Icons.confirmation_number_outlined,
+            label: '想看',
+            onTap: () async {
+              if (inWatchlist) {
+                await WatchlistStore.instance.remove(ticket.key);
+              } else {
+                await WatchlistStore.instance.add(ticket);
+              }
+              KazumiDialog.showToast(
+                message: inWatchlist ? '已从想看票根移除' : '已收进想看票根',
+              );
+            },
+          );
+        },
+      ),
+      if (hasTrailer)
+        action(
+          on: false,
+          icon: Icons.movie_outlined,
+          label: '预告',
+          onTap: onTrailer,
+        ),
+      action(
+        on: false,
+        icon: Icons.graphic_eq_rounded,
+        label: '音频',
+        onTap: onAudio,
+      ),
+      action(
+        on: false,
+        icon: Icons.mode_comment_outlined,
+        label: '评论',
+        onTap: onComment,
+      ),
+    ];
+
+    if (landscape) {
+      return Row(
+        children: [
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const SizedBox(width: 26),
+            actions[i],
+          ],
+        ],
+      );
+    }
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        circle(
-          on: played,
-          icon: Icons.check_rounded,
-          tip: played ? '取消标记已看' : '标记已看',
-          onTap: onTogglePlayed,
-        ),
-        const SizedBox(width: 34),
-        circle(
-          on: favorite,
-          icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          tip: favorite ? '取消收藏' : '收藏',
-          onTap: onToggleFavorite,
-        ),
-      ],
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: actions,
     );
   }
 }
@@ -1100,7 +1589,7 @@ class _EpNumButton extends StatelessWidget {
   }
 }
 
-/// 集卡横滑：47% 宽露边、16:9 图、白圈选中、下面集号标题 + 三行简介。
+/// 集卡横滑：横版 16:9 剧照、白圈选中、下面 E02·标题 + 简介 + 徽标。
 class _EpisodeRail extends StatelessWidget {
   const _EpisodeRail({
     required this.episodes,
@@ -1122,38 +1611,34 @@ class _EpisodeRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool desktop = embyIsDesktop(context);
-
+    final size = MediaQuery.sizeOf(context);
+    final bool landscape = size.width > size.height;
+    // 卡宽按屏宽算（横滑 ListView 里 LayoutBuilder 拿到的主轴约束
+    // 是无限的，不能拿它算比例——旧版就是这么写的，卡宽会变无穷大）。
+    final double cardWidth = landscape ? 300 : (size.width * 0.62).clamp(220.0, 300.0);
+    final double imageHeight = cardWidth * 9 / 16;
     return SizedBox(
-      // 演示视频里集卡是"竖版近方形缩略图 + 下面三行字"，比原来高不少。
-      height: desktop ? 340 : 300,
+      // 图 + 标题 + 两行简介 + 一排徽标。
+      height: imageHeight + 104,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: inset),
-        itemExtent: desktop ? 250 : null,
         children: [
           for (final int i in order)
-            LayoutBuilder(builder: (context, constraints) {
-              final double cardWidth = desktop
-                  ? 250
-                  : (constraints.maxWidth * 0.28);
-              return Padding(
-                padding: EdgeInsets.only(
-                  right: i == order.last ? 0 : 12,
+            Padding(
+              padding: EdgeInsets.only(right: i == order.last ? 0 : 12),
+              child: SizedBox(
+                width: cardWidth,
+                child: _EpisodeCard(
+                  key: cardKeys[episodes[i].id],
+                  item: episodes[i],
+                  server: server,
+                  index: i,
+                  selected: i == picked,
+                  onPick: () => onPick(i),
                 ),
-                child: SizedBox(
-                  width: cardWidth,
-                  child: _EpisodeCard(
-                    key: cardKeys[episodes[i].id],
-                    item: episodes[i],
-                    server: server,
-                    index: i,
-                    selected: i == picked,
-                    onPick: () => onPick(i),
-                  ),
-                ),
-              );
-            }),
+              ),
+            ),
         ],
       ),
     );
@@ -1192,6 +1677,7 @@ class _EpisodeCard extends StatelessWidget {
       maxHeight: 420,
       tag: hasOwnImage ? item.primaryImageTag : null,
     );
+    final badges = embyBadgesFor(item);
 
     return GestureDetector(
       onTap: onPick,
@@ -1202,7 +1688,7 @@ class _EpisodeCard extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
-              // 选中：白色描边（视频里是白圈），未选中留一圈很淡的内描边。
+              // 选中：白色描边，未选中留一圈很淡的内描边。
               border: Border.all(
                 color: selected
                     ? Colors.white
@@ -1219,8 +1705,7 @@ class _EpisodeCard extends StatelessWidget {
                   : const [],
             ),
             child: AspectRatio(
-              // 竖版近方形：跟演示视频一致，横图会被居中裁切填满。
-              aspectRatio: 3 / 4,
+              aspectRatio: 16 / 9,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: Stack(
@@ -1262,9 +1747,17 @@ class _EpisodeCard extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               item.overview!.trim(),
-              maxLines: 3,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: p.inkTertiary, fontSize: 11, height: 1.45),
+            ),
+          ],
+          if (badges.isNotEmpty) ...[
+            const SizedBox(height: 7),
+            EmbyBadgeRow(
+              badges: badges,
+              alignment: WrapAlignment.start,
+              maxCount: 4,
             ),
           ],
         ],

@@ -135,6 +135,83 @@ void main() {
   check('库 id', library.id, 'lib1');
   check('库类型', library.collectionType, 'tvshows');
 
+  print('=== Logo / People / MediaSources 解析（徽标与详情） ===');
+  final detail = EmbyItem.fromJson(const {
+    'Id': 'movie1',
+    'Name': '测试电影',
+    'Type': 'Movie',
+    'PremiereDate': '2024-03-15T00:00:00.0000000Z',
+    'ImageTags': {'Primary': 'poster-tag', 'Logo': 'logo-tag'},
+    'People': [
+      {
+        'Id': 'person1',
+        'Name': '演员甲',
+        'Role': '主角',
+        'Type': 'Actor',
+        'PrimaryImageTag': 'face-tag',
+      },
+      {'Id': 'person2', 'Name': '', 'Type': 'Director'},
+    ],
+    'RemoteTrailers': [
+      {'Url': 'https://example.com/trailer', 'Name': '预告'},
+    ],
+    'MediaSources': [
+      {
+        'Id': 'mediasource_movie1',
+        'Name': '4K 原盘',
+        'Container': 'mkv',
+        'Bitrate': 45000000,
+        'Size': 64424509440,
+        'MediaStreams': [
+          {
+            'Index': 0,
+            'Type': 'Video',
+            'Codec': 'hevc',
+            'Width': 3840,
+            'Height': 2160,
+            'VideoRange': 'HDR',
+            'VideoRangeType': 'DOVI',
+            'RealFrameRate': 23.976,
+          },
+          {
+            'Index': 1,
+            'Type': 'Audio',
+            'Codec': 'truehd',
+            'Profile': 'Dolby Atmos',
+            'Channels': 8,
+            'IsDefault': true,
+          },
+          {'Index': 2, 'Type': 'Subtitle', 'Codec': 'subrip', 'Language': 'chi'},
+        ],
+      },
+    ],
+  });
+  check('Logo tag', detail.logoImageTag, 'logo-tag');
+  check('hasLogo', detail.hasLogo, true);
+  check('logoItemId 是自己', detail.logoItemId, 'movie1');
+  check('首播日期年份', detail.premiereDate?.year, 2024);
+  check('演职员过滤空名', detail.people.length, 1);
+  check('演员角色', detail.people.first.role, '主角');
+  check('预告外链', detail.remoteTrailerUrl, 'https://example.com/trailer');
+  check('媒体源容器', detail.mediaSources.first.container, 'mkv');
+  check('媒体源码率', detail.mediaSources.first.bitrate, 45000000);
+  check('媒体源大小', detail.mediaSources.first.sizeBytes, 64424509440);
+  check('视频流宽度', detail.mediaSources.first.videoStream?.width, 3840);
+  check('视频流 HDR 类型',
+      detail.mediaSources.first.videoStream?.videoRangeType, 'DOVI');
+  check('默认音轨 Profile',
+      detail.mediaSources.first.defaultAudioStream?.profile, 'Dolby Atmos');
+  check('默认音轨声道',
+      detail.mediaSources.first.defaultAudioStream?.channels, 8);
+  final episode = EmbyItem.fromJson(const {
+    'Id': 'ep9',
+    'Type': 'Episode',
+    'ParentLogoItemId': 'series1',
+    'ParentLogoImageTag': 'series-logo',
+  });
+  check('单集用父剧 Logo', episode.logoItemId, 'series1');
+  check('单集 Logo tag', episode.effectiveLogoTag, 'series-logo');
+
   print('');
   print('通过 $_pass 项，失败 $_fail 项');
   if (_fail > 0) {

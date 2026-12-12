@@ -28,6 +28,7 @@ class RexBigViewItem {
     this.genres,
     this.desc,
     this.placeholderColor,
+    this.logoUrl,
   });
 
   final String imageUrl;
@@ -48,6 +49,10 @@ class RexBigViewItem {
 
   /// 图没回来时占位块的底色，传 null 用主题的 surfaceSunken。
   final Color? placeholderColor;
+
+  /// 标题 Logo 图（Emby 的透明底片名字体图）。给了就用它当标题，
+  /// 加载失败退回 [title] 文字；不给（番剧等）照旧排版文字。
+  final String? logoUrl;
 }
 
 class RexBigViewCarousel extends StatefulWidget {
@@ -175,20 +180,27 @@ class _RexBigViewCarouselState extends State<RexBigViewCarousel> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: _ink(item),
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        height: 1.14,
-                        letterSpacing: -0.9,
-                        shadows: _shadows(item),
-                      ),
-                    ),
+                    if (item.logoUrl != null && item.logoUrl!.isNotEmpty)
+                      Semantics(
+                        label: item.title,
+                        image: true,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxHeight: 72,
+                            maxWidth: 300,
+                          ),
+                          child: CachedNetworkImage(
+                            imageUrl: item.logoUrl!,
+                            httpHeaders: item.headers,
+                            fit: BoxFit.contain,
+                            placeholder: (_, _) =>
+                                const SizedBox(height: 52),
+                            errorWidget: (_, _, _) => _titleText(item),
+                          ),
+                        ),
+                      )
+                    else
+                      _titleText(item),
                     const SizedBox(height: 9),
                     _rateRow(context, item),
                     if (item.desc != null && item.desc!.isNotEmpty) ...[
@@ -220,6 +232,23 @@ class _RexBigViewCarouselState extends State<RexBigViewCarousel> {
 
   /// 文字颜色跟着图走：浅色占位图（Emby 媒体库常没图）用深字，
   /// 真海报一律白字。有真图时以白字为准，靠文字阴影兜可读性。
+  Widget _titleText(RexBigViewItem item) {
+    return Text(
+      item.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        color: _ink(item),
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        height: 1.14,
+        letterSpacing: -0.9,
+        shadows: _shadows(item),
+      ),
+    );
+  }
+
   Color _ink(RexBigViewItem item) =>
       item.imageUrl.isEmpty ? const Color(0xFF17171B) : Colors.white;
 
