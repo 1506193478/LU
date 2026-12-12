@@ -13,7 +13,11 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_controller.dart';
 import 'package:XL/pages/emby/player/emby_player_panels.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
+import 'package:XL/services/player/emby_pip.dart';
+import 'package:XL/services/player/pip_utils.dart';
+import 'package:XL/utils/motion.dart';
 import 'package:XL/services/shaders/shader_asset_service.dart';
 
 /// Emby 独立播放器。
@@ -68,6 +72,13 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   double _lastBrightness = 0.5;
 
+  // 画中画：iOS 由 AVPlayer 桥接管，mpv 在 PiP 期间暂停，退出时同步回来。
+  bool _pipActive = false;
+  bool _pipStarting = false;
+
+  // 长按倍速：按下切 2×，松手恢复原速。
+  double? _longPressRestoreRate;
+
   @override
   void initState() {
     super.initState();
@@ -81,11 +92,51 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       _readInitialBrightness();
     }
+    if (EmbyPip.isIOS) {
+      EmbyPip.setHandlers(
+        onStarted: () {
+          _pipActive = true;
+          _pipStarting = false;
+          // AVPlayer 已接管，mpv 必须停，避免双路声音。
+          controller.pausePlayback();
+        },
+        onStopped: (position, playing) {
+          final wasActive = _pipActive || _pipStarting;
+          _pipActive = false;
+          _pipStarting = false;
+          if (!wasActive || !mounted) return;
+          // 把 PiP 里的进度/播放状态同步回 mpv。
+          controller.seek(position).then((_) {
+            if (playing) {
+              controller.resumePlayback();
+            } else {
+              controller.pausePlayback();
+            }
+          });
+          controller.setControlsVisible(true);
+        },
+        onFailed: (message) {
+          _pipActive = false;
+          _pipStarting = false;
+          if (!mounted) return;
+          controller.resumePlayback();
+          _toast(message);
+        },
+        onRestoreUserInterface: () {
+          // 播放器页一直都在，恢复时把控制层亮出来即可。
+          if (mounted) controller.setControlsVisible(true);
+        },
+      );
+    }
   }
 
   @override
   void dispose() {
     _hudTimer?.cancel();
+    if (EmbyPip.isIOS) {
+      EmbyPip.stop();
+      EmbyPip.clearHandlers();
+    }
     if (!_isDesktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -113,6 +164,63 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     if (controller.locked) return;
     controller.toggleControls();
     _focusNode.requestFocus();
+  }
+
+  /// 画中画入口。iOS 走 AVPlayer 桥（见 EmbyPip），Android 走系统 PiP，
+  /// 失败一律 toast 说明原因，不静默。
+  Future<void> _togglePip() async {
+    KazumiHaptics.tap();
+    if (Platform.isAndroid) {
+      final ok = await PipUtils.enterAndroidPIPWindow(
+        width: controller.videoWidth > 0 ? controller.videoWidth : 16,
+        height: controller.videoHeight > 0 ? controller.videoHeight : 9,
+      );
+      if (!ok && mounted) _toast('当前设备不支持画中画');
+      return;
+    }
+    if (!EmbyPip.isIOS || _pipStarting) return;
+    if (_pipActive) {
+      await EmbyPip.stop();
+      return;
+    }
+    final url = controller.pipUrl;
+    if (url.isEmpty) {
+      _toast('当前没有可用的播放地址，无法开启画中画');
+      return;
+    }
+    _pipStarting = true;
+    final wasPlaying = controller.playing;
+    // 先停 mpv 再让 AVPlayer 起播，避免两路声音叠在一起；
+    // 启动失败在下面恢复。
+    await controller.pausePlayback();
+    final error = await EmbyPip.start(
+      url: url,
+      headers: controller.pipHeaders,
+      position: controller.position,
+      playing: wasPlaying,
+      rate: controller.speed,
+    );
+    if (error != null) {
+      _pipStarting = false;
+      if (wasPlaying) await controller.resumePlayback();
+      if (mounted) _toast(error);
+    }
+  }
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    if (_isDesktop || controller.locked || _pipActive) return;
+    _longPressRestoreRate = controller.speed;
+    controller.setSpeed(2);
+    KazumiHaptics.tap();
+    _showHud('2.0× 倍速播放', icon: Icons.fast_forward_rounded);
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    final restore = _longPressRestoreRate;
+    if (restore == null) return;
+    _longPressRestoreRate = null;
+    controller.setSpeed(restore);
+    _showHud('${_speedText(restore)}×', icon: Icons.speed_rounded);
   }
 
   Future<void> _toggleFullscreen() async {
@@ -718,6 +826,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                   }
                 },
                 onDoubleTap: _isDesktop ? _toggleFullscreen : () {},
+                onLongPressStart: _isDesktop ? null : _onLongPressStart,
+                onLongPressEnd: _isDesktop ? null : _onLongPressEnd,
                 onHorizontalDragStart: _isDesktop ? null : _onSeekDragStart,
                 onHorizontalDragUpdate: _isDesktop ? null : _onSeekDragUpdate,
                 onHorizontalDragEnd: _isDesktop ? null : _onSeekDragEnd,
@@ -728,8 +838,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                   fit: StackFit.expand,
                   children: [
                     _buildVideoSurface(),
-                    if (show && !controller.loading && controller.error.isEmpty)
-                      _ChromeGradient(visible: true),
+                    if (!controller.loading && controller.error.isEmpty)
+                      _ChromeGradient(visible: show),
                     if (controller.loading) _buildLoading(),
                     if (controller.error.isNotEmpty) _buildError(),
                     if (!controller.loading &&
@@ -737,10 +847,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                         controller.error.isEmpty &&
                         !controller.completed)
                       _buildBuffering(),
-                    if (show && !controller.loading && controller.error.isEmpty) ...[
-                      _buildTopBar(),
-                      _buildCenterControls(),
-                      _buildBottomBar(),
+                    if (!controller.loading && controller.error.isEmpty) ...[
+                      _buildTopBar(show),
+                      _buildCenterControls(show),
+                      _buildBottomBar(show),
                     ],
                     if (controller.locked) _buildLockedBadge(),
                     if (_hudLabel.isNotEmpty) _buildHud(),
@@ -792,8 +902,12 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
         width: 54,
         height: 54,
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.42),
+          color: Colors.black.withValues(alpha: 0.45),
           shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.18),
+            width: 0.5,
+          ),
         ),
         child: const Center(
           child: SizedBox(
@@ -870,7 +984,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   // ------------------------------------------------------------ 顶栏
 
-  Widget _buildTopBar() {
+  Widget _buildTopBar(bool visible) {
     final item = controller.current;
     final series = item?.seriesName?.trim();
     final title = (series != null && series.isNotEmpty)
@@ -889,7 +1003,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       top: 0,
       child: SafeArea(
         bottom: false,
-        child: Padding(
+        child: _ChromeFade(
+          visible: visible,
+          slide: const Offset(0, -0.35),
+          child: Padding(
           padding: EdgeInsets.fromLTRB(
             _isDesktop ? 20 : 12,
             _isDesktop ? 14 : 8,
@@ -960,12 +1077,21 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                 onTap: controller.toggleLock,
               ),
               const SizedBox(width: 8),
+              if (Platform.isIOS || Platform.isAndroid) ...[
+                _CircleAction(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  iconSize: 17,
+                  onTap: _togglePip,
+                ),
+                const SizedBox(width: 8),
+              ],
               _CircleAction(
                 icon: Icons.more_horiz_rounded,
                 iconSize: 19,
                 onTap: _openMore,
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -974,11 +1100,14 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   // ------------------------------------------------------------ 中央
 
-  Widget _buildCenterControls() {
+  Widget _buildCenterControls(bool visible) {
     final bool canPrev = controller.hasPrevious;
     final bool canNext = controller.hasNext;
     return Center(
-      child: Row(
+      child: _ChromeFade(
+        visible: visible,
+        slide: const Offset(0, 0.12),
+        child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _CenterAction(
@@ -1021,13 +1150,14 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
             ),
           ],
         ],
+        ),
       ),
     );
   }
 
   // ------------------------------------------------------------ 底栏
 
-  Widget _buildBottomBar() {
+  Widget _buildBottomBar(bool visible) {
     final Duration total = controller.duration;
     final Duration shown = _dragging ? _dragPosition : controller.position;
 
@@ -1037,7 +1167,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       bottom: 0,
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: _ChromeFade(
+          visible: visible,
+          slide: const Offset(0, 0.35),
+          child: Padding(
           padding: EdgeInsets.fromLTRB(
             _isDesktop ? 22 : 14,
             0,
@@ -1148,6 +1281,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -1204,8 +1338,19 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.56),
-                borderRadius: BorderRadius.circular(16),
+                color: Colors.black.withValues(alpha: 0.52),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  width: 0.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1323,6 +1468,41 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
 // ---------------------------------------------------------------- 小部件
 
+/// 控制层显隐动画：淡入淡出 + 轻微滑移，隐藏时不挡手势。
+/// 以前控制层是条件渲染瞬间出现/消失，现在顶/中/底三层统一走这里。
+class _ChromeFade extends StatelessWidget {
+  const _ChromeFade({
+    required this.visible,
+    required this.slide,
+    required this.child,
+  });
+
+  final bool visible;
+  final Offset slide;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduce = MediaQuery.disableAnimationsOf(context);
+    final Duration duration =
+        reduce ? Duration.zero : const Duration(milliseconds: 240);
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: duration,
+        curve: Curves.easeOut,
+        child: AnimatedSlide(
+          offset: visible ? Offset.zero : slide,
+          duration: duration,
+          curve: const Cubic(0.2, 0.9, 0.2, 1.0),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// 上下两道渐变遮罩（Rex 的 `PlayerChromeGradientView`）。
 class _ChromeGradient extends StatelessWidget {
   const _ChromeGradient({required this.visible});
@@ -1382,23 +1562,15 @@ class _CircleAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _PressScale(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          shape: BoxShape.circle,
-        ),
-        child: Center(
-          child: Icon(
-            icon,
-            size: iconSize,
-            color: Colors.white.withValues(alpha: enabled ? 1 : 0.35),
-          ),
-        ),
-      ),
+    // 双材质圆形键：液态玻璃开 = GlassIconButton（拉伸+辉光），
+    // 关 = 优化实色圆；深色高对比，保证视频上看得清。
+    return LuAdaptiveIconButton(
+      icon: icon,
+      onTap: onTap,
+      size: size,
+      iconSize: iconSize,
+      dark: true,
+      enabled: enabled,
     );
   }
 }
@@ -1513,30 +1685,12 @@ class _ToolChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: _PressScale(
+      child: LuAdaptiveChip(
+        icon: icon,
+        label: label,
+        selected: selected,
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: selected ? 0.22 : 0.12),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: Colors.white),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
+        dark: true,
       ),
     );
   }
@@ -1696,10 +1850,13 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                   }
                 : null,
             onHorizontalDragCancel: () => setState(() => _active = false),
-            child: SizedBox(
-              height: 26,
-              child: Center(
-                child: AnimatedContainer(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                SizedBox(
+                  height: 26,
+                  child: Center(
+                    child: AnimatedContainer(
                   duration: const Duration(milliseconds: 130),
                   height: _active ? 6 : 3.5,
                   child: ClipRRect(
@@ -1732,6 +1889,39 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                   ),
                 ),
               ),
+            ),
+            // 拖动时浮现的拇指：位置跟手、带投影，松手缩回。
+            Positioned(
+              left: (width * progress).clamp(0.0, width) - 8,
+              top: 5,
+              child: IgnorePointer(
+                child: AnimatedScale(
+                  scale: _active ? 1 : 0.55,
+                  duration: const Duration(milliseconds: 160),
+                  curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+                  child: AnimatedOpacity(
+                    opacity: _active ? 1 : 0,
+                    duration: const Duration(milliseconds: 140),
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+              ],
             ),
           ),
         );

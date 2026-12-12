@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:XL/bean/appbar/sys_app_bar.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 
 class SettingsPaneScope extends InheritedWidget {
@@ -71,10 +72,18 @@ class SettingsDetailScaffold extends StatelessWidget {
       actions: actions,
       leading: leading ??
           (showBack
-              ? IconButton(
-                  tooltip: '返回',
-                  onPressed: scope?.onBack ?? () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Center(
+                    child: LuAdaptiveIconButton(
+                      icon: Icons.arrow_back_ios_new_rounded,
+                      iconSize: 17,
+                      size: 36,
+                      semanticLabel: '返回',
+                      onTap: scope?.onBack ??
+                          () => Navigator.of(context).maybePop(),
+                    ),
+                  ),
                 )
               : null),
     );

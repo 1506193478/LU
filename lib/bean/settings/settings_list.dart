@@ -332,25 +332,13 @@ class SettingsSliderTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 2),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              activeTrackColor: PvColors.blue,
-              inactiveTrackColor: PvColors.searchFill(context),
-              thumbColor: Colors.white,
-              overlayColor: PvColors.blue.withValues(alpha: 0.12),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-              valueIndicatorShape: const RectangularSliderValueIndicatorShape(),
-              showValueIndicator: ShowValueIndicator.never,
-            ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: onChanged,
-            ),
+          LuAdaptiveSlider(
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            activeColor: PvColors.blue,
+            onChanged: onChanged,
           ),
         ],
       ),
@@ -484,10 +472,17 @@ class SettingsTile<T> extends StatelessWidget {
                 SizedBox(
                   width: 20,
                   height: 20,
-                  child: selected
-                      ? const Icon(Icons.check_rounded,
-                          size: 19, color: PvColors.blue)
-                      : null,
+                  child: AnimatedScale(
+                    scale: selected ? 1 : 0.4,
+                    duration: const Duration(milliseconds: 220),
+                    curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+                    child: AnimatedOpacity(
+                      opacity: selected ? 1 : 0,
+                      duration: const Duration(milliseconds: 160),
+                      child: const Icon(Icons.check_rounded,
+                          size: 19, color: PvColors.blue),
+                    ),
+                  ),
                 ),
               ],
             ],

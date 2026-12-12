@@ -120,3 +120,32 @@ SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 �
    关掉就变回旧样子。
 3. 播放器全屏层仍是深色例外；浮在视频上的弹层开
    `platformViewBackdrop`，避免玻璃采样不到背景变黑。
+
+### 交互层（第二轮）
+
+- 双材质交互组件都在 `lib/bean/settings/liquid_glass_controller.dart`：
+  `LuAdaptiveSlider`（GlassSlider 按压透镜 / 实色大拇指滑杆）、
+  `LuAdaptiveSegmented`（GlassSegmentedControl 果冻指示器可拖选 /
+  实色弹簧指示器）、`LuAdaptiveChip`（GlassChip 拉伸高光 / 实色胶囊）、
+  `LuAdaptiveIconButton`（GlassIconButton 锚点拉伸 / 实色圆）。
+  设置页滑杆、单选对勾动画、详情页返回键、搜索筛选 chip、
+  Emby 播放器工具行/圆键/面板分段与关闭键都走这一层。
+- Emby 播放器：控制层顶/中/底统一淡入淡出+滑移（`_ChromeFade`，
+  隐藏时不挡手势）；长按 2× 倍速、松手恢复；进度条拖动浮现拇指；
+  面板材质跟随双材质开关（半透明高光描边 / 实色投影），横屏右侧
+  浮层与竖屏底部抽屉版式不变。播放业务逻辑（media_kit）未动。
+
+### Emby 画中画（iOS）
+
+- 根因：PiP 此前只有 Android/桌面实现，iOS 原生层无
+  AVPictureInPictureController，Emby 播放器也无入口；且 media_kit/mpv
+  纹理无法挂 AVPictureInPictureController。
+- 方案：`ios/Runner/AppDelegate.swift` 的 `EmbyPipController` 用
+  AVPlayer 另开 HLS 流接管（直连/mkv 时 Dart 侧换服务端 HLS 转码地址，
+  见 `EmbyPlayerController.pipUrl`），mpv 暂停防双路声音；退出 PiP 把
+  位置/播放状态同步回 mpv。格式不支持/超时/系统不允许都 toast 说明，
+  不静默失败。Android 走系统 PiP。Info.plist 已有 audio 后台模式，
+  启动时激活 AVAudioSession .playback。
+- 真机验证（iOS 16）：播放任意 Emby 条目 → 点顶栏画中画键 → 应弹出
+  系统小窗且声音不断；切到桌面小窗继续；点小窗回 App 应回到播放器
+  且进度连续；mkv 直连片源应自动走 HLS 转码小窗（服务端需允许转码）。

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/player/emby_player_controller.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/theme/rex_design.dart';
+import 'package:XL/utils/motion.dart';
 
 /// 播放器内的面板。
 ///
@@ -36,6 +38,27 @@ Color get _accent =>
     _panelLight ? const Color(0xFF0B0B0F) : const Color(0xFFFFFFFF);
 Color get _accentInk =>
     _panelLight ? const Color(0xFFFFFFFF) : const Color(0xFF101013);
+
+/// 面板材质跟随双材质开关：液态玻璃开 = 半透明 + 高光描边，
+/// 关 = 优化实色 + 发丝描边 + 投影。版式不变，只换材质。
+bool get _glassOn => LuLiquidGlass.state.value.enabled;
+
+Color _sheetMaterial(Color base) =>
+    _glassOn ? base.withValues(alpha: _panelLight ? 0.9 : 0.88) : base;
+
+ShapeBorder _sheetShape(double radius, {bool topOnly = false}) {
+  final side = BorderSide(
+    color: (_panelLight ? Colors.black : Colors.white)
+        .withValues(alpha: _glassOn ? 0.16 : 0.08),
+    width: 0.5,
+  );
+  return RoundedRectangleBorder(
+    borderRadius: topOnly
+        ? BorderRadius.vertical(top: Radius.circular(radius))
+        : BorderRadius.circular(radius),
+    side: side,
+  );
+}
 
 /// 打开一个播放器面板。
 Future<T?> showEmbyPlayerSheet<T>(
@@ -112,8 +135,9 @@ Future<T?> showEmbyPlayerSheet<T>(
 
     if (wide) {
       return Material(
-        color: _sheetBgRaised,
-        borderRadius: BorderRadius.circular(20),
+        color: _sheetMaterial(_sheetBgRaised),
+        shape: _sheetShape(20),
+        elevation: _glassOn ? 0 : 12,
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 560),
@@ -122,8 +146,9 @@ Future<T?> showEmbyPlayerSheet<T>(
       );
     }
     return Material(
-      color: _sheetBg,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      color: _sheetMaterial(_sheetBg),
+      shape: _sheetShape(24, topOnly: true),
+      elevation: _glassOn ? 0 : 12,
       clipBehavior: Clip.antiAlias,
       child: SafeArea(
         top: false,
@@ -161,8 +186,9 @@ Future<T?> showEmbyPlayerSheet<T>(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxHeight),
               child: Material(
-                color: _sheetBgRaised,
-                borderRadius: BorderRadius.circular(14),
+                color: _sheetMaterial(_sheetBgRaised),
+                shape: _sheetShape(16),
+                elevation: _glassOn ? 0 : 12,
                 clipBehavior: Clip.antiAlias,
                 child: shell(ctx),
               ),
@@ -202,16 +228,13 @@ class _SheetCloseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RexPressable(
+    return LuAdaptiveIconButton(
+      icon: Icons.close_rounded,
+      iconSize: 17,
+      size: 34,
+      dark: !_panelLight,
+      semanticLabel: '关闭',
       onTap: onTap,
-      scale: 0.9,
-      child: SizedBox(
-        width: 34,
-        height: 34,
-        child: Center(
-          child: Icon(Icons.close_rounded, size: 19, color: _inkSecondary),
-        ),
-      ),
     );
   }
 }
@@ -259,9 +282,16 @@ class _PanelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color fg = selected ? _accent : _ink;
     return RexPressable(
-      onTap: onTap,
+      onTap: onTap == null
+          ? null
+          : () {
+              KazumiHaptics.select();
+              onTap!();
+            },
       scale: 0.99,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
@@ -334,6 +364,22 @@ class _SegmentedRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 6 个以内用双材质分段控件（玻璃果冻指示器 / 实色弹簧指示器），
+    // 更多选项退回可换行的双材质 chip，避免挤压文字。
+    if (options.length >= 2 && options.length <= 6) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: LuAdaptiveSegmented(
+          labels: options,
+          selectedIndex: selectedIndex,
+          dark: !_panelLight,
+          onSelect: (i) {
+            KazumiHaptics.select();
+            onSelect(i);
+          },
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Wrap(
@@ -341,31 +387,14 @@ class _SegmentedRow extends StatelessWidget {
         runSpacing: 8,
         children: [
           for (int i = 0; i < options.length; i++)
-            RexPressable(
-              onTap: () => onSelect(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 130),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: i == selectedIndex
-                      ? _accent
-                      : _ink.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  options[i],
-                  style: TextStyle(
-                    color: i == selectedIndex ? _accentInk : _ink,
-                    fontSize: 13,
-                    fontWeight: i == selectedIndex
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                  ),
-                ),
-              ),
+            LuAdaptiveChip(
+              label: options[i],
+              selected: i == selectedIndex,
+              dark: !_panelLight,
+              onTap: () {
+                KazumiHaptics.select();
+                onSelect(i);
+              },
             ),
         ],
       ),

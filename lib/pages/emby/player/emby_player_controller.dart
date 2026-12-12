@@ -98,6 +98,7 @@ class EmbyPlayerController extends ChangeNotifier {
   late final EmbyClient _client;
 
   String _url = '';
+  bool _isHls = false;
   String? _mediaSourceId;
   int _index = 0;
 
@@ -119,6 +120,33 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// 第一条真正能出流的地址，调试用。
   String get streamUrl => _url;
+
+  /// 画中画专用地址。
+  ///
+  /// iOS 的 AVPictureInPictureController 只能挂 AVPlayerLayer，media_kit/mpv
+  /// 的 Flutter 纹理挂不上去，所以 PiP 必须换一条 AVPlayer 能解的流：
+  /// 当前已经是 HLS 就直接用；原盘直连（多为 mkv 容器、无扩展名的
+  /// `/stream?static=true`）则向服务端要一条 HLS 转码地址（h264+aac），
+  /// 保证 AVPlayer 能解。本地文件直接用原地址，格式不支持时由原生层报错。
+  String get pipUrl {
+    final item = current;
+    if (item == null || _url.isEmpty) return '';
+    final direct = item.directUrl;
+    if (direct != null && direct.isNotEmpty) return direct;
+    if (_isHls) return _url;
+    return embyHlsStreamUrl(
+      serverUrl: launch.server.url,
+      itemId: item.id,
+      accessToken: launch.server.accessToken,
+      mediaSourceId: _mediaSourceId,
+    );
+  }
+
+  /// PiP 的 AVURLAsset 请求头，与 mpv 起播时同一套鉴权。
+  Map<String, String> get pipHeaders => {
+        'X-Emby-Token': launch.server.accessToken,
+        'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
+      };
 
   // ------------------------------------------------------------ 可观察状态
 
@@ -286,6 +314,7 @@ class EmbyPlayerController extends ChangeNotifier {
     var isHls = false;
     if (direct != null && direct.isNotEmpty) {
       _url = direct;
+      _isHls = direct.toLowerCase().contains('.m3u8');
       _mediaSourceId = null;
       _introStart = null;
       _introEnd = null;
@@ -314,6 +343,7 @@ class EmbyPlayerController extends ChangeNotifier {
       }
 
       isHls = resolution.isHls;
+      _isHls = resolution.isHls;
       _url = resolution.url;
       _mediaSourceId = resolution.mediaSourceId;
       streamModeLabel = resolution.modeLabel;
@@ -522,6 +552,15 @@ class EmbyPlayerController extends ChangeNotifier {
       }
       await player.play();
     }
+  }
+
+  /// PiP 接管/交还时暂停与恢复 mpv，避免双路声音。
+  Future<void> pausePlayback() async {
+    await playback.mediaPlayer?.pause();
+  }
+
+  Future<void> resumePlayback() async {
+    await playback.mediaPlayer?.play();
   }
 
   Future<void> seek(Duration target) async {

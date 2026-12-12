@@ -237,17 +237,16 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                       alignment: Alignment.centerLeft,
                       child: Wrap(spacing: 8, runSpacing: 4, children: [
                         for (final tag in {...defaultAnimeTags, ..._draft.tags})
-                          FilterChip(
-                            label: Text(tag),
+                          LuAdaptiveChip(
+                            label: tag,
                             selected: _draft.tags.contains(tag),
-                            onSelected: (selected) =>
-                                setState(() => _draft = _draft.copyWith(
-                                      tags: selected
-                                          ? [..._draft.tags, tag]
-                                          : _draft.tags
-                                              .where((item) => item != tag)
-                                              .toList(),
-                                    )),
+                            onTap: () => setState(() => _draft = _draft.copyWith(
+                                  tags: _draft.tags.contains(tag)
+                                      ? _draft.tags
+                                          .where((item) => item != tag)
+                                          .toList()
+                                      : [..._draft.tags, tag],
+                                )),
                           ),
                       ])),
                   const SizedBox(height: 12),
@@ -308,13 +307,14 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                       alignment: Alignment.centerLeft,
                       child: Wrap(spacing: 8, runSpacing: 4, children: [
                         for (var day = 1; day <= 7; day++)
-                          FilterChip(
-                            label: Text('周${'一二三四五六日'[day - 1]}'),
+                          LuAdaptiveChip(
+                            label: '周${'一二三四五六日'[day - 1]}',
                             selected: _draft.weekdays.contains(day),
-                            showCheckmark: false,
-                            onSelected: (selected) {
+                            onTap: () {
                               final days = _draft.weekdays.toSet();
-                              selected ? days.add(day) : days.remove(day);
+                              days.contains(day)
+                                  ? days.remove(day)
+                                  : days.add(day);
                               setState(() => _draft = _draft.copyWith(
                                   weekdays: days.toList()..sort()));
                             },
