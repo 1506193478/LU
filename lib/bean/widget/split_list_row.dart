@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/utils/motion.dart';
 
-const double splitListOuterRadius = 20;
+const double splitListOuterRadius = LuRadius.group;
 const double splitListInnerRadius = 4;
 const double splitListRowGap = 4;
 
@@ -91,20 +92,20 @@ class _SplitListRowState extends State<SplitListRow> {
       decoration: BoxDecoration(
         // 未按下透明，透出分组卡的双材质面；按下压深 + 1px 下沉。
         color: _pressed
-            ? PvColors.searchFill(context)
-            : (widget.surface ? PvColors.card(context) : Colors.transparent),
+            ? LuColors.searchFill(context)
+            : (widget.surface ? LuColors.card(context) : Colors.transparent),
         borderRadius: radius,
       ),
       child: Material(
         type: MaterialType.transparency,
         child: ListTileTheme(
           data: theme.listTileTheme.copyWith(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            contentPadding: const EdgeInsets.symmetric(
+                horizontal: LuSpace.rowH, vertical: 4),
             titleTextStyle: theme.textTheme.bodyLarge
-                ?.copyWith(color: PvColors.ink(context)),
+                ?.copyWith(color: LuColors.ink(context)),
             subtitleTextStyle: theme.textTheme.bodyMedium
-                ?.copyWith(color: PvColors.ink3(context)),
+                ?.copyWith(color: LuColors.ink3(context)),
           ),
           child: _SplitRowScope(onPressChanged: _reportPress, child: child),
         ),
@@ -142,29 +143,15 @@ class SplitListGroup extends StatelessWidget {
     // 所以这里用材质色面承载，开关/底栏等控件各自用真玻璃。
     return LuGlassBuilder(
       builder: (context, state) {
-        final dark = PvColors.isDark(context);
-        final card = PvColors.card(context);
         return Container(
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: state.enabled
-                ? card.withValues(alpha: state.frostEnabled ? 0.78 : 0.88)
-                : card,
-            borderRadius: BorderRadius.circular(outerRadius),
-            border: Border.all(
-              color: state.enabled
-                  ? (dark
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : Colors.white.withValues(alpha: 0.65))
-                  : PvColors.hair(context),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.24 : 0.06),
-                blurRadius: state.enabled ? 18 : 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
+          decoration: luGroupDecoration(
+            context,
+            card: LuColors.card(context),
+            hair: LuColors.hair(context),
+            glassEnabled: state.enabled,
+            frostEnabled: state.frostEnabled,
+            radius: outerRadius,
           ),
           child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -173,8 +160,9 @@ class SplitListGroup extends StatelessWidget {
             if (i > 0)
               Container(
                 height: 0.8,
-                margin: const EdgeInsets.only(left: 16),
-                color: PvColors.hair(context),
+                margin: const EdgeInsets.only(
+                  left: LuSpace.rowH, right: LuSpace.rowH),
+                color: LuColors.hair(context),
               ),
             SplitListRow(
               topRadius: 0,

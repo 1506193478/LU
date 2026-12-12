@@ -5,7 +5,10 @@ import 'package:XL/modules/tmdb/tmdb_models.dart';
 import 'package:XL/pages/discover/discover_widgets.dart';
 import 'package:XL/pages/discover/tmdb_detail_page.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:flutter_modular/flutter_modular.dart';
+
 import 'package:XL/request/clients/tmdb_client.dart';
+import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/discover/library_matcher.dart';
 import 'package:XL/services/discover/watchlist_store.dart';
 
@@ -13,10 +16,20 @@ import 'package:XL/services/discover/watchlist_store.dart';
 /// 四个模块可排序、可隐藏；顶部筛选（地区/类型/年份/评分）
 /// 一旦启用就切到筛选结果网格。库内已有的片子贴「已在库」。
 ///
-/// 入口在「我的」与 Emby 设置枢纽，不动 Emby 首页
-/// （首页另有同事在改，避免同文件冲突）。
+/// TMDB 的定位：还没有导入/加载 Emby 服务器时，它就是 Emby 首页
+/// （[embedded] 模式嵌在 Emby 首页页签里，带「导入服务器」入口）；
+/// 已有服务器时也可从「我的」/ Emby 设置枢纽打开。
+/// 点击任意电影/剧集先直接搜用户全部服务器：库里有 → 进 Emby 详情播放，
+/// 库里没有 → 进 TMDB 详情并明确标注未入库。
 class DiscoverPage extends StatefulWidget {
-  const DiscoverPage({super.key});
+  const DiscoverPage({super.key, this.embedded = false, this.onImportServer});
+
+  /// 嵌在 Emby 首页（无服务器状态）时为 true：标题区带导入入口、
+  /// 底部给二级导航胶囊留白。
+  final bool embedded;
+
+  /// 「导入服务器」面板入口（embedded 时由 Emby 首页传入）。
+  final VoidCallback? onImportServer;
 
   @override
   State<DiscoverPage> createState() => _DiscoverPageState();
@@ -81,8 +94,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
       final force = _refreshTick > 0;
       return switch (module) {
         'trending' => client.trending(forceRefresh: force),
-        'popularMovie' =>
-          client.popular(TmdbMediaType.movie, forceRefresh: force),
+        'popularMovie' => client.popular(
+          TmdbMediaType.movie,
+          forceRefresh: force,
+        ),
         'popularTv' => client.popular(TmdbMediaType.tv, forceRefresh: force),
         'forYou' => _forYou(force),
         _ => Future.value(const <TmdbItem>[]),
@@ -96,10 +111,16 @@ class _DiscoverPageState extends State<DiscoverPage> {
     final movieIds = matcher.tmdbGenreIdsForLibrary(TmdbMediaType.movie);
     final tvIds = matcher.tmdbGenreIdsForLibrary(TmdbMediaType.tv);
     final results = await Future.wait([
-      TmdbClient.instance.discoverByGenres(TmdbMediaType.movie, movieIds,
-          forceRefresh: force),
-      TmdbClient.instance
-          .discoverByGenres(TmdbMediaType.tv, tvIds, forceRefresh: force),
+      TmdbClient.instance.discoverByGenres(
+        TmdbMediaType.movie,
+        movieIds,
+        forceRefresh: force,
+      ),
+      TmdbClient.instance.discoverByGenres(
+        TmdbMediaType.tv,
+        tvIds,
+        forceRefresh: force,
+      ),
     ]);
     // 库里已有的不算「推荐发现」，滤掉；两类交错排。
     final merged = <TmdbItem>[];
@@ -119,18 +140,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
   void _applyFilter(TmdbDiscoverFilter filter) {
     setState(() {
       _filter = filter;
-      _filterFuture = _filtering
-          ? TmdbClient.instance.discover(filter)
-          : null;
+      _filterFuture = _filtering ? TmdbClient.instance.discover(filter) : null;
     });
   }
 
   void _runSearch(String value) {
     setState(() {
       _query = value;
-      _searchFuture = _searching
-          ? TmdbClient.instance.search(value)
-          : null;
+      _searchFuture = _searching ? TmdbClient.instance.search(value) : null;
     });
   }
 
@@ -139,41 +156,92 @@ class _DiscoverPageState extends State<DiscoverPage> {
       _refreshTick++;
       _moduleFutures.clear();
       if (_filtering) {
-        _filterFuture =
-            TmdbClient.instance.discover(_filter, forceRefresh: true);
+        _filterFuture = TmdbClient.instance.discover(
+          _filter,
+          forceRefresh: true,
+        );
       }
     });
     await LibraryMatcher.instance.ensureLoaded(force: true);
     if (mounted) setState(() {});
   }
 
-  void _openDetail(TmdbItem item) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => TmdbDetailPage(item: item)),
-    );
+  bool _searchingLibrary = false;
+
+  /// 点击 TMDB 条目：先直接搜全部服务器，命中进 Emby 详情，
+  /// 未命中进 TMDB 详情（带明确的未入库状态）。
+  Future<void> _openDetail(TmdbItem item) async {
+    if (_searchingLibrary) return;
+    setState(() => _searchingLibrary = true);
+    try {
+      final result = await LibraryMatcher.instance.searchAllServers(item);
+      if (!mounted) return;
+      if (result.item != null && result.server != null) {
+        // 命中在别的服务器上就先切过去，详情/播放才对得上。
+        if (EmbyService.instance.activeServer?.id != result.server!.id) {
+          await EmbyService.instance.setActive(result.server!.id);
+        }
+        if (!mounted) return;
+        await context.pushNamed('/emby/detail', arguments: result.item);
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TmdbDetailPage(
+            item: item,
+            searchedServers: result.searched,
+            failedServers: result.failed,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _searchingLibrary = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final configured = TmdbClient.instance.isConfigured;
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PvPageHead(
-              title: '发现',
+            LuPageHead(
+              title: widget.embedded ? 'TMDB' : '发现',
               topPadding: 10,
               actions: [
-                PvIconBtn(
+                if (widget.embedded && widget.onImportServer != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilledButton.icon(
+                      onPressed: widget.onImportServer,
+                      icon: const Icon(Icons.dns_rounded, size: 17),
+                      label: const Text('导入服务器'),
+                    ),
+                  ),
+                LuIconBtn(
                   icon: Icons.tune_rounded,
                   tooltip: '模块排序与显隐',
                   onTap: _showModuleEditor,
                 ),
               ],
             ),
+            if (widget.embedded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                child: Text(
+                  '还没有导入服务器，先逛 TMDB。点任意影片会直接搜你的服务器，库里有就能播。',
+                  style: LuText.rowSub(context),
+                ),
+              ),
+            if (_searchingLibrary)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
             if (!configured)
               Expanded(
                 child: SingleChildScrollView(
@@ -189,7 +257,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               )
             else ...[
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                 child: TextField(
                   controller: _searchController,
                   textInputAction: TextInputAction.search,
@@ -210,7 +278,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                           )
                         : null,
                     filled: true,
-                    fillColor: PvColors.searchFill(context),
+                    fillColor: LuColors.searchFill(context),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide.none,
@@ -226,8 +294,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   child: _searching
                       ? _grid(_searchFuture!, emptyText: '没有找到相关内容')
                       : _filtering
-                          ? _grid(_filterFuture!, emptyText: '这个筛选下没有内容')
-                          : _modules(),
+                      ? _grid(_filterFuture!, emptyText: '这个筛选下没有内容')
+                      : _modules(),
                 ),
               ),
             ],
@@ -240,8 +308,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
   // ---------------------------------------------------------- 筛选
 
   Widget _filterBar() {
-    final genres =
-        _filter.mediaType == TmdbMediaType.movie ? _movieGenres : _tvGenres;
+    final genres = _filter.mediaType == TmdbMediaType.movie
+        ? _movieGenres
+        : _tvGenres;
     final years = [
       for (var y = DateTime.now().year; y >= DateTime.now().year - 9; y--) y,
     ];
@@ -249,21 +318,23 @@ class _DiscoverPageState extends State<DiscoverPage> {
       height: 44,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
           // 横滑列表里分段控件必须给固定宽，否则内部 Expanded 无界。
           SizedBox(
             width: 148,
             child: LuAdaptiveSegmented(
               labels: const ['电影', '剧集'],
-              selectedIndex:
-                  _filter.mediaType == TmdbMediaType.movie ? 0 : 1,
+              selectedIndex: _filter.mediaType == TmdbMediaType.movie ? 0 : 1,
               height: 34,
-              onSelect: (index) => _applyFilter(_filter.copyWith(
-                mediaType:
-                    index == 0 ? TmdbMediaType.movie : TmdbMediaType.tv,
-                clearGenreId: true,
-              )),
+              onSelect: (index) => _applyFilter(
+                _filter.copyWith(
+                  mediaType: index == 0
+                      ? TmdbMediaType.movie
+                      : TmdbMediaType.tv,
+                  clearGenreId: true,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -279,9 +350,11 @@ class _DiscoverPageState extends State<DiscoverPage> {
             LuAdaptiveChip(
               label: label,
               selected: _filter.originCountry == code,
-              onTap: () => _applyFilter(_filter.originCountry == code
-                  ? _filter.copyWith(clearOriginCountry: true)
-                  : _filter.copyWith(originCountry: code)),
+              onTap: () => _applyFilter(
+                _filter.originCountry == code
+                    ? _filter.copyWith(clearOriginCountry: true)
+                    : _filter.copyWith(originCountry: code),
+              ),
             ),
             const SizedBox(width: 8),
           ],
@@ -289,9 +362,11 @@ class _DiscoverPageState extends State<DiscoverPage> {
             LuAdaptiveChip(
               label: genre.name,
               selected: _filter.genreId == genre.id,
-              onTap: () => _applyFilter(_filter.genreId == genre.id
-                  ? _filter.copyWith(clearGenreId: true)
-                  : _filter.copyWith(genreId: genre.id)),
+              onTap: () => _applyFilter(
+                _filter.genreId == genre.id
+                    ? _filter.copyWith(clearGenreId: true)
+                    : _filter.copyWith(genreId: genre.id),
+              ),
             ),
             const SizedBox(width: 8),
           ],
@@ -299,9 +374,11 @@ class _DiscoverPageState extends State<DiscoverPage> {
             LuAdaptiveChip(
               label: '$year',
               selected: _filter.year == year,
-              onTap: () => _applyFilter(_filter.year == year
-                  ? _filter.copyWith(clearYear: true)
-                  : _filter.copyWith(year: year)),
+              onTap: () => _applyFilter(
+                _filter.year == year
+                    ? _filter.copyWith(clearYear: true)
+                    : _filter.copyWith(year: year),
+              ),
             ),
             const SizedBox(width: 8),
           ],
@@ -309,12 +386,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
             LuAdaptiveChip(
               label: '$rating 分以上',
               selected: _filter.minRating == rating,
-              onTap: () => _applyFilter(_filter.minRating == rating
-                  ? _filter.copyWith(clearMinRating: true)
-                  : _filter.copyWith(
-                      minRating: rating,
-                      sortBy: 'vote_average.desc',
-                    )),
+              onTap: () => _applyFilter(
+                _filter.minRating == rating
+                    ? _filter.copyWith(clearMinRating: true)
+                    : _filter.copyWith(
+                        minRating: rating,
+                        sortBy: 'vote_average.desc',
+                      ),
+              ),
             ),
             const SizedBox(width: 8),
           ],
@@ -342,10 +421,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
             padding: const EdgeInsets.all(28),
             child: Column(
               children: [
-                Text('所有模块都被隐藏了', style: PvText.section(context)),
+                Text('所有模块都被隐藏了', style: LuText.section(context)),
                 const SizedBox(height: 8),
-                Text('点右上角的调节按钮，把想看的模块打开。',
-                    style: PvText.rowSub(context)),
+                Text('点右上角的调节按钮，把想看的模块打开。', style: LuText.rowSub(context)),
               ],
             ),
           ),
@@ -354,9 +432,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
     }
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
-      children: [
-        for (final module in visible) _moduleSection(module),
-      ],
+      children: [for (final module in visible) _moduleSection(module)],
     );
   }
 
@@ -366,10 +442,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
           child: Row(
             children: [
-              Text(label, style: PvText.section(context)),
+              Text(label, style: LuText.section(context)),
               if (module == 'forYou' &&
                   LibraryMatcher.instance.topLibraryGenres.isNotEmpty) ...[
                 const SizedBox(width: 8),
@@ -378,7 +454,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                     '按你库里的 ${LibraryMatcher.instance.topLibraryGenres.take(3).join(' / ')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.count(context),
+                    style: LuText.count(context),
                   ),
                 ),
               ],
@@ -403,15 +479,15 @@ class _DiscoverPageState extends State<DiscoverPage> {
             final items = snapshot.data ?? const <TmdbItem>[];
             if (items.isEmpty) {
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Text('暂时没有内容', style: PvText.rowSub(context)),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text('暂时没有内容', style: LuText.rowSub(context)),
               );
             }
             return SizedBox(
               height: 196,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 14),
                 itemBuilder: (context, index) {
@@ -445,11 +521,15 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 message: '加载失败：${snapshot.error}',
                 onRetry: () => setState(() {
                   if (_searching) {
-                    _searchFuture =
-                        TmdbClient.instance.search(_query, forceRefresh: true);
+                    _searchFuture = TmdbClient.instance.search(
+                      _query,
+                      forceRefresh: true,
+                    );
                   } else {
-                    _filterFuture = TmdbClient.instance
-                        .discover(_filter, forceRefresh: true);
+                    _filterFuture = TmdbClient.instance.discover(
+                      _filter,
+                      forceRefresh: true,
+                    );
                   }
                 }),
               ),
@@ -463,14 +543,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
               Padding(
                 padding: const EdgeInsets.all(32),
                 child: Center(
-                  child: Text(emptyText, style: PvText.rowSub(context)),
+                  child: Text(emptyText, style: LuText.rowSub(context)),
                 ),
               ),
             ],
           );
         }
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, widget.embedded ? 120 : 32),
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 132,
             mainAxisSpacing: 18,
@@ -508,21 +588,24 @@ class _DiscoverPageState extends State<DiscoverPage> {
             final hidden = DiscoverModulePrefs.hidden;
             return SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('发现页模块', style: PvText.section(context)),
+                    Text('发现页模块', style: LuText.section(context)),
                     const SizedBox(height: 4),
-                    Text('上下移动调整顺序，开关控制显隐，立即生效。',
-                        style: PvText.rowSub(context)),
+                    Text(
+                      '上下移动调整顺序，开关控制显隐，立即生效。',
+                      style: LuText.rowSub(context),
+                    ),
                     const SizedBox(height: 12),
                     for (var i = 0; i < order.length; i++)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                            DiscoverModulePrefs.labels[order[i]] ?? order[i]),
+                          DiscoverModulePrefs.labels[order[i]] ?? order[i],
+                        ),
                         leading: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -540,8 +623,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                     },
                             ),
                             IconButton(
-                              icon:
-                                  const Icon(Icons.arrow_downward_rounded),
+                              icon: const Icon(Icons.arrow_downward_rounded),
                               tooltip: '下移',
                               onPressed: i == order.length - 1
                                   ? null
@@ -559,7 +641,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
                           value: !hidden.contains(order[i]),
                           onChanged: (value) async {
                             await DiscoverModulePrefs.setHidden(
-                                order[i], !value);
+                              order[i],
+                              !value,
+                            );
                             setSheetState(() {});
                           },
                         ),

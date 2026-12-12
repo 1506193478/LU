@@ -215,18 +215,18 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const PvPageHead(title: '更新日历', topPadding: 10),
+            const LuPageHead(title: '更新日历', topPadding: 10),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Text(
                 '本周 · ${_weekStart.month}月${_weekStart.day}日 起',
-                style: PvText.rowSub(context),
+                style: LuText.rowSub(context),
               ),
             ),
             Expanded(
@@ -247,7 +247,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                     }
                     final entries = snapshot.data ?? const <_CalendarEntry>[];
                     return ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
                       children: [
                         if (!_tmdbConfigured)
                           Padding(
@@ -266,15 +266,15 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                               children: [
                                 Icon(Icons.calendar_month_outlined,
                                     size: 40,
-                                    color: PvColors.ink3(context)),
+                                    color: LuColors.ink3(context)),
                                 const SizedBox(height: 12),
                                 Text('本周暂时没有更新',
-                                    style: PvText.section(context)),
+                                    style: LuText.section(context)),
                                 const SizedBox(height: 6),
                                 Text(
                                   'Emby 库里的剧集和追番的番剧，\n更新时间会汇总到这里。',
                                   textAlign: TextAlign.center,
-                                  style: PvText.rowSub(context),
+                                  style: LuText.rowSub(context),
                                 ),
                               ],
                             ),
@@ -308,7 +308,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
           children: [
             Text(
               '${names[weekday - 1]} ${date.month}/${date.day}',
-              style: PvText.section(context),
+              style: LuText.section(context),
             ),
             if (isToday) ...[
               const SizedBox(width: 8),
@@ -330,7 +330,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
               ),
             ],
             const SizedBox(width: 8),
-            Text('${dayEntries.length} 部', style: PvText.count(context)),
+            Text('${dayEntries.length} 部', style: LuText.count(context)),
           ],
         ),
       ),
@@ -361,7 +361,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
-                          color: PvColors.ink(context),
+                          color: LuColors.ink(context),
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -369,7 +369,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                         entry.subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PvText.rowSub(context),
+                        style: LuText.rowSub(context),
                       ),
                       if (entry.progressLabel != null) ...[
                         const SizedBox(height: 7),
@@ -383,14 +383,14 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                                     value: entry.progressRatio,
                                     minHeight: 5,
                                     backgroundColor:
-                                        PvColors.capsule(context),
+                                        LuColors.capsule(context),
                                     color: const Color(0xFF2FBF5C),
                                   ),
                                 ),
                               ),
                             const SizedBox(width: 8),
                             Text(entry.progressLabel!,
-                                style: PvText.count(context)),
+                                style: LuText.count(context)),
                           ],
                         ),
                       ],
@@ -399,7 +399,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                 ),
                 if (entry.onTap != null)
                   Icon(Icons.chevron_right_rounded,
-                      color: PvColors.chev(context)),
+                      color: LuColors.chev(context)),
               ],
             ),
           ),

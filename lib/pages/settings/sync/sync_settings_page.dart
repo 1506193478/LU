@@ -160,7 +160,7 @@ class _SyncServiceCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(

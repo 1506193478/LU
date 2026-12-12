@@ -84,18 +84,18 @@ class _MyPageState extends State<MyPage> {
   Widget build(BuildContext context) {
     // 预览稿「我的」页是页内 34px 大标题（.page-title），不走 AppBar。
     return Scaffold(
-      // 内容层早就是 Pv 了，外壳还留着拟态底色，一页里两套材质最扎眼。
-      backgroundColor: PvColors.page(context),
+      // 内容层早就是 LU 了，外壳还留着拟态底色，一页里两套材质最扎眼。
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         top: true,
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PvPageHead(
+            LuPageHead(
               title: '我的',
               actions: [
-                PvIconBtn(
+                LuIconBtn(
                   icon: Icons.settings_outlined,
                   tooltip: '设置',
                   onTap: () => context.pushNamed('/settings/'),

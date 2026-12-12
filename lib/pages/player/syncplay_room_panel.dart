@@ -166,7 +166,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                 ? Center(
                     child: Text(
                       '说点什么吧',
-                      style: PvText.rowSub(context),
+                      style: LuText.rowSub(context),
                     ),
                   )
                 : ListView.builder(
@@ -201,7 +201,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                       width: 38,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                         borderRadius: BorderRadius.circular(19),
                       ),
                       child: Text(
@@ -224,7 +224,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                     height: 44,
                     padding: const EdgeInsets.only(left: 14, right: 2),
                     decoration: BoxDecoration(
-                      color: PvColors.card(context),
+                      color: LuColors.card(context),
                       borderRadius: BorderRadius.circular(22),
                     ),
                     child: Row(
@@ -233,13 +233,13 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                           child: TextField(
                             controller: _chatController,
                             textInputAction: TextInputAction.send,
-                            style: PvText.rowTitle(context)
+                            style: LuText.rowTitle(context)
                                 .copyWith(fontSize: 14),
                             decoration: InputDecoration(
                               isDense: true,
                               border: InputBorder.none,
                               hintText: '发送消息',
-                              hintStyle: PvText.rowSub(context)
+                              hintStyle: LuText.rowSub(context)
                                   .copyWith(fontSize: 14),
                             ),
                             onSubmitted: (_) => _send(),
@@ -258,7 +258,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                             child: Icon(
                               Icons.emoji_emotions_outlined,
                               size: 20,
-                              color: PvColors.ink3(context),
+                              color: LuColors.ink3(context),
                             ),
                           ),
                         ),
@@ -275,7 +275,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
                     height: 40,
                     alignment: Alignment.center,
                     decoration: const BoxDecoration(
-                      color: PvColors.blue,
+                      color: LuColors.blue,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -294,7 +294,7 @@ class _SyncPlayRoomPanelState extends State<SyncPlayRoomPanel> {
   }
 }
 
-/// 房间成员：一颗白卡，一行头像 + 昵称，自己那颗描蓝边。
+/// 房间成员：一颗分组卡，一行头像 + 昵称，自己那颗描蓝边。
 ///
 /// 原来是一排灰胶囊，和旁边的队列胶囊、操作胶囊长得一模一样，
 /// 首屏看过去分不清哪块是「人」哪块是「片」。
@@ -316,7 +316,7 @@ class _MemberStrip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
         decoration: BoxDecoration(
-          color: PvColors.card(context),
+          color: LuColors.card(context),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -324,14 +324,14 @@ class _MemberStrip extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('房间成员', style: PvText.section(context)),
+                Text('房间成员', style: LuText.section(context)),
                 const SizedBox(width: 6),
-                Text('${members.length} 人', style: PvText.count(context)),
+                Text('${members.length} 人', style: LuText.count(context)),
               ],
             ),
             const SizedBox(height: 9),
             if (members.isEmpty)
-              Text('房间里只有你', style: PvText.rowSub(context))
+              Text('房间里只有你', style: LuText.rowSub(context))
             else
               SizedBox(
                 height: 32,
@@ -349,8 +349,8 @@ class _MemberStrip extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
                       decoration: BoxDecoration(
                         color: isSelf
-                            ? PvColors.blue.withValues(alpha: 0.12)
-                            : PvColors.searchFill(context),
+                            ? LuColors.blue.withValues(alpha: 0.12)
+                            : LuColors.searchFill(context),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Row(
@@ -369,10 +369,10 @@ class _MemberStrip extends StatelessWidget {
                           const SizedBox(width: 6),
                           Text(
                             isSelf ? '$shownName (你)' : shownName,
-                            style: PvText.rowTitle(context).copyWith(
+                            style: LuText.rowTitle(context).copyWith(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: isSelf ? PvColors.blue : null,
+                              color: isSelf ? LuColors.blue : null,
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -383,8 +383,8 @@ class _MemberStrip extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: paused
-                                  ? PvColors.ink3(context)
-                                  : PvColors.green,
+                                  ? LuColors.ink3(context)
+                                  : LuColors.green,
                             ),
                           ),
                         ],
@@ -408,7 +408,7 @@ class _PinnedBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool dark = PvColors.isDark(context);
+    final bool dark = LuColors.isDark(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Container(
@@ -487,21 +487,21 @@ class _SyncStatusStrip extends StatelessWidget {
       state = (
         Icons.swap_horiz_rounded,
         '有人在看别的番或别的集',
-        PvColors.red,
+        LuColors.red,
       );
     } else if (value == null) {
       state = (
         Icons.person_outline_rounded,
         '房间里只有你',
-        PvColors.ink3(context),
+        LuColors.ink3(context),
       );
     } else if (off) {
-      state = (Icons.sync_problem_rounded, _driftLabel(value), PvColors.red);
+      state = (Icons.sync_problem_rounded, _driftLabel(value), LuColors.red);
     } else {
       state = (
         Icons.check_circle_outline_rounded,
         '进度已对齐',
-        PvColors.green,
+        LuColors.green,
       );
     }
 
@@ -509,10 +509,10 @@ class _SyncStatusStrip extends StatelessWidget {
     // 比一行灰字更容易在播放器里一眼扫到。
     final bool ok = !mismatch && value != null && !off;
     final Color tint = mismatch || off
-        ? PvColors.red.withValues(alpha: 0.10)
+        ? LuColors.red.withValues(alpha: 0.10)
         : (ok
-            ? PvColors.green.withValues(alpha: 0.10)
-            : PvColors.ink3(context).withValues(alpha: 0.08));
+            ? LuColors.green.withValues(alpha: 0.10)
+            : LuColors.ink3(context).withValues(alpha: 0.08));
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -547,7 +547,7 @@ class _SyncStatusStrip extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: PvColors.red.withValues(alpha: 0.14),
+                    color: LuColors.red.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: const Text(
@@ -555,7 +555,7 @@ class _SyncStatusStrip extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: PvColors.red,
+                      color: LuColors.red,
                     ),
                   ),
                 ),
@@ -570,7 +570,7 @@ class _SyncStatusStrip extends StatelessWidget {
                   child: Icon(
                     locked ? Icons.lock_rounded : Icons.lock_open_rounded,
                     size: 17,
-                    color: locked ? PvColors.blue : PvColors.ink3(context),
+                    color: locked ? LuColors.blue : LuColors.ink3(context),
                   ),
                 ),
               ),
@@ -668,7 +668,7 @@ class _ChatBubble extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 3),
                       child: Text(
                         name,
-                        style: PvText.rowSub(context).copyWith(fontSize: 11.5),
+                        style: LuText.rowSub(context).copyWith(fontSize: 11.5),
                       ),
                     ),
                   SyncPlayStickerView(
@@ -691,7 +691,7 @@ class _ChatBubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       constraints: const BoxConstraints(maxWidth: 232),
       decoration: BoxDecoration(
-        color: mine ? PvColors.blue : PvColors.card(context),
+        color: mine ? LuColors.blue : LuColors.card(context),
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(14),
           topRight: const Radius.circular(14),
@@ -706,14 +706,14 @@ class _ChatBubble extends StatelessWidget {
           if (!mine)
             Text(
               name,
-              style: PvText.rowSub(context).copyWith(fontSize: 11.5),
+              style: LuText.rowSub(context).copyWith(fontSize: 11.5),
             ),
           Text(
             message.message,
             style: TextStyle(
               fontSize: 14,
               height: 1.35,
-              color: mine ? Colors.white : PvColors.ink(context),
+              color: mine ? Colors.white : LuColors.ink(context),
             ),
           ),
         ],
@@ -790,7 +790,7 @@ class _PlayQueueStrip extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.fromLTRB(13, 8, 8, 10),
             decoration: BoxDecoration(
-              color: PvColors.card(context),
+              color: LuColors.card(context),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
@@ -798,11 +798,11 @@ class _PlayQueueStrip extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text('播放队列', style: PvText.section(context)),
+                    Text('播放队列', style: LuText.section(context)),
                     const SizedBox(width: 6),
                     Text(
                       items.isEmpty ? '还没排片' : '${items.length} 集',
-                      style: PvText.count(context),
+                      style: LuText.count(context),
                     ),
                     const Spacer(),
                     if (items.isNotEmpty)
@@ -837,8 +837,8 @@ class _PlayQueueStrip extends StatelessWidget {
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isCurrent
-                                  ? PvColors.blue
-                                  : PvColors.searchFill(context),
+                                  ? LuColors.blue
+                                  : LuColors.searchFill(context),
                               borderRadius: BorderRadius.circular(15),
                             ),
                             child: Row(
@@ -853,7 +853,7 @@ class _PlayQueueStrip extends StatelessWidget {
                                         : FontWeight.w500,
                                     color: isCurrent
                                         ? Colors.white
-                                        : PvColors.ink(context),
+                                        : LuColors.ink(context),
                                   ),
                                 ),
                                 GestureDetector(
@@ -866,7 +866,7 @@ class _PlayQueueStrip extends StatelessWidget {
                                       size: 13,
                                       color: isCurrent
                                           ? Colors.white
-                                          : PvColors.ink3(context),
+                                          : LuColors.ink3(context),
                                     ),
                                   ),
                                 ),
@@ -913,8 +913,8 @@ class _QueueIconButton extends StatelessWidget {
             icon,
             size: 18,
             color: onTap == null
-                ? PvColors.ink3(context).withValues(alpha: 0.4)
-                : PvColors.blue,
+                ? LuColors.ink3(context).withValues(alpha: 0.4)
+                : LuColors.blue,
           ),
         ),
       ),
@@ -983,20 +983,20 @@ class _RoomActionRow extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
           decoration: BoxDecoration(
-            color: PvColors.searchFill(context),
+            color: LuColors.searchFill(context),
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: PvColors.blue),
+              Icon(icon, size: 14, color: LuColors.blue),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: PvColors.ink(context),
+                  color: LuColors.ink(context),
                 ),
               ),
             ],
@@ -1018,7 +1018,7 @@ class _VoteMenuButton extends StatelessWidget {
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(PvColors.card(context)),
+        backgroundColor: WidgetStatePropertyAll(LuColors.card(context)),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         elevation: const WidgetStatePropertyAll(3),
         shape: WidgetStatePropertyAll(
@@ -1056,7 +1056,7 @@ class _VoteMenuButton extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
-              color: PvColors.searchFill(context),
+              color: LuColors.searchFill(context),
               borderRadius: BorderRadius.circular(13),
             ),
             child: Row(
@@ -1065,7 +1065,7 @@ class _VoteMenuButton extends StatelessWidget {
                 const Icon(
                   Icons.how_to_vote_rounded,
                   size: 14,
-                  color: PvColors.blue,
+                  color: LuColors.blue,
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -1073,7 +1073,7 @@ class _VoteMenuButton extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                   ),
                 ),
               ],

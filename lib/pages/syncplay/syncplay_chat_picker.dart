@@ -148,7 +148,7 @@ class _SyncPlayChatPickerState extends State<_SyncPlayChatPicker> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
             child: Row(
               children: [
                 Text(

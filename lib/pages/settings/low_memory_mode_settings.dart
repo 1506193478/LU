@@ -64,7 +64,7 @@ class _LowMemoryModeDialogState extends State<_LowMemoryModeDialog> {
         child: _ModeBuilder(builder: (context, mode, isMetered) {
           final enabled = mode.isEnabled(isMetered: isMetered);
           final foreground = enabled
-              ? PvColors.subInk(context)
+              ? LuColors.subInk(context)
               : colors.onSurfaceVariant;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,8 +75,8 @@ class _LowMemoryModeDialogState extends State<_LowMemoryModeDialog> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: enabled
-                        ? PvColors.subCap(context)
-                        : PvColors.searchFill(context),
+                        ? LuColors.subCap(context)
+                        : LuColors.searchFill(context),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(

@@ -80,7 +80,7 @@ class _PopularPageState extends State<PopularPage> {
     // 桌面宽屏维持「标题栏 + 卡片横幅」，通栏图在宽窗口会把标题拉得太长。
     final bool mobileBigView = !isDesktopWideLayout(context);
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: RefreshIndicator(
         onRefresh: () async {
           if (popularController.currentTag != '') {
@@ -215,10 +215,10 @@ class _PopularPageState extends State<PopularPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 15),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    // Pv 的选中就是淡蓝胶囊 + 蓝字，不用凹槽。
+                    // LU 的选中就是淡蓝胶囊 + 蓝字，不用凹槽。
                     color: selected
-                        ? PvColors.subCap(context)
-                        : PvColors.card(context),
+                        ? LuColors.subCap(context)
+                        : LuColors.card(context),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -227,8 +227,8 @@ class _PopularPageState extends State<PopularPage> {
                       fontSize: 13,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected
-                          ? PvColors.subInk(context)
-                          : PvColors.ink2(context),
+                          ? LuColors.subInk(context)
+                          : LuColors.ink2(context),
                     ),
                   ),
                 ),
@@ -246,7 +246,7 @@ class _PopularPageState extends State<PopularPage> {
     if (isDesktopWideLayout(context)) {
       const double maxCardWidth = 210;
       return SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         sliver: SliverGrid(
           gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: maxCardWidth,
@@ -288,7 +288,7 @@ class _PopularPageState extends State<PopularPage> {
             pad * 2 -
             StyleString.cardSpace * (crossCount - 1)) /
         crossCount;
-    // Pv 卡片是白底圆角 + 下方两行文字，高度按卡片宽度等比算就够了，
+    // LU 卡片是白底圆角 + 下方两行文字，高度按卡片宽度等比算就够了，
     // 不需要再为拟态的厚度额外加那几十 dp。
     final double cardExtent = cellWidth / 0.65 +
         MediaQuery.textScalerOf(context).scale(32.0);

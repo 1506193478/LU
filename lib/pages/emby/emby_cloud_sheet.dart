@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/emby/lu_cloud_drive.dart';
@@ -282,10 +283,10 @@ class _CloudSheetState extends State<_CloudSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
 
     return LuSheetSurface(
-      solidColor: PvColors.page(context),
+      solidColor: LuColors.page(context),
       child: Column(
         children: [
           SizedBox(
@@ -307,7 +308,7 @@ class _CloudSheetState extends State<_CloudSheet> {
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
-                      color: PvColors.ink(context),
+                      color: LuColors.ink(context),
                     ),
                   ),
                 ),
@@ -347,7 +348,8 @@ class _CloudSheetState extends State<_CloudSheet> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+              padding: const EdgeInsets.fromLTRB(
+                  LuSpace.page, 4, LuSpace.page, LuSpace.sheetBottom),
               children: [
                 _Group(dark: dark, children: [
                   _LabeledInput(
@@ -376,7 +378,7 @@ class _CloudSheetState extends State<_CloudSheet> {
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() => _obscure = !_obscure),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: LuSpace.page),
                           child: Icon(
                             _obscure
                                 ? Icons.visibility_off_outlined
@@ -477,7 +479,7 @@ class _CloudSheetState extends State<_CloudSheet> {
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _showAdvanced = !_showAdvanced),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
           child: Text(
             _showAdvanced ? '收起高级：粘贴令牌' : '高级：粘贴令牌（兜底）',
             style: const TextStyle(
@@ -579,7 +581,7 @@ class _GroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 16, 6, 6),
+      padding: const EdgeInsets.fromLTRB(4, LuSpace.sectionGap, 4, LuSpace.labelGap),
       child: Text(
         text,
         style: TextStyle(
@@ -602,8 +604,9 @@ class _Group extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1F1E22) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: LuColors.card(context),
+        borderRadius: BorderRadius.circular(LuRadius.group),
+        border: Border.all(color: LuColors.hair(context)),
       ),
       child: Column(
         children: [
@@ -612,7 +615,8 @@ class _Group extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 0.6,
-                indent: 14,
+                indent: LuSpace.rowH,
+                endIndent: LuSpace.rowH,
                 color: dark ? Colors.white10 : const Color(0xFFEBEBEF),
               ),
             children[i],
@@ -643,27 +647,27 @@ class _LabeledInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 48,
+      height: LuSpace.rowMinHeight,
       child: Row(
         children: [
-          const SizedBox(width: 14),
+          const SizedBox(width: LuSpace.rowH),
           SizedBox(
             width: 56,
             child: Text(
               label,
-              style: TextStyle(fontSize: 15.5, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Container(
-              height: 34,
-              padding: const EdgeInsets.only(left: 10, right: 4),
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: dark
                     ? Colors.white.withValues(alpha: 0.07)
                     : const Color(0xFFEFEFF3),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LuRadius.field),
               ),
               child: Row(
                 children: [
@@ -675,7 +679,7 @@ class _LabeledInput extends StatelessWidget {
                       textAlignVertical: TextAlignVertical.center,
                       style: TextStyle(
                         fontSize: 15,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       ),
                       decoration: InputDecoration(
                         isDense: true,
@@ -712,12 +716,13 @@ class _TokenField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      padding: const EdgeInsets.fromLTRB(
+          LuSpace.rowH, 12, LuSpace.rowH, 12),
       child: TextField(
         controller: controller,
         minLines: 2,
         maxLines: 4,
-        style: TextStyle(fontSize: 13.5, color: PvColors.ink(context)),
+        style: TextStyle(fontSize: 13.5, color: LuColors.ink(context)),
         decoration: InputDecoration(
           isDense: true,
           border: InputBorder.none,
@@ -741,7 +746,7 @@ class _Hint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
       child: Text(
         text,
         style: TextStyle(

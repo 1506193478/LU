@@ -3,31 +3,36 @@ import 'package:flutter/material.dart';
 
 import 'package:XL/bean/dialog/lu_context_panel.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/bean/widget/window_drag.dart';
 
-/// LU_3.9.19_预览.html 的设计令牌与 iOS 风组件。
+/// LU 设计令牌与基础组件（颜色 / 字号 / 分组 / 行）。
 ///
-/// 这份文件是「预览稿 → Flutter」的直译层：浅色模式的每一个颜色、字号、
-/// 圆角都严格对应预览稿 CSS 变量（`:root{...}`），深色模式给同一布局的
-/// 合理暗色对应值。Emby 三个页签的资源库 / 我的 / 弹层全部从这里取样式，
-/// 保证界面和预览稿分毫不差。
+/// 不再使用旧 LU 分组卡：浅色是带蓝灰调的雾面（页面 #E8EBF0、卡面 #F5F7FA，
+/// 无纯分组卡），深色是石墨面；液态玻璃开时分组卡变半透明材质面，
+/// 关时是优化实色面，布局、边距、圆角两种材质完全一致。
+/// 间距/圆角/行高统一取 lu_tokens.dart 的 LuSpace / LuRadius。
 /// 页面底部要给「二级导航胶囊」让出的高度。
 ///
 /// 胶囊浮在 App 底栏上方 6dp、本体 32 高，再留一点呼吸空间。三个页签的
 /// 滚动列表统一用它，否则最后一行会被胶囊压住（原来写死 120，胶囊落到
 /// 底栏上沿之后正好差一截）。
-const double pvSubDockClearance = 168;
+const double luSubDockClearance = 168;
 
-class PvColors {
-  PvColors._();
+class LuColors {
+  LuColors._();
 
-  /// 预览稿 `--page`：页面底色 #F3F1F2。
+  /// 页面底色：浅色蓝灰雾面 / 深色石墨。
   static Color page(BuildContext context) =>
-      isDark(context) ? const Color(0xFF151417) : const Color(0xFFF3F1F2);
+      isDark(context) ? const Color(0xFF101216) : const Color(0xFFE8EBF0);
 
-  /// `--canvas` / 卡片白。
+  /// 卡面：浅色带调雾面（不是纯白），深色石墨面。
   static Color card(BuildContext context) =>
-      isDark(context) ? const Color(0xFF1F1E22) : Colors.white;
+      isDark(context) ? const Color(0xFF1C1F26) : const Color(0xFFF5F7FA);
+
+  /// 卡面之上的次级面（输入胶囊、选中底、嵌套块）。
+  static Color cardRaised(BuildContext context) =>
+      isDark(context) ? const Color(0xFF262A33) : const Color(0xFFE3E8F0);
 
   /// `--ink` 主文字。
   static Color ink(BuildContext context) =>
@@ -43,7 +48,7 @@ class PvColors {
 
   /// `--hair` 分隔线。
   static Color hair(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.08) : const Color(0x13000000);
+      isDark(context) ? Colors.white.withValues(alpha: 0.09) : const Color(0x1A1B2436);
 
   /// `--blue` #007AFF。
   static const blue = Color(0xFF007AFF);
@@ -89,7 +94,7 @@ class PvColors {
 
   /// 搜索条底 #EFEFF3。
   static Color searchFill(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFEFEFF3);
+      isDark(context) ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFDDE3EC);
 
   /// 搜索占位字 #8A8A8E。
   static Color searchHint(BuildContext context) =>
@@ -100,8 +105,8 @@ class PvColors {
 }
 
 /// 预览稿字号 / 字重（px 直接用 HTML 里的数值）。
-class PvText {
-  PvText._();
+class LuText {
+  LuText._();
 
   /// `.page-title` 34px w800 ls-1.1。
   static TextStyle pageTitle(BuildContext context) => TextStyle(
@@ -109,7 +114,7 @@ class PvText {
         fontWeight: FontWeight.w800,
         letterSpacing: -1.1,
         height: 1.1,
-        color: PvColors.ink(context),
+        color: LuColors.ink(context),
       );
 
   /// `.sect h3` 17px w700 ls-0.4。
@@ -117,14 +122,14 @@ class PvText {
         fontSize: 17,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.4,
-        color: PvColors.ink(context),
+        color: LuColors.ink(context),
       );
 
   /// `.sect .cnt` 12.5 灰。
   static TextStyle count(BuildContext context) => TextStyle(
         fontSize: 12.5,
         fontWeight: FontWeight.w500,
-        color: PvColors.ink3(context),
+        color: LuColors.ink3(context),
       );
 
   /// `.row .rt` 15px w500。
@@ -132,13 +137,13 @@ class PvText {
         fontSize: 15,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.15,
-        color: PvColors.ink(context),
+        color: LuColors.ink(context),
       );
 
   /// `.row .rs` 13 灰。
   static TextStyle rowSub(BuildContext context) => TextStyle(
         fontSize: 13,
-        color: PvColors.ink3(context),
+        color: LuColors.ink3(context),
       );
 
   /// `.glabel` 11.5 w600 灰。
@@ -146,7 +151,7 @@ class PvText {
         fontSize: 11.5,
         fontWeight: FontWeight.w600,
         letterSpacing: 0.3,
-        color: PvColors.ink3(context),
+        color: LuColors.ink3(context),
       );
 
   /// `.statcard b` 21 w800 ls-0.6。
@@ -160,7 +165,7 @@ class PvText {
   static TextStyle statLabel(BuildContext context) => TextStyle(
         fontSize: 11.5,
         fontWeight: FontWeight.w500,
-        color: PvColors.ink3(context),
+        color: LuColors.ink3(context),
       );
 
   /// `.libcard .nm` 16 w700 ls-0.4。
@@ -186,60 +191,68 @@ class PvText {
   );
 }
 
-/// iOS 风设置分组：白底圆角 16。
-class PvGroup extends StatelessWidget {
-  const PvGroup({super.key, required this.children, this.margin});
+/// 设置/列表分组卡：双材质（玻璃开半透明、关优化实色），
+/// 边距与圆角走 LuSpace.page / LuRadius.group，与设置页完全一致。
+class LuGroup extends StatelessWidget {
+  const LuGroup({super.key, required this.children, this.margin});
 
   final List<Widget> children;
 
-  /// 预览稿 `.group` 外边距 `0 20px 14px`。
   final EdgeInsetsGeometry? margin;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: margin ?? const EdgeInsets.fromLTRB(20, 0, 20, 14),
-      decoration: BoxDecoration(
-        color: PvColors.card(context),
-        borderRadius: BorderRadius.circular(16),
+    return LuGlassBuilder(
+      builder: (context, state) => Container(
+        margin: margin ??
+            const EdgeInsets.fromLTRB(
+                LuSpace.page, 0, LuSpace.page, LuSpace.sectionGap),
+        decoration: luGroupDecoration(
+          context,
+          card: LuColors.card(context),
+          hair: LuColors.hair(context),
+          glassEnabled: state.enabled,
+          frostEnabled: state.frostEnabled,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: children),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
     );
   }
 }
 
 /// `.glabel` 分组上方的小标签。
-class PvGroupLabel extends StatelessWidget {
-  const PvGroupLabel(this.text, {super.key});
+class LuGroupLabel extends StatelessWidget {
+  const LuGroupLabel(this.text, {super.key});
 
   final String text;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 7),
+      padding: const EdgeInsets.fromLTRB(
+          LuSpace.page + 4, LuSpace.sectionGap, LuSpace.page + 4, LuSpace.labelGap),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Text(text, style: PvText.groupLabel(context)),
+        child: Text(text, style: LuText.groupLabel(context)),
       ),
     );
   }
 }
 
 /// `.row` 右侧内容的形态。
-enum PvRowTrailing { chevron, value, widget, none }
+enum LuRowTrailing { chevron, value, widget, none }
 
-/// iOS 风设置行：高 50，左侧 28x28 彩色圆角图标，标题 + 可选副文字。
-class PvRow extends StatelessWidget {
-  const PvRow({
+/// 设置行：最小高 LuSpace.rowMinHeight，左侧统一图标盒，标题 + 可选副文字。
+class LuRow extends StatelessWidget {
+  const LuRow({
     super.key,
     required this.icon,
     required this.iconColor,
     required this.title,
     this.subtitle,
     this.value,
-    this.trailing = PvRowTrailing.chevron,
+    this.trailing = LuRowTrailing.chevron,
     this.trailingWidget,
     this.onTap,
     this.showDivider = true,
@@ -250,7 +263,7 @@ class PvRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? value;
-  final PvRowTrailing trailing;
+  final LuRowTrailing trailing;
   final Widget? trailingWidget;
   final VoidCallback? onTap;
   final bool showDivider;
@@ -258,22 +271,22 @@ class PvRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
+      padding: const EdgeInsets.symmetric(horizontal: LuSpace.rowH),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 50),
+        constraints: const BoxConstraints(minHeight: LuSpace.rowMinHeight),
         child: Row(
           children: [
             Container(
-              width: 28,
-              height: 28,
+              width: LuSpace.iconBox,
+              height: LuSpace.iconBox,
               decoration: BoxDecoration(
                 color: iconColor,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(LuSpace.iconRadius),
               ),
               alignment: Alignment.center,
-              child: Icon(icon, size: 15, color: Colors.white),
+              child: Icon(icon, size: 16, color: Colors.white),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: LuSpace.iconGap),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -282,27 +295,27 @@ class PvRow extends StatelessWidget {
                   Text(title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: PvText.rowTitle(context)),
+                      style: LuText.rowTitle(context)),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PvText.rowSub(context)),
+                        style: LuText.rowSub(context)),
                   ],
                 ],
               ),
             ),
             if (value != null && value!.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Text(value!, style: PvText.rowSub(context)),
+              Text(value!, style: LuText.rowSub(context)),
             ],
-            if (trailing == PvRowTrailing.chevron) ...[
+            if (trailing == LuRowTrailing.chevron) ...[
               const SizedBox(width: 6),
               Icon(Icons.chevron_right_rounded,
-                  size: 17, color: PvColors.chev(context)),
+                  size: 17, color: LuColors.chev(context)),
             ],
-            if (trailing == PvRowTrailing.widget && trailingWidget != null)
+            if (trailing == LuRowTrailing.widget && trailingWidget != null)
               trailingWidget!,
           ],
         ),
@@ -314,15 +327,16 @@ class PvRow extends StatelessWidget {
         : InkWell(onTap: onTap, child: row);
 
     if (!showDivider) return body;
-    // `.row + .row::before`：左侧 15px 起的分隔线。
+    // 分隔线与标题文字左边缘对齐，右侧与行内边距对称收尾。
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
           height: 0.8,
-          margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          margin: const EdgeInsets.only(
+            left: LuSpace.dividerInset, right: LuSpace.rowH),
+          color: LuColors.hair(context),
         ),
         body,
       ],
@@ -331,8 +345,8 @@ class PvRow extends StatelessWidget {
 }
 
 /// `.switch`：iOS 开关。
-class PvSwitch extends StatelessWidget {
-  const PvSwitch({super.key, required this.value, required this.onChanged});
+class LuSwitch extends StatelessWidget {
+  const LuSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -354,8 +368,8 @@ class PvSwitch extends StatelessWidget {
 }
 
 /// `.searchbar`：高 38 圆角 11 灰底搜索条。
-class PvSearchField extends StatelessWidget {
-  const PvSearchField({
+class LuSearchField extends StatelessWidget {
+  const LuSearchField({
     super.key,
     this.hint = '搜索',
     this.onTap,
@@ -371,29 +385,30 @@ class PvSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final body = Container(
-      margin: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 11),
+      margin: const EdgeInsets.fromLTRB(
+          LuSpace.page, 14, LuSpace.page, LuSpace.sectionGap),
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: PvColors.searchFill(context),
-        borderRadius: BorderRadius.circular(11),
+        color: LuColors.searchFill(context),
+        borderRadius: BorderRadius.circular(LuRadius.field),
       ),
       child: Row(
         children: [
           Icon(Icons.search_rounded,
-              size: 17, color: PvColors.searchHint(context)),
+              size: 17, color: LuColors.searchHint(context)),
           const SizedBox(width: 7),
           Expanded(
             child: TextField(
               controller: controller,
               onChanged: onChanged,
-              style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
               decoration: InputDecoration(
                 isCollapsed: true,
                 border: InputBorder.none,
                 hintText: hint,
                 hintStyle:
-                    TextStyle(fontSize: 15, color: PvColors.searchHint(context)),
+                    TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
               ),
             ),
           ),
@@ -413,8 +428,8 @@ class PvSearchField extends StatelessWidget {
 }
 
 /// `.page-head` + `.page-title`：34px 大标题行，右侧可选操作按钮。
-class PvPageHead extends StatelessWidget {
-  const PvPageHead({super.key, required this.title, this.actions = const [], this.topPadding = 14});
+class LuPageHead extends StatelessWidget {
+  const LuPageHead({super.key, required this.title, this.actions = const [], this.topPadding = 14});
 
   final String title;
   final List<Widget> actions;
@@ -426,11 +441,11 @@ class PvPageHead extends StatelessWidget {
     // 否则「我的」这类页面整页只有顶上 8px 能抓。
     return WindowDragRegion(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(20, topPadding, 20, 0),
+        padding: EdgeInsets.fromLTRB(LuSpace.page, topPadding, LuSpace.page, 0),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: Text(title, style: PvText.pageTitle(context))),
+            Expanded(child: Text(title, style: LuText.pageTitle(context))),
             if (actions.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -446,8 +461,8 @@ class PvPageHead extends StatelessWidget {
 /// `.iconbtn`：右上角操作按钮。双材质——玻璃开走液态玻璃图标按钮，
 /// 关走优化实色圆；两种都是 36 的点击区（旧版 27/30 太小），
 /// 带语义标签（tooltip 同时作无障碍名）。
-class PvIconBtn extends StatelessWidget {
-  const PvIconBtn({
+class LuIconBtn extends StatelessWidget {
+  const LuIconBtn({
     super.key,
     required this.icon,
     required this.onTap,
@@ -477,8 +492,8 @@ class PvIconBtn extends StatelessWidget {
 }
 
 /// `.sect` 区块标题：17px 粗体 + 数量 + 右侧箭头。
-class PvSectionHead extends StatelessWidget {
-  const PvSectionHead(
+class LuSectionHead extends StatelessWidget {
+  const LuSectionHead(
     this.title, {
     super.key,
     this.count,
@@ -494,13 +509,13 @@ class PvSectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, topPadding, 20, 10),
+      padding: EdgeInsets.fromLTRB(LuSpace.page, topPadding, LuSpace.page, 10),
       child: Row(
         children: [
-          Text(title, style: PvText.section(context)),
+          Text(title, style: LuText.section(context)),
           if (count != null && count!.isNotEmpty) ...[
             const SizedBox(width: 8),
-            Text(count!, style: PvText.count(context)),
+            Text(count!, style: LuText.count(context)),
           ],
           if (onMore != null) ...[
             const Spacer(),
@@ -522,34 +537,34 @@ class PvSectionHead extends StatelessWidget {
 }
 
 /// 资源库卡片的四色渐变（预览稿 `.tone-*`）。
-class PvLibTone {
-  PvLibTone._();
+class LuLibTone {
+  LuLibTone._();
 
   static const amber = <Color>[
-    Color(0xFFFFFFFF),
-    Color(0xFFFEF6E6),
-    Color(0xFFFBE7BE),
+    Color(0xFFFFF1D6),
+    Color(0xFFFFE3AE),
+    Color(0xFFF8CE85),
   ];
   static const gold = <Color>[
-    Color(0xFFFFFFFF),
-    Color(0xFFFDF3DF),
-    Color(0xFFF8E0B4),
+    Color(0xFFFFEFD2),
+    Color(0xFFFBE0AC),
+    Color(0xFFF5C877),
   ];
   static const sky = <Color>[
-    Color(0xFFFFFFFF),
-    Color(0xFFEDF3FD),
-    Color(0xFFD8E6F8),
+    Color(0xFFDCE9FA),
+    Color(0xFFC2D8F5),
+    Color(0xFF9DBFEC),
   ];
   static const green = <Color>[
-    Color(0xFFFFFFFF),
-    Color(0xFFEAF8EE),
-    Color(0xFFCDEEDA),
+    Color(0xFFD8F2E0),
+    Color(0xFFB5E4C6),
+    Color(0xFF8BD3A6),
   ];
 }
 
 /// `.libcard`：高 120 圆角 18 的资源库卡。
-class PvLibCard extends StatelessWidget {
-  const PvLibCard({
+class LuLibCard extends StatelessWidget {
+  const LuLibCard({
     super.key,
     required this.name,
     required this.tone,
@@ -574,7 +589,7 @@ class PvLibCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     final List<Color> colors = dark
         ? tone.map((c) => Color.lerp(c, const Color(0xFF232227), 0.82)!).toList()
         : tone;
@@ -587,19 +602,15 @@ class PvLibCard extends StatelessWidget {
       semanticHint: onLongPress == null ? null : '长按打开更多操作',
       child: Container(
         height: 120,
-        padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: colors,
           ),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: dark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.white.withValues(alpha: 0.7),
-          ),
+          borderRadius: BorderRadius.circular(LuRadius.card),
+          border: Border.all(color: LuColors.hair(context)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -628,7 +639,7 @@ class PvLibCard extends StatelessWidget {
                     height: 6,
                     margin: const EdgeInsets.only(top: 6),
                     decoration: const BoxDecoration(
-                      color: PvColors.green,
+                      color: LuColors.green,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -692,10 +703,10 @@ class PvLibCard extends StatelessWidget {
 /// 现在走 [showLuContextPanel]——玻璃开是液态玻璃面板，关是优化实色，
 /// 从锚点形变展开、条目错峰、关闭反向收缩；API 与旧版一致，
 /// 调用方不用改。锚点由 [position] 的左上角决定。
-Future<T?> showPvMenu<T>({
+Future<T?> showLuMenu<T>({
   required BuildContext context,
   required RelativeRect position,
-  required List<PvMenuItem> items,
+  required List<LuMenuItem> items,
   double minWidth = 200,
 }) async {
   final visible = items.where((item) => !item.isDivider).toList();
@@ -721,9 +732,9 @@ Future<T?> showPvMenu<T>({
   return item.value is T ? item.value as T : null;
 }
 
-/// [showPvMenu] 的条目。
-class PvMenuItem {
-  const PvMenuItem(
+/// [showLuMenu] 的条目。
+class LuMenuItem {
+  const LuMenuItem(
     this.label, {
     this.icon,
     this.onTap,
@@ -733,7 +744,7 @@ class PvMenuItem {
     this.destructive = false,
   });
 
-  const PvMenuItem.divider()
+  const LuMenuItem.divider()
       : label = '',
         icon = null,
         onTap = null,

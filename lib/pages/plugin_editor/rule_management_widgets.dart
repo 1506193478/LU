@@ -71,10 +71,10 @@ class RuleSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Pv 全铺：规则管理的卡片也是一张白卡，不再用中灰 tonal 面。
+    // LU 全铺：规则管理的卡片也是一张分组卡，不再用中灰 tonal 面。
     return Container(
       decoration: BoxDecoration(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: BorderRadius.circular(18),
       ),
       clipBehavior: Clip.antiAlias,
@@ -85,7 +85,7 @@ class RuleSection extends StatelessWidget {
           children: [
             Row(children: [
               if (icon != null) ...[
-                Icon(icon, color: PvColors.blue),
+                Icon(icon, color: LuColors.blue),
                 const SizedBox(width: 12),
               ],
               Expanded(
@@ -94,7 +94,7 @@ class RuleSection extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.3,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       )),
               ),
             ]),

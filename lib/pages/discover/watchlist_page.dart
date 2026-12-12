@@ -112,27 +112,27 @@ class _WatchlistPageState extends State<WatchlistPage> {
   Widget build(BuildContext context) {
     final tickets = WatchlistStore.instance.tickets;
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const PvPageHead(title: '想看票根', topPadding: 10),
+            const LuPageHead(title: '想看票根', topPadding: 10),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Text(
                 tickets.isEmpty
                     ? '一张票，收好一部想看的。'
                     : '共 ${tickets.length} 张票 · 长按撕掉',
-                style: PvText.rowSub(context),
+                style: LuText.rowSub(context),
               ),
             ),
             Expanded(
               child: tickets.isEmpty
                   ? _empty()
                   : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 36),
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 36),
                       itemCount: tickets.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 16),
                       itemBuilder: (context, index) {
@@ -165,7 +165,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
 
   Widget _empty() {
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
           const SizedBox(height: 24),
@@ -186,7 +186,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
             style: TextStyle(
               fontSize: 14,
               height: 1.6,
-              color: PvColors.ink2(context),
+              color: LuColors.ink2(context),
             ),
           ),
           const SizedBox(height: 18),
@@ -224,7 +224,7 @@ class WatchlistTicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     final added = ticket.addedAt > 0
         ? DateTime.fromMillisecondsSinceEpoch(ticket.addedAt)
         : null;
@@ -246,7 +246,7 @@ class WatchlistTicketCard extends StatelessWidget {
                         Icon(
                           Icons.confirmation_number_outlined,
                           size: 15,
-                          color: PvColors.ink3(context),
+                          color: LuColors.ink3(context),
                         ),
                         const SizedBox(width: 5),
                         Text(
@@ -255,7 +255,7 @@ class WatchlistTicketCard extends StatelessWidget {
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.6,
-                            color: PvColors.ink3(context),
+                            color: LuColors.ink3(context),
                           ),
                         ),
                         if (inLibrary) ...[
@@ -274,12 +274,12 @@ class WatchlistTicketCard extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.3,
                         height: 1.2,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       ),
                     ),
                     if (ticket.subtitle.isNotEmpty) ...[
                       const SizedBox(height: 5),
-                      Text(ticket.subtitle, style: PvText.rowSub(context)),
+                      Text(ticket.subtitle, style: LuText.rowSub(context)),
                     ],
                     const Spacer(),
                     const SizedBox(height: 14),
@@ -291,7 +291,7 @@ class WatchlistTicketCard extends StatelessWidget {
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 1.2,
-                            color: PvColors.ink3(context),
+                            color: LuColors.ink3(context),
                             fontFeatures: const [
                               FontFeature.tabularFigures()
                             ],
@@ -301,7 +301,7 @@ class WatchlistTicketCard extends StatelessWidget {
                         if (added != null)
                           Text(
                             '${added.year}-${added.month.toString().padLeft(2, '0')}-${added.day.toString().padLeft(2, '0')} 收票',
-                            style: PvText.count(context),
+                            style: LuText.count(context),
                           ),
                         if (ticket.rating != null && ticket.rating! > 0) ...[
                           const Spacer(),
@@ -313,7 +313,7 @@ class WatchlistTicketCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: PvColors.ink(context),
+                              color: LuColors.ink(context),
                             ),
                           ),
                         ],
@@ -323,7 +323,7 @@ class WatchlistTicketCard extends StatelessWidget {
                 ),
               ),
             ),
-            _Perforation(color: PvColors.hair(context)),
+            _Perforation(color: LuColors.hair(context)),
             // 海报票根联
             Padding(
               padding: const EdgeInsets.all(12),
@@ -376,7 +376,7 @@ class _Notch extends StatelessWidget {
       width: 18,
       height: 18,
       decoration: BoxDecoration(
-        color: PvColors.page(context),
+        color: LuColors.page(context),
         shape: BoxShape.circle,
       ),
     );

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/bean/widget/split_list_row.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 
-/// 设置页的通用列表件，全部按 Pv（iOS 白卡）画。
+/// 设置页的通用列表件，全部按 LU 令牌画（无旧分组卡）。
 ///
-/// 这一层被 20 多个设置页共用，改这里等于把所有二级页一起拉过来：分组是一张
-/// 整卡 + 行间发丝线，行高 50、左右 15，标题 15/w500，说明 13 灰；开关用
-/// iOS 那种绿色 [PvSwitch]，单选用蓝色对勾。
+/// 这一层被 20 多个设置页共用：分组是双材质整卡 + 行间发丝线，
+/// 行高/边距/图标盒全部取 LuSpace，与 Emby 弹层同一套数字；
+/// 开关双材质，单选用蓝色对勾。
 ///
 /// 之所以不在每个页面各画一遍：设置页有二十来个，一套一套改必然长歪，
 /// 之前「一页里两套材质」就是这么来的。
@@ -40,7 +41,7 @@ class SettingsList extends StatelessWidget {
   }
 }
 
-/// 一组设置：上面一个小灰标签，下面一张白卡。
+/// 一组设置：上面一个小灰标签，下面一张双材质分组卡。
 class SettingsSection extends StatelessWidget {
   const SettingsSection({
     super.key,
@@ -58,15 +59,17 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      padding: margin ??
+          const EdgeInsets.fromLTRB(
+              LuSpace.page, 0, LuSpace.page, LuSpace.sectionGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 4, 7),
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, LuSpace.labelGap),
               child: DefaultTextStyle.merge(
-                style: PvText.groupLabel(context),
+                style: LuText.groupLabel(context),
                 child: title!,
               ),
             ),
@@ -78,7 +81,7 @@ class SettingsSection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.5,
-                  color: PvColors.ink3(context),
+                  color: LuColors.ink3(context),
                 ),
                 child: bottomInfo!,
               ),
@@ -114,11 +117,11 @@ class SettingsRadioSection<T> extends StatelessWidget {
 }
 
 Color _disabledInk(BuildContext context) =>
-    PvColors.ink3(context).withValues(alpha: 0.6);
+    LuColors.ink3(context).withValues(alpha: 0.6);
 
-/// 设置行左侧的小图标：28×28 圆角 8 的彩色底 + 白色图标。
+/// 设置行左侧的小图标：统一图标盒（LuSpace.iconBox）彩色底 + 白色图标。
 ///
-/// 颜色按标题稳定散列到一组 Pv 常用的强调色上——设置页里有几十行带图标的
+/// 颜色按标题稳定散列到一组 LU 常用的强调色上——设置页里有几十行带图标的
 /// 条目，逐个指定颜色既啰嗦又容易撞色，按标题取色至少同一行每次都是同一个色。
 const List<Color> _badgeTones = <Color>[
   Color(0xFF0A84FF),
@@ -146,25 +149,25 @@ class _TileLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = enabled ? PvColors.ink(context) : _disabledInk(context);
-    final sub = enabled ? PvColors.ink3(context) : _disabledInk(context);
+    final ink = enabled ? LuColors.ink(context) : _disabledInk(context);
+    final sub = enabled ? LuColors.ink3(context) : _disabledInk(context);
 
     return Row(
       children: [
         if (leading != null) ...[
           Container(
-            width: 28,
-            height: 28,
+            width: LuSpace.iconBox,
+            height: LuSpace.iconBox,
             decoration: BoxDecoration(
               color: enabled
                   ? _badgeTones[title.hashCode.abs() % _badgeTones.length]
-                  : PvColors.searchFill(context),
-              borderRadius: BorderRadius.circular(8),
+                  : LuColors.searchFill(context),
+              borderRadius: BorderRadius.circular(LuSpace.iconRadius),
             ),
             alignment: Alignment.center,
-            child: Icon(leading, size: 15, color: Colors.white),
+            child: Icon(leading, size: 16, color: Colors.white),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: LuSpace.iconGap),
         ],
         Expanded(
           child: Column(
@@ -217,22 +220,24 @@ class SettingsCategoryTile extends StatelessWidget {
       onTap: onTap,
       onHighlightChanged: SplitListRow.pressReporterOf(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+            horizontal: LuSpace.rowH, vertical: 10),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
+          constraints:
+              const BoxConstraints(minHeight: LuSpace.rowMinHeight - 20),
           child: Row(
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: LuSpace.iconBox,
+                height: LuSpace.iconBox,
                 decoration: BoxDecoration(
                   color: _badgeTones[title.hashCode.abs() % _badgeTones.length],
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(LuSpace.iconRadius),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 17, color: Colors.white),
+                child: Icon(icon, size: 16, color: Colors.white),
               ),
-              const SizedBox(width: 13),
+              const SizedBox(width: LuSpace.iconGap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,7 +249,7 @@ class SettingsCategoryTile extends StatelessWidget {
                         fontSize: 15,
                         fontWeight: FontWeight.w500,
                         letterSpacing: -0.15,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -254,7 +259,7 @@ class SettingsCategoryTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: PvColors.ink3(context),
+                        color: LuColors.ink3(context),
                       ),
                     ),
                   ],
@@ -262,7 +267,7 @@ class SettingsCategoryTile extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Icon(Icons.chevron_right_rounded,
-                  size: 17, color: PvColors.chev(context)),
+                  size: 17, color: LuColors.chev(context)),
             ],
           ),
         ),
@@ -298,7 +303,8 @@ class SettingsSliderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(15, 12, 15, 6),
+      padding: const EdgeInsets.fromLTRB(
+          LuSpace.rowH, 12, LuSpace.rowH, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -316,15 +322,15 @@ class SettingsSliderTile extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(
-                  color: PvColors.searchFill(context),
-                  borderRadius: BorderRadius.circular(8),
+                  color: LuColors.searchFill(context),
+                  borderRadius: BorderRadius.circular(LuRadius.chip),
                 ),
                 child: Text(
                   valueLabel,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: PvColors.ink2(context),
+                    color: LuColors.ink2(context),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -337,7 +343,7 @@ class SettingsSliderTile extends StatelessWidget {
             min: min,
             max: max,
             divisions: divisions,
-            activeColor: PvColors.blue,
+            activeColor: LuColors.blue,
             onChanged: onChanged,
           ),
         ],
@@ -420,7 +426,7 @@ class SettingsTile<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondary = enabled ? PvColors.ink2(context) : _disabledInk(context);
+    final secondary = enabled ? LuColors.ink2(context) : _disabledInk(context);
     final selected =
         _kind == _TileKind.radio && RadioGroup.maybeOf<T>(context)?.groupValue == radioValue;
 
@@ -428,9 +434,11 @@ class SettingsTile<T> extends StatelessWidget {
       onTap: _tapHandler(context),
       onHighlightChanged: SplitListRow.pressReporterOf(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+        padding: const EdgeInsets.symmetric(
+            horizontal: LuSpace.rowH, vertical: 10),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
+          constraints:
+              const BoxConstraints(minHeight: LuSpace.rowMinHeight - 20),
           child: Row(
             children: [
               Expanded(
@@ -461,7 +469,7 @@ class SettingsTile<T> extends StatelessWidget {
               if (_kind == _TileKind.toggle) ...[
                 const SizedBox(width: 12),
                 // 双材质开关：开 = GlassSwitch，关 = 优化实色开关，
-                // 同尺寸同位置，不回旧 Pv 开关。
+                // 同尺寸同位置。
                 LuAdaptiveSwitch(
                   value: initialValue ?? false,
                   onChanged: enabled ? (v) => onToggle?.call(v) : (_) {},
@@ -480,7 +488,7 @@ class SettingsTile<T> extends StatelessWidget {
                       opacity: selected ? 1 : 0,
                       duration: const Duration(milliseconds: 160),
                       child: const Icon(Icons.check_rounded,
-                          size: 19, color: PvColors.blue),
+                          size: 19, color: LuColors.blue),
                     ),
                   ),
                 ),

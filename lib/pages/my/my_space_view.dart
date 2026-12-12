@@ -77,65 +77,65 @@ class _PreviewSpaceLayout extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PvGroup(
-          margin: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+        LuGroup(
+          margin: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           children: [
             // 账号行只显示头像 + 昵称，点开是改资料的面板，
             // 不再跳到同步设置。
             const _ProfileTile(),
           ],
         ),
-        const PvGroupLabel('内容'),
-        PvGroup(
+        const LuGroupLabel('内容'),
+        LuGroup(
           children: [
-            PvRow(
+            LuRow(
               icon: Icons.trending_up_rounded,
               iconColor: const Color(0xFF0A84FF),
               title: '时间表',
               subtitle: '按星期看本季更新',
               onTap: () => onOpen(MyDestination.timeline),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.schedule_rounded,
               iconColor: const Color(0xFF30B0C7),
               title: '观看历史',
               onTap: () => onOpen(MyDestination.history),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.download_rounded,
               iconColor: const Color(0xFF64D2FF),
               title: '下载管理',
               onTap: () => onOpen(MyDestination.downloads),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.explore_rounded,
               iconColor: const Color(0xFF7A5EA8),
               title: '发现',
               subtitle: 'TMDB 趋势与推荐',
               onTap: () => onOpen(MyDestination.discover),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.confirmation_number_outlined,
               iconColor: const Color(0xFFFF6482),
               title: '想看票根',
               subtitle: '一张票收好想看的',
               onTap: () => onOpen(MyDestination.watchlist),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.calendar_month_outlined,
               iconColor: const Color(0xFF30B0C7),
               title: '更新日历',
               subtitle: '本周哪天更新',
               onTap: () => onOpen(MyDestination.calendar),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.bar_chart_rounded,
               iconColor: const Color(0xFFFF9F0A),
               title: '观看统计',
               subtitle: '今日 / 7 天 / 本週',
               onTap: () => onOpen(MyDestination.stats),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.insights_rounded,
               iconColor: const Color(0xFFFF9F0A),
               title: '观看年报',
@@ -147,9 +147,9 @@ class _PreviewSpaceLayout extends StatelessWidget {
             // 这里不必再留一个。
           ],
         ),
-        PvGroup(
+        LuGroup(
           children: [
-            PvRow(
+            LuRow(
               icon: Icons.settings_rounded,
               iconColor: const Color(0xFF8E8E93),
               title: '设置',
@@ -222,7 +222,7 @@ class _ProfileTileState extends State<_ProfileTile> {
                     _nickname,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.rowTitle(context)
+                    style: LuText.rowTitle(context)
                         .copyWith(fontSize: 16.5, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 3),
@@ -230,14 +230,14 @@ class _ProfileTileState extends State<_ProfileTile> {
                     '点击修改头像和昵称',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.rowSub(context),
+                    style: LuText.rowSub(context),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded,
-                size: 17, color: PvColors.chev(context)),
+                size: 17, color: LuColors.chev(context)),
           ],
         ),
       ),
@@ -370,10 +370,10 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     final canPop = Navigator.of(context).canPop();
     return Container(
       decoration: BoxDecoration(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      padding: EdgeInsets.fromLTRB(20, 10, 20, 20 + bottom),
+      padding: EdgeInsets.fromLTRB(16, 10, 16, 20 + bottom),
       child: SafeArea(
         top: false,
         child: Column(
@@ -383,7 +383,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
               width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: PvColors.hair(context),
+                color: LuColors.hair(context),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -394,7 +394,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   child: Text(
                     '编辑资料',
                     style: TextStyle(
-                      color: PvColors.ink(context),
+                      color: LuColors.ink(context),
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                     ),
@@ -408,10 +408,10 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                       height: 28,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                       ),
                       child: Icon(Icons.close_rounded,
-                          size: 16, color: PvColors.ink2(context)),
+                          size: 16, color: LuColors.ink2(context)),
                     ),
                   ),
               ],
@@ -449,15 +449,15 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
               controller: _nameController,
               textAlignVertical: TextAlignVertical.center,
               onChanged: (_) => setState(() => _dirty = true),
-              style: TextStyle(color: PvColors.ink(context), fontSize: 15),
+              style: TextStyle(color: LuColors.ink(context), fontSize: 15),
               decoration: InputDecoration(
                 hintText: '昵称',
-                hintStyle: TextStyle(color: PvColors.ink3(context)),
+                hintStyle: TextStyle(color: LuColors.ink3(context)),
                 isCollapsed: true,
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                 filled: true,
-                fillColor: PvColors.searchFill(context),
+                fillColor: LuColors.searchFill(context),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(11),
                   borderSide: BorderSide.none,
@@ -503,17 +503,17 @@ class _SheetChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: PvColors.searchFill(context),
+          color: LuColors.searchFill(context),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: PvColors.ink2(context)),
+            Icon(icon, size: 16, color: LuColors.ink2(context)),
             const SizedBox(width: 6),
             Text(label,
                 style: TextStyle(
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600)),
           ],

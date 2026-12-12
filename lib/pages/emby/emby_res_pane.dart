@@ -13,6 +13,7 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_cloud_browse_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
 import 'package:XL/pages/emby/emby_favorites_page.dart';
+import 'package:XL/pages/emby/emby_import_panel.dart';
 import 'package:XL/pages/emby/emby_qr_scan_page.dart';
 import 'package:XL/pages/emby/emby_stream_settings_page.dart';
 import 'package:XL/pages/emby/emby_lu_play.dart';
@@ -301,38 +302,15 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   // ------------------------------------------------------------ 添加来源
 
   Future<void> _openAddMenu() async {
-    // Batch F：除 Emby（手动登录）外，能浏览器授权的都从这里进——
-    // Plex PIN、Jellyfin Quick Connect、网盘 OAuth；123 账号密码、
-    // 115 扫码保持官方接口；飞牛/WebDAV/SMB/FTP 凭据表单。
-    const entries = <(String, String, IconData)>[
-      ('Emby', 'emby', Icons.play_circle_outline_rounded),
-      ('Jellyfin', 'jellyfin', Icons.play_circle_outline_rounded),
-      ('Plex（浏览器授权）', 'plex', Icons.open_in_browser_rounded),
-      ('飞牛影视', 'feiniu', Icons.movie_outlined),
-      ('阿里网盘', 'aliyun', Icons.cloud_outlined),
-      ('百度网盘', 'baidu', Icons.cloud_outlined),
-      ('OneDrive', 'onedrive', Icons.cloud_outlined),
-      ('Dropbox', 'dropbox', Icons.cloud_outlined),
-      ('123云盘', '123', Icons.cloud_outlined),
-      ('115网盘', '115', Icons.cloud_outlined),
-      ('WebDAV', 'webdav', Icons.cloud_outlined),
-      ('SMB', 'smb', Icons.folder_shared_outlined),
-      ('FTP', 'ftp', Icons.swap_vert_rounded),
-    ];
-    await showPvMenu<Object>(
-      context: context,
-      position: const RelativeRect.fromLTRB(120, 110, 20, 200),
-      minWidth: 240,
-      items: [
-        for (final (label, type, icon) in entries)
-          PvMenuItem(label, icon: icon, onTap: () => _openForm(type)),
-        PvMenuItem(
-          '扫码添加',
-          icon: Icons.qr_code_scanner_rounded,
-          onTap: _scanAdd,
-        ),
-      ],
-    );
+    // 导入服务器面板（恢复 Clara 设计的面板 UI，不再是上下文菜单）：
+    // 除 Emby（手动登录）外，能浏览器授权的都从这里进。
+    final type = await showLuImportServerPanel(context);
+    if (type == null || !mounted) return;
+    if (type == 'scan') {
+      await _scanAdd();
+    } else {
+      await _openForm(type);
+    }
   }
 
   /// 扫码添加：扫到/粘贴到内容 → 解析 → 打开预填表单确认保存。
@@ -376,24 +354,24 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   }
 
   Future<void> _openMoreMenu() async {
-    await showPvMenu<Object>(
+    await showLuMenu<Object>(
       context: context,
       position: const RelativeRect.fromLTRB(120, 110, 20, 260),
       minWidth: 240,
       items: [
-        PvMenuItem('显示观看时间',
+        LuMenuItem('显示观看时间',
             icon: Icons.schedule_rounded,
             checked: _showWatchedTime,
             onTap: () => setState(() => _showWatchedTime = !_showWatchedTime)),
-        PvMenuItem('显示媒体统计',
+        LuMenuItem('显示媒体统计',
             icon: Icons.bar_chart_rounded,
             checked: _showMediaStats,
             onTap: () => setState(() => _showMediaStats = !_showMediaStats)),
-        PvMenuItem('连接状态',
+        LuMenuItem('连接状态',
             icon: Icons.circle_outlined,
             checked: _showConnState,
             onTap: () => setState(() => _showConnState = !_showConnState)),
-        PvMenuItem('搜索框',
+        LuMenuItem('搜索框',
             icon: Icons.search_rounded, checked: _showSearch, onTap: () async {
           setState(() => _showSearch = !_showSearch);
           await GStorage.putSetting(
@@ -405,7 +383,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
             _showSearch,
           );
         }),
-        PvMenuItem(
+        LuMenuItem(
           _gridLayout ? '切换为列表' : '切换为网格',
           icon: _gridLayout
               ? Icons.view_list_rounded
@@ -958,7 +936,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     final entries = _entries();
 
     return DecoratedBox(
@@ -1005,13 +983,13 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
               ),
               if (_showSearch)
                 SliverToBoxAdapter(
-                  child: PvSearchField(
+                  child: LuSearchField(
                     hint: '搜索',
                     onTap: () => _toast('搜索请到「搜索」页签'),
                   ),
                 ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 sliver: SliverToBoxAdapter(
                   child: AnimatedSwitcher(
                     duration: MediaQuery.disableAnimationsOf(context)
@@ -1034,7 +1012,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
                 ),
               ),
               const SliverPadding(
-                padding: EdgeInsets.only(bottom: pvSubDockClearance),
+                padding: EdgeInsets.only(bottom: luSubDockClearance),
               ),
             ],
           ),
@@ -1140,7 +1118,7 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
             color: (glass.enabled
                     ? (dark ? Colors.black : Colors.white)
                         .withValues(alpha: 0.42 * t)
-                    : PvColors.page(context).withValues(alpha: 0.94 * t)),
+                    : LuColors.page(context).withValues(alpha: 0.94 * t)),
             border: Border(
               bottom: BorderSide(
                 color: (dark ? Colors.white : Colors.black)
@@ -1149,7 +1127,7 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
               ),
             ),
           ),
-          padding: const EdgeInsets.fromLTRB(20, 8, 14, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 14, 8),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -1161,11 +1139,11 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
                     fontWeight: FontWeight.w800,
                     letterSpacing: -1.1 + 0.5 * t,
                     height: 1.1,
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                   ),
                 ),
               ),
-              PvIconBtn(
+              LuIconBtn(
                 icon: gridLayout
                     ? Icons.view_list_rounded
                     : Icons.grid_view_rounded,
@@ -1173,19 +1151,19 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
                 onTap: onToggleLayout,
               ),
               const SizedBox(width: 4),
-              PvIconBtn(
+              LuIconBtn(
                 icon: Icons.add_rounded,
                 tooltip: '添加来源',
                 onTap: onAdd,
               ),
               const SizedBox(width: 4),
-              PvIconBtn(
+              LuIconBtn(
                 icon: Icons.qr_code_scanner_rounded,
                 tooltip: '扫码添加',
                 onTap: onScan,
               ),
               const SizedBox(width: 4),
-              PvIconBtn(
+              LuIconBtn(
                 icon: Icons.more_horiz_rounded,
                 circled: true,
                 tooltip: '更多选项',
@@ -1453,7 +1431,7 @@ class _LibCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = PvColors.ink(context);
+    final ink = LuColors.ink(context);
     final ink3 =
         dark ? Colors.white.withValues(alpha: 0.42) : const Color(0xFF8A8A8E);
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -1604,7 +1582,7 @@ class _LibRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = PvColors.ink(context);
+    final ink = LuColors.ink(context);
     final ink3 =
         dark ? Colors.white.withValues(alpha: 0.42) : const Color(0xFF8A8A8E);
     final reduce = MediaQuery.disableAnimationsOf(context);
@@ -1781,41 +1759,41 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: const EdgeInsets.only(bottom: pvSubDockClearance),
+        padding: const EdgeInsets.only(bottom: luSubDockClearance),
         children: [
-          const PvPageHead(title: 'Emby 设置'),
+          const LuPageHead(title: 'Emby 设置'),
           const SizedBox(height: 14),
-          PvGroup(
+          LuGroup(
             children: [
               if (server != null)
-                PvRow(
+                LuRow(
                   icon: Icons.play_arrow_rounded,
-                  iconColor: PvColors.green,
+                  iconColor: LuColors.green,
                   title: server.name,
                   subtitle: _version.isEmpty ? '主线路' : '$_version · 主线路',
                   onTap: () => _toast('服务器：${server.name}'),
                 )
               else
-                PvRow(
+                LuRow(
                   icon: Icons.add_rounded,
-                  iconColor: PvColors.green,
+                  iconColor: LuColors.green,
                   title: '添加服务器',
                   subtitle: '连接 Emby / Jellyfin',
                   onTap: () => context.pushNamed('/emby/servers'),
                 ),
             ],
           ),
-          const PvGroupLabel('资源模块'),
-          PvGroup(
+          const LuGroupLabel('资源模块'),
+          LuGroup(
             children: [
-              PvRow(
+              LuRow(
                 icon: Icons.grid_view_rounded,
                 iconColor: const Color(0xFFFF9F0A),
                 title: '服务器管理',
                 value: '${widget.libraryCount} 个库',
                 onTap: () => context.pushNamed('/emby/servers'),
               ),
-              PvRow(
+              LuRow(
                 icon: Icons.playlist_play_rounded,
                 iconColor: const Color(0xFF5E5CE6),
                 title: 'Emby 观看记录',
@@ -1828,7 +1806,7 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   if (mounted) _loadRecords();
                 },
               ),
-              PvRow(
+              LuRow(
                 icon: Icons.favorite_rounded,
                 iconColor: const Color(0xFFFF375F),
                 title: 'Emby 收藏',
@@ -1844,14 +1822,14 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
               ),
             ],
           ),
-          const PvGroupLabel('播放器'),
-          PvGroup(
+          const LuGroupLabel('播放器'),
+          LuGroup(
             children: [
               // 设置分离（Batch E）：这里只留 Emby 自己的播放项。
               // 原来的「渲染后端/硬件解码/播放缓存」是写死的假数值、点进去
               // 是番剧播放设置；双字幕/字幕翻译/弹幕等 pv.* 开关全仓无读取方，
               // 弹幕更是番剧专属——一并撤下（已存的值仍留在设置盒里不动）。
-              PvRow(
+              LuRow(
                 icon: Icons.swap_vert_rounded,
                 iconColor: const Color(0xFF8E8E93),
                 title: '转码与串流',
@@ -1865,7 +1843,7 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   if (mounted) setState(() {});
                 },
               ),
-              PvRow(
+              LuRow(
                 icon: Icons.cast_rounded,
                 iconColor: const Color(0xFF0A84FF),
                 title: '投屏',

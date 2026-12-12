@@ -76,10 +76,10 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
 
     return LuSheetSurface(
-      solidColor: PvColors.page(context),
+      solidColor: LuColors.page(context),
       child: Column(
         children: [
           // 顶栏照设计稿：标题居中，右侧「‹」返回 + 「+」新增。
@@ -95,7 +95,7 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
-                      color: PvColors.ink(context),
+                      color: LuColors.ink(context),
                     ),
                   ),
                 ),
@@ -232,7 +232,7 @@ class _LineTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15.5,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -330,7 +330,7 @@ class _NoContent extends StatelessWidget {
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w600,
-              color: PvColors.ink(context),
+              color: LuColors.ink(context),
             ),
           ),
         ],
@@ -452,10 +452,10 @@ class _LineSheetState extends State<_LineSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
 
     return LuSheetSurface(
-      solidColor: PvColors.page(context),
+      solidColor: LuColors.page(context),
       child: Column(
         children: [
           SheetTopBar(

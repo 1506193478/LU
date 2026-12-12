@@ -16,9 +16,18 @@ import 'package:XL/services/discover/watchlist_store.dart';
 /// 剧集季/集列表；已在 Emby 库的直接给出「在库中打开」，
 /// 没入库的可以收一张想看票根。
 class TmdbDetailPage extends StatefulWidget {
-  const TmdbDetailPage({super.key, required this.item});
+  const TmdbDetailPage({
+    super.key,
+    required this.item,
+    this.searchedServers,
+    this.failedServers = 0,
+  });
 
   final TmdbItem item;
+
+  /// 点击时已直接搜过的服务器台数（null = 还没搜，详情页自己搜）。
+  final int? searchedServers;
+  final int failedServers;
 
   @override
   State<TmdbDetailPage> createState() => _TmdbDetailPageState();
@@ -27,6 +36,10 @@ class TmdbDetailPage extends StatefulWidget {
 class _TmdbDetailPageState extends State<TmdbDetailPage> {
   late Future<TmdbDetail> _future;
   EmbyItem? _libraryItem;
+  String? _libraryServerName;
+  bool _searchingLibrary = false;
+  int? _searchedServers;
+  int _failedServers = 0;
   int _season = 1;
   Future<List<TmdbEpisode>>? _episodesFuture;
 
@@ -37,6 +50,11 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
     super.initState();
     _future = TmdbClient.instance.detail(item.mediaType, item.id);
     _libraryItem = LibraryMatcher.instance.match(item);
+    _searchedServers = widget.searchedServers;
+    _failedServers = widget.failedServers;
+    if (_libraryItem == null && _searchedServers == null) {
+      _searchLibrary();
+    }
     WatchlistStore.instance.revision.addListener(_onWatchlistChanged);
   }
 
@@ -46,6 +64,22 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
     super.dispose();
   }
 
+  /// 直接搜全部服务器确认库里有没有这部。
+  Future<void> _searchLibrary() async {
+    setState(() => _searchingLibrary = true);
+    final result = await LibraryMatcher.instance.searchAllServers(item);
+    if (!mounted) return;
+    setState(() {
+      _searchingLibrary = false;
+      _searchedServers = result.searched;
+      _failedServers = result.failed;
+      if (result.item != null) {
+        _libraryItem = result.item;
+        _libraryServerName = result.server?.name;
+      }
+    });
+  }
+
   void _onWatchlistChanged() {
     if (mounted) setState(() {});
   }
@@ -53,23 +87,22 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
   void _loadEpisodes(int season) {
     setState(() {
       _season = season;
-      _episodesFuture =
-          TmdbClient.instance.seasonEpisodes(item.id, season);
+      _episodesFuture = TmdbClient.instance.seasonEpisodes(item.id, season);
     });
   }
 
   Future<void> _toggleWatchlist() async {
     final added = await WatchlistStore.instance.toggleTmdb(item);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(added ? '已收进想看票根' : '已从想看票根移除')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(added ? '已收进想看票根' : '已从想看票根移除')));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: FutureBuilder<TmdbDetail>(
         future: _future,
         builder: (context, snapshot) {
@@ -91,13 +124,13 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                         error is TmdbNotConfiguredException
                             ? 'TMDB 连接不可用，可在连接设置里检查'
                             : '详情加载失败',
-                        style: PvText.section(context),
+                        style: LuText.section(context),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         '$error',
                         textAlign: TextAlign.center,
-                        style: PvText.rowSub(context),
+                        style: LuText.rowSub(context),
                       ),
                       const SizedBox(height: 16),
                       FilledButton(
@@ -174,7 +207,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                   ),
                 ),
                 if (detailItem.originalTitle.isNotEmpty &&
@@ -183,7 +216,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     padding: const EdgeInsets.only(top: 3),
                     child: Text(
                       detailItem.originalTitle,
-                      style: PvText.rowSub(context),
+                      style: LuText.rowSub(context),
                     ),
                   ),
                 const SizedBox(height: 10),
@@ -207,7 +240,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     style: TextStyle(
                       fontSize: 14,
                       fontStyle: FontStyle.italic,
-                      color: PvColors.ink2(context),
+                      color: LuColors.ink2(context),
                     ),
                   ),
                 ],
@@ -218,7 +251,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     style: TextStyle(
                       fontSize: 14.5,
                       height: 1.6,
-                      color: PvColors.ink2(context),
+                      color: LuColors.ink2(context),
                     ),
                   ),
                 ],
@@ -233,15 +266,20 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                                 arguments: _libraryItem,
                               ),
                               icon: const Icon(Icons.play_arrow_rounded),
-                              label: const Text('已在库 · 打开播放'),
+                              label: Text(
+                                _libraryServerName == null
+                                    ? '已在库 · 打开播放'
+                                    : '已在库 · $_libraryServerName 打开播放',
+                              ),
                             )
                           : FilledButton.icon(
                               onPressed: _toggleWatchlist,
-                              icon: Icon(inWatchlist
-                                  ? Icons.check_rounded
-                                  : Icons.confirmation_number_outlined),
-                              label:
-                                  Text(inWatchlist ? '已在想看票根' : '收一张想看票'),
+                              icon: Icon(
+                                inWatchlist
+                                    ? Icons.check_rounded
+                                    : Icons.confirmation_number_outlined,
+                              ),
+                              label: Text(inWatchlist ? '已在想看票根' : '收一张想看票'),
                             ),
                     ),
                     if (detail.trailer != null) ...[
@@ -257,13 +295,38 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     ],
                   ],
                 ),
-                if (_libraryItem == null &&
-                    LibraryMatcher.instance.hasLibrary)
+                if (_libraryItem == null)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      '当前 Emby 库里还没找到这部（按 TMDB id / 标题+年份匹配）。',
-                      style: PvText.count(context),
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _searchingLibrary
+                              ? Icons.search_rounded
+                              : Icons.cloud_off_outlined,
+                          size: 15,
+                          color: LuColors.ink3(context),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _searchingLibrary
+                                ? '正在搜你的服务器…'
+                                : _searchedServers == null
+                                ? '还没确认库里有没有这部'
+                                : _searchedServers == 0
+                                ? '还没导入服务器，导入后点影片就能直接搜库播放'
+                                : '已搜 $_searchedServers 台服务器，库里还没有这部'
+                                      '${_failedServers > 0 ? '（$_failedServers 台没连上）' : ''}',
+                            style: LuText.count(context),
+                          ),
+                        ),
+                        if (!_searchingLibrary)
+                          TextButton(
+                            onPressed: _searchLibrary,
+                            child: const Text('再搜一次'),
+                          ),
+                      ],
                     ),
                   ),
               ],
@@ -288,12 +351,16 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                       children: [
                         CircleAvatar(
                           radius: 30,
-                          backgroundColor: PvColors.capsule(context),
+                          backgroundColor: LuColors.capsule(context),
                           backgroundImage: member.profileUrl == null
                               ? null
                               : CachedNetworkImageProvider(member.profileUrl!),
                           child: member.profileUrl == null
-                              ? Text(member.name.isEmpty ? '?' : member.name.characters.first)
+                              ? Text(
+                                  member.name.isEmpty
+                                      ? '?'
+                                      : member.name.characters.first,
+                                )
                               : null,
                         ),
                         const SizedBox(height: 7),
@@ -305,7 +372,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: PvColors.ink(context),
+                            color: LuColors.ink(context),
                           ),
                         ),
                         if (member.character.isNotEmpty)
@@ -314,7 +381,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
-                            style: PvText.count(context),
+                            style: LuText.count(context),
                           ),
                       ],
                     ),
@@ -343,8 +410,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                   final similar = detail.similar[index];
                   return TmdbPosterCard(
                     item: similar,
-                    inLibrary:
-                        LibraryMatcher.instance.isInLibrary(similar),
+                    inLibrary: LibraryMatcher.instance.isInLibrary(similar),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => TmdbDetailPage(item: similar),
@@ -393,17 +459,14 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                 colors: [
                   Colors.black.withValues(alpha: 0.25),
                   Colors.transparent,
-                  PvColors.page(context),
+                  LuColors.page(context),
                 ],
                 stops: const [0, 0.45, 1],
               ),
             ),
           ),
         ),
-        SafeArea(
-          bottom: false,
-          child: _topBar(),
-        ),
+        SafeArea(bottom: false, child: _topBar()),
         if (detail.logoUrl != null)
           Positioned(
             left: 20,
@@ -412,8 +475,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
             child: Align(
               alignment: Alignment.bottomLeft,
               child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxWidth: 240, maxHeight: 84),
+                constraints: const BoxConstraints(maxWidth: 240, maxHeight: 84),
                 child: CachedNetworkImage(
                   imageUrl: detail.logoUrl!,
                   fit: BoxFit.contain,
@@ -431,15 +493,13 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
-        child: Text(title, style: PvText.section(context)),
+        child: Text(title, style: LuText.section(context)),
       ),
     );
   }
 
   Widget _seasons(TmdbDetail detail) {
-    final seasons = detail.seasons
-        .where((s) => s.seasonNumber > 0)
-        .toList()
+    final seasons = detail.seasons.where((s) => s.seasonNumber > 0).toList()
       ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
     if (seasons.isEmpty) return const SizedBox.shrink();
     if (_episodesFuture == null) {
@@ -504,7 +564,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: PvColors.ink3(context),
+                          color: LuColors.ink3(context),
                         ),
                       ),
                       title: Text(
@@ -514,17 +574,19 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      subtitle: Text([
-                        if (episode.airDate != null)
-                          '${episode.airDate!.year}-${episode.airDate!.month.toString().padLeft(2, '0')}-${episode.airDate!.day.toString().padLeft(2, '0')}',
-                        if (episode.runtimeMinutes != null)
-                          '${episode.runtimeMinutes} 分钟',
-                      ].join(' · ')),
-                      trailing: episode.airDate != null &&
+                      subtitle: Text(
+                        [
+                          if (episode.airDate != null)
+                            '${episode.airDate!.year}-${episode.airDate!.month.toString().padLeft(2, '0')}-${episode.airDate!.day.toString().padLeft(2, '0')}',
+                          if (episode.runtimeMinutes != null)
+                            '${episode.runtimeMinutes} 分钟',
+                        ].join(' · '),
+                      ),
+                      trailing:
+                          episode.airDate != null &&
                               episode.airDate!.isAfter(today)
                           ? const Chip(
-                              label: Text('未播',
-                                  style: TextStyle(fontSize: 11)),
+                              label: Text('未播', style: TextStyle(fontSize: 11)),
                               visualDensity: VisualDensity.compact,
                             )
                           : null,

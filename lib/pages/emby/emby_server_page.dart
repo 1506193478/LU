@@ -39,7 +39,7 @@ class EmbyServerPage extends StatelessWidget {
     final active = service.activeServer;
     if (servers.isEmpty) {
       return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -65,7 +65,7 @@ class EmbyServerPage extends StatelessWidget {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
         for (final server in servers)
           Padding(
@@ -325,7 +325,7 @@ class _EmbyServerEditPageState extends State<EmbyServerEditPage> {
       child: SettingsDetailScaffold(
         title: Text(isNew ? '添加服务器' : '编辑服务器'),
         body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
@@ -341,7 +341,7 @@ class _EmbyServerEditPageState extends State<EmbyServerEditPage> {
                     },
                     child: NeuSurface(
                       radius: NeuRadius.card,
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.all(16),
                       child: Column(
                         spacing: 18,
                         children: [

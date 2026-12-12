@@ -116,11 +116,11 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       appBar: AppBar(
-        backgroundColor: PvColors.page(context),
+        backgroundColor: LuColors.page(context),
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),

@@ -265,7 +265,7 @@ class _SearchPageState extends State<SearchPage> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected
-                  ? PvColors.card(context)
+                  ? LuColors.card(context)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(9),
             ),
@@ -274,7 +274,7 @@ class _SearchPageState extends State<SearchPage> {
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
             ),
           ),
@@ -286,7 +286,7 @@ class _SearchPageState extends State<SearchPage> {
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: PvColors.searchFill(context),
+        color: LuColors.searchFill(context),
         borderRadius: BorderRadius.circular(11),
       ),
       child: Row(children: [
@@ -351,13 +351,13 @@ class _SearchPageState extends State<SearchPage> {
           textInputAction: TextInputAction.search,
           constraints: const BoxConstraints(minHeight: 56),
           elevation: const WidgetStatePropertyAll(0),
-          // Pv 的搜索条：#EFEFF3 底、11 圆角、占位字 #8A8A8E。
-          backgroundColor: WidgetStatePropertyAll(PvColors.searchFill(context)),
+          // LU 的搜索条：#EFEFF3 底、11 圆角、占位字 #8A8A8E。
+          backgroundColor: WidgetStatePropertyAll(LuColors.searchFill(context)),
           hintStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: 15, color: PvColors.searchHint(context)),
+            TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
           ),
           textStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: 15, color: PvColors.ink(context)),
+            TextStyle(fontSize: 15, color: LuColors.ink(context)),
           ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
@@ -757,8 +757,8 @@ class _DownloadHitsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PvSectionHead('已下载', count: '${records.length}', topPadding: 6),
-        PvGroup(
+        LuSectionHead('已下载', count: '${records.length}', topPadding: 6),
+        LuGroup(
           children: [
             for (var i = 0; i < records.length; i++)
               _DownloadHitRow(
@@ -807,9 +807,9 @@ class _DownloadHitRow extends StatelessWidget {
                 height: 46,
                 child: record.bangumiCover.isEmpty
                     ? Container(
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                         child: Icon(Icons.download_done_rounded,
-                            size: 16, color: PvColors.ink3(context)),
+                            size: 16, color: LuColors.ink3(context)),
                       )
                     : NetworkImgLayer(
                         src: record.bangumiCover,
@@ -827,7 +827,7 @@ class _DownloadHitRow extends StatelessWidget {
                     record.bangumiName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.rowTitle(context),
+                    style: LuText.rowTitle(context),
                   ),
                   if (sub.isNotEmpty)
                     Padding(
@@ -836,14 +836,14 @@ class _DownloadHitRow extends StatelessWidget {
                         sub,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PvText.rowSub(context).copyWith(fontSize: 12),
+                        style: LuText.rowSub(context).copyWith(fontSize: 12),
                       ),
                     ),
                 ],
               ),
             ),
             Icon(Icons.chevron_right_rounded,
-                size: 17, color: PvColors.chev(context)),
+                size: 17, color: LuColors.chev(context)),
           ],
         ),
       ),
@@ -857,7 +857,7 @@ class _DownloadHitRow extends StatelessWidget {
         Container(
           height: 0.8,
           margin: const EdgeInsets.only(left: 60),
-          color: PvColors.hair(context),
+          color: LuColors.hair(context),
         ),
         row,
       ],

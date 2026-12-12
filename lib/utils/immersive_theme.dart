@@ -5,13 +5,13 @@ import 'package:XL/utils/constants.dart';
 ///
 /// 种子色只保留为强调色，所有承载内容的 surface 一律换成中性灰阶，
 /// 让封面图成为页面里唯一的高饱和元素。
-// Pv 作为唯一设计语言之后，全局页面底色就是 Pv 的 `--page`：
+// LU 作为唯一设计语言之后，全局页面底色就是 LU 的 `--page`：
 // 浅色 #F3F1F2 / 深色 #151417。原来这里是 #F5F6F8 / #0B0C0F，
-// 和 Pv 卡片一对比就分得出两套底，切页时尤其明显。
+// 和 LU 卡片一对比就分得出两套底，切页时尤其明显。
 const Color immersiveDarkScaffold = Color(0xFF151417);
 const Color immersiveLightScaffold = Color(0xFFF3F1F2);
 
-/// Pv 卡片底色（`--canvas`），跟 [PvColors.card] 是同一组值。
+/// LU 卡片底色（`--canvas`），跟 [LuColors.card] 是同一组值。
 const Color immersiveDarkCard = Color(0xFF1F1E22);
 const Color immersiveLightCard = Color(0xFFFFFFFF);
 
@@ -32,7 +32,7 @@ const Color clayAccentLight = Color(0xFFC6B0FF);
 const Color clayAccentDark = Color(0xFF8B6DF0);
 
 /// 卡片与容器的统一圆角。
-const double immersiveRadius = 16;
+const double immersiveRadius = 18;
 const double immersiveRadiusLarge = 24;
 
 /// 悬浮导航条的高度与离屏距离。
@@ -70,8 +70,8 @@ const Color _darkOutline = Color(0xFF2E3037);
 const Color _darkOutlineVariant = Color(0xFF21232A);
 
 /// 浅色模式的容器灰阶。
-const Color _lightSurface = Color(0xFFFFFFFF);
-const Color _lightSurfaceLowest = Color(0xFFFFFFFF);
+const Color _lightSurface = Color(0xFFF5F7FA);
+const Color _lightSurfaceLowest = Color(0xFFEFF2F7);
 const Color _lightSurfaceLow = Color(0xFFF7F8FA);
 const Color _lightSurfaceContainer = Color(0xFFF2F3F6);
 const Color _lightSurfaceHigh = Color(0xFFECEEF2);
@@ -140,8 +140,7 @@ ThemeData buildImmersiveTheme({
       elevation: 0,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      // 卡片一律用 Pv 的白卡（深色 #1F1E22），不再跟 M3 的
-      // surfaceContainerLow 走 —— 后者跟页面底色差得太少，整页糊成一片。
+      // 卡片一律用 LU 卡面（浅色雾面 / 深色石墨），与 LuColors.card 一致。
       color: dark ? immersiveDarkCard : immersiveLightCard,
       shape: const RoundedRectangleBorder(
         borderRadius: immersiveBorderRadius,

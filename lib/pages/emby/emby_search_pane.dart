@@ -232,12 +232,12 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
 
   Future<void> _openServerMenu() async {
     final servers = EmbyService.instance.servers;
-    await showPvMenu<Object>(
+    await showLuMenu<Object>(
       context: context,
       position: const RelativeRect.fromLTRB(18, 66, 120, 220),
       minWidth: 230,
       items: [
-        PvMenuItem(
+        LuMenuItem(
           '聚合搜索',
           checked: _serverId == null,
           onTap: () => setState(() {
@@ -246,9 +246,9 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
             _results = const <EmbyItem>[];
           }),
         ),
-        if (servers.isNotEmpty) const PvMenuItem.divider(),
+        if (servers.isNotEmpty) const LuMenuItem.divider(),
         for (final s in servers)
-          PvMenuItem(
+          LuMenuItem(
             s.name,
             checked: _serverId == s.id,
             onTap: () => setState(() {
@@ -267,7 +267,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     final keyword = _controller.text.trim();
 
     return GestureDetector(

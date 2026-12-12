@@ -23,7 +23,7 @@ class KazumiTabItem {
 ///   （真折射 + 果冻指示器，参数走指南的 frost 映射）。
 /// - 液态玻璃关：优化实色胶囊——同高度、同边距、同圆角、同标签，
 ///   实色底 + 发丝描边 + 柔和投影 + 选中胶囊 + 按压缩放。
-///   切换的是材质，不是版式，更不回退旧 Pv 底栏。
+///   切换的是材质，不是版式，更不回退旧底栏。
 class KazumiTabBar extends StatelessWidget {
   const KazumiTabBar({
     super.key,

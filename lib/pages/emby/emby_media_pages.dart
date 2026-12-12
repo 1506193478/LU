@@ -1483,7 +1483,7 @@ class _EmbyAudioPlayerPageState extends State<EmbyAudioPlayerPage> {
           ? '${_index + 1} / ${widget.queue.length}'
           : null,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           Center(
             child: _SquareCover(

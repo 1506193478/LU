@@ -214,20 +214,20 @@ class NeuSurface extends StatelessWidget {
     final bool recess = mode == NeuMode.recess;
     final BorderRadius borderRadius = BorderRadius.circular(radius);
 
-    // Pv 全铺之后这个「拟态面板」只剩一个壳子：凸起 = 一张白卡，
-    // 凹陷 = 一层浅灰底。双阴影那套在 Pv 上读起来像脏，换成一档极轻的
-    // 投影 + 底色差，视觉上才和旁边的 PvGroup / PvRow 是一家人。
+    // LU 全铺之后这个「拟态面板」只剩一个壳子：凸起 = 一张分组卡，
+    // 凹陷 = 一层浅灰底。双阴影那套在 LU 上读起来像脏，换成一档极轻的
+    // 投影 + 底色差，视觉上才和旁边的 LuGroup / LuRow 是一家人。
     final Widget content = Container(
       width: width,
       height: height,
       margin: margin,
       decoration: BoxDecoration(
         borderRadius: borderRadius,
-        color: recess ? PvColors.searchFill(context) : PvColors.card(context),
+        color: recess ? LuColors.searchFill(context) : LuColors.card(context),
         border: recess
             ? null
             : Border.all(
-                color: PvColors.isDark(context)
+                color: LuColors.isDark(context)
                     ? Colors.white.withValues(alpha: 0.06)
                     : const Color(0x0F000000),
                 width: 0.8,

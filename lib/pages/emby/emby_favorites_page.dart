@@ -72,7 +72,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: PvColors.card(context),
+        backgroundColor: LuColors.card(context),
         title: const Text('取消收藏'),
         content: Text('把《${item.name}》从收藏里移掉？'),
         actions: [
@@ -117,14 +117,14 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
   Widget build(BuildContext context) {
     final server = EmbyService.instance.activeServer;
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       appBar: AppBar(
-        backgroundColor: PvColors.page(context),
+        backgroundColor: LuColors.page(context),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new_rounded,
-              size: 20, color: PvColors.ink(context)),
+              size: 20, color: LuColors.ink(context)),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -133,7 +133,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
             fontSize: 17,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.3,
-            color: PvColors.ink(context),
+            color: LuColors.ink(context),
           ),
         ),
         centerTitle: true,
@@ -142,7 +142,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
             IconButton(
               tooltip: '刷新',
               icon: Icon(Icons.refresh_rounded,
-                  size: 20, color: PvColors.ink2(context)),
+                  size: 20, color: LuColors.ink2(context)),
               onPressed: _load,
             ),
         ],
@@ -167,7 +167,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
-                  color: PvColors.ink(context),
+                  color: LuColors.ink(context),
                 ),
               ),
               const SizedBox(height: 8),
@@ -175,7 +175,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
                 _error,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: 12.5, height: 1.5, color: PvColors.ink3(context)),
+                    fontSize: 12.5, height: 1.5, color: LuColors.ink3(context)),
               ),
               const SizedBox(height: 16),
               FilledButton(onPressed: _load, child: const Text('重试')),
@@ -187,7 +187,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
     if (server == null) {
       return Center(
         child: Text('还没有连接 Emby 服务器',
-            style: TextStyle(fontSize: 13.5, color: PvColors.ink3(context))),
+            style: TextStyle(fontSize: 13.5, color: LuColors.ink3(context))),
       );
     }
     if (_items.isEmpty) {
@@ -198,21 +198,21 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.favorite_border_rounded,
-                  size: 40, color: PvColors.chev(context)),
+                  size: 40, color: LuColors.chev(context)),
               const SizedBox(height: 12),
               Text(
                 '还没有 Emby 收藏',
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: PvColors.ink(context),
+                  color: LuColors.ink(context),
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 '在影片详情页点一下那颗心，这里就会出现',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: PvColors.ink3(context)),
+                style: TextStyle(fontSize: 12.5, color: LuColors.ink3(context)),
               ),
             ],
           ),
@@ -227,11 +227,11 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
           padding: const EdgeInsets.fromLTRB(17, 2, 17, 4),
           child: Row(
             children: [
-              Text('${_items.length} 部', style: PvText.count(context)),
+              Text('${_items.length} 部', style: LuText.count(context)),
               const Spacer(),
               Text(
                 '长按海报取消收藏',
-                style: TextStyle(fontSize: 12, color: PvColors.ink3(context)),
+                style: TextStyle(fontSize: 12, color: LuColors.ink3(context)),
               ),
             ],
           ),

@@ -353,7 +353,7 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
           shape: const Border(),
           collapsedShape: const Border(),
           tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
           leading: const Icon(Icons.account_circle_outlined),
           title: Text(configured ? 'Bangumi 账号' : '连接 Bangumi 账号'),
           subtitle: Text(_bangumi.initialized

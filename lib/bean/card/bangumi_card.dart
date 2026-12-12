@@ -27,13 +27,13 @@ class BangumiCardV extends StatelessWidget {
     return _HoverCard(
       enabled: isDesktopWideLayout(context),
       builder: (BuildContext context, bool hovered) {
-        // Pv 全铺之后只剩一种外观，密度仍然按 [isDesktopWideLayout] 分。
+        // LU 全铺之后只剩一种外观，密度仍然按 [isDesktopWideLayout] 分。
         return _buildCard(context, hovered: hovered);
       },
     );
   }
 
-  /// Pv 海报卡：白底圆角 + 封面 + 标题 + 评分/放送日。
+  /// LU 海报卡：白底圆角 + 封面 + 标题 + 评分/放送日。
   ///
   /// 手机端三列并排，卡片只有 ~120px 宽，内边距、圆角、字号都收紧，
   /// 否则一圈厚边把封面压得只剩一小块。
@@ -56,7 +56,7 @@ class BangumiCardV extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.all(pad),
         decoration: BoxDecoration(
-          color: PvColors.card(context),
+          color: LuColors.card(context),
           borderRadius: BorderRadius.circular(radius),
         ),
         child: Column(
@@ -108,7 +108,7 @@ class BangumiCardV extends StatelessWidget {
                   ?.copyWith(
                       fontWeight: FontWeight.w600,
                       height: 1.25,
-                      color: PvColors.ink(context)),
+                      color: LuColors.ink(context)),
             ),
             SizedBox(height: wide ? 4 : 3),
             Row(

@@ -949,7 +949,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: Stack(
         children: [
           CircularRevealOverlay(origin: _revealOrigin),
@@ -1006,17 +1006,17 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
 
   /// 页内大标题 + 右上角操作。
   ///
-  /// 跟「我的」「资源库」是同一套（`PvPageHead` 的 34px 大标题），区别只是
+  /// 跟「我的」「资源库」是同一套（`LuPageHead` 的 34px 大标题），区别只是
   /// 房内还要多一颗连接状态灯和一个「⋯」——房间的五个操作全收进那个「⋯」。
   Widget _buildHead(BuildContext context, {required bool inRoom}) {
     final bool desktop = isDesktop();
     final Widget head = Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 10, 2),
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text('一起看', style: PvText.pageTitle(context)),
+            child: Text('一起看', style: LuText.pageTitle(context)),
           ),
           if (inRoom) ...[
             Padding(
@@ -1031,7 +1031,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             // 页面中间去）。现在拆开：复制/邀请在房号条上，拉取播放在「正在看」
             // 标题行，置顶公告在成员行的小旗子，退出房间在列表最底下。
           ],
-          PvIconBtn(
+          LuIconBtn(
             icon: Icons.tune_rounded,
             tooltip: '一起看设置',
             onTap: _showSyncPlaySettings,
@@ -1069,7 +1069,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     return ListView(
       padding: EdgeInsets.only(bottom: bottom),
       children: [
-        PvGroup(children: [
+        LuGroup(children: [
           _SyncFieldRow(
             label: '昵称',
             hint: '房间内可见',
@@ -1080,14 +1080,14 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
           ),
         ]),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: _SyncPrimaryButton(
             label: '创建房间',
             icon: Icons.add_rounded,
             onTap: _createRoom,
           ),
         ),
-        PvGroup(children: [
+        LuGroup(children: [
           _SyncTapRow(
             title: '加入房间',
             subtitle: '输入好友分享的 8 位房号',
@@ -1101,8 +1101,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         if (_showJoinField) _buildJoinCard(context),
         if (showClip) _buildClipboardTip(context, clipRoom),
         if (controller.recentRooms.isNotEmpty) ...[
-          PvGroupLabel('最近进过'),
-          PvGroup(children: [
+          LuGroupLabel('最近进过'),
+          LuGroup(children: [
             for (var i = 0; i < controller.recentRooms.length; i++)
               _SyncRecentRow(
                 recent: controller.recentRooms[i],
@@ -1115,7 +1115,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               ),
           ]),
         ],
-        PvGroup(children: [
+        LuGroup(children: [
           _SyncTapRow(
             title: '一起看设置',
             value: '弹幕 · 提醒 · 跟播',
@@ -1128,7 +1128,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
             child: Text(
               controller.error!,
-              style: TextStyle(fontSize: 13, color: PvColors.red),
+              style: TextStyle(fontSize: 13, color: LuColors.red),
             ),
           ),
       ],
@@ -1136,7 +1136,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   }
 
   Widget _buildJoinCard(BuildContext context) {
-    return PvGroup(children: [
+    return LuGroup(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(15, 12, 15, 13),
         child: Column(
@@ -1155,7 +1155,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 fontWeight: FontWeight.w600,
                 letterSpacing: 4,
                 fontFeatures: const [FontFeature.tabularFigures()],
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
               decoration: InputDecoration(
                 isDense: true,
@@ -1163,10 +1163,10 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 hintStyle: TextStyle(
                   fontSize: 15,
                   letterSpacing: 0,
-                  color: PvColors.searchHint(context),
+                  color: LuColors.searchHint(context),
                 ),
                 filled: true,
-                fillColor: PvColors.searchFill(context),
+                fillColor: LuColors.searchFill(context),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide.none,
@@ -1190,7 +1190,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   /// 与其让人点开输入框粘贴，不如直接把这条摆出来。
   Widget _buildClipboardTip(BuildContext context, String room) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -1201,22 +1201,22 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
           decoration: BoxDecoration(
-            color: PvColors.blue.withValues(alpha: 0.10),
+            color: LuColors.blue.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
             children: [
               const Icon(Icons.content_paste_rounded,
-                  size: 16, color: PvColors.blue),
+                  size: 16, color: LuColors.blue),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '剪贴板里有房间号 $room，点这里填入',
-                  style: const TextStyle(fontSize: 13, color: PvColors.blue),
+                  style: const TextStyle(fontSize: 13, color: LuColors.blue),
                 ),
               ),
               const Icon(Icons.chevron_right_rounded,
-                  size: 17, color: PvColors.blue),
+                  size: 17, color: LuColors.blue),
             ],
           ),
         ),
@@ -1233,7 +1233,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         bottom: MediaQuery.paddingOf(context).bottom + 28,
       ),
       children: [
-        PvGroup(children: [
+        LuGroup(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(15, 16, 15, 16),
             child: Row(
@@ -1244,18 +1244,18 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 const SizedBox(width: 10),
-                Text('正在连接', style: PvText.rowTitle(context)),
+                Text('正在连接', style: LuText.rowTitle(context)),
                 const Spacer(),
                 Text(
                   controller.endPoint,
-                  style: PvText.rowSub(context),
+                  style: LuText.rowSub(context),
                 ),
               ],
             ),
           ),
         ]),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: _SyncPrimaryButton(
             label: '取消',
             tone: _SyncButtonTone.subtle,
@@ -1302,7 +1302,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             padding: EdgeInsets.fromLTRB(0, 4, 20, navInset + 20),
             child: Container(
               decoration: BoxDecoration(
-                color: PvColors.card(context),
+                color: LuColors.card(context),
                 borderRadius: BorderRadius.circular(16),
               ),
               clipBehavior: Clip.antiAlias,
@@ -1328,7 +1328,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   Widget _buildCoverStrip(BuildContext context, {double horizontal = 20}) {
     final String cover = controller.selected?.images['large'] ?? '';
     final bool hasCover = cover.isNotEmpty;
-    final bool dark = PvColors.isDark(context);
+    final bool dark = LuColors.isDark(context);
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontal),
@@ -1371,7 +1371,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                             fontFeatures: const [FontFeature.tabularFigures()],
                             color: hasCover
                                 ? Colors.white
-                                : PvColors.ink(context),
+                                : LuColors.ink(context),
                           ),
                         ),
                       ),
@@ -1415,7 +1415,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     final int? remoteEpisode = controller.currentEpisode;
     final bool showingNow = hasSource || remotePlaying;
 
-    return PvGroup(children: [
+    return LuGroup(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(15, 13, 15, 14),
         child: Column(
@@ -1432,13 +1432,13 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               ),
             ],
             const SizedBox(height: 12),
-            Container(height: 0.8, color: PvColors.hair(context)),
+            Container(height: 0.8, color: LuColors.hair(context)),
             const SizedBox(height: 12),
             Row(
               children: [
                 Text(
                   showingNow ? '正在看' : '选择番剧',
-                  style: PvText.rowTitle(context)
+                  style: LuText.rowTitle(context)
                       .copyWith(fontWeight: FontWeight.w600),
                 ),
                 const Spacer(),
@@ -1448,7 +1448,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                     onTap: controller.clearSelection,
                     child: const Text(
                       '换一部',
-                      style: TextStyle(fontSize: 13, color: PvColors.blue),
+                      style: TextStyle(fontSize: 13, color: LuColors.blue),
                     ),
                   ),
               ],
@@ -1481,7 +1481,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                       ? '房间正在播放，点一下把画面拉过来'
                       : '对方正在看第 $remoteEpisode 话，点一下把画面拉过来',
                   textAlign: TextAlign.center,
-                  style: PvText.rowSub(context).copyWith(fontSize: 12),
+                  style: LuText.rowSub(context).copyWith(fontSize: 12),
                 ),
               ),
               const SizedBox(height: 10),
@@ -1508,7 +1508,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 child: Text(
                   '点海报挑播放来源，选好后这里会出现开始按钮',
                   textAlign: TextAlign.center,
-                  style: PvText.rowSub(context).copyWith(fontSize: 12),
+                  style: LuText.rowSub(context).copyWith(fontSize: 12),
                 ),
               ),
           ],
@@ -1554,13 +1554,13 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             padding: const EdgeInsets.only(left: 6),
             child: Text(
               '+$extra',
-              style: TextStyle(fontSize: 12, color: PvColors.ink3(context)),
+              style: TextStyle(fontSize: 12, color: LuColors.ink3(context)),
             ),
           ),
         const SizedBox(width: 7),
         Text(
           '${members.isEmpty ? 1 : members.length} 人',
-          style: PvText.rowSub(context).copyWith(fontSize: 12),
+          style: LuText.rowSub(context).copyWith(fontSize: 12),
         ),
         const Spacer(),
         if (controller.currentEpisode != null) ...[
@@ -1568,7 +1568,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             controller.totalEpisodes == null
                 ? '第 ${controller.currentEpisode} 话'
                 : '第 ${controller.currentEpisode} / ${controller.totalEpisodes} 话',
-            style: PvText.rowSub(context).copyWith(fontSize: 12),
+            style: LuText.rowSub(context).copyWith(fontSize: 12),
           ),
           const SizedBox(width: 10),
         ],
@@ -1587,8 +1587,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                     : Icons.push_pin_rounded,
                 size: 17,
                 color: controller.pinnedNotice == null
-                    ? PvColors.ink3(context)
-                    : PvColors.amberInk(context),
+                    ? LuColors.ink3(context)
+                    : LuColors.amberInk(context),
               ),
             ),
           ),
@@ -1600,16 +1600,16 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   Widget _buildSearchField(BuildContext context) {
     return TextField(
       controller: _searchController,
-      style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+      style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
       decoration: InputDecoration(
         isDense: true,
         hintText: '搜索番剧',
         hintStyle: TextStyle(
           fontSize: 15,
-          color: PvColors.searchHint(context),
+          color: LuColors.searchHint(context),
         ),
         prefixIcon: Icon(Icons.search_rounded,
-            size: 19, color: PvColors.searchHint(context)),
+            size: 19, color: LuColors.searchHint(context)),
         suffixIcon: controller.keyword.isEmpty
             ? null
             : GestureDetector(
@@ -1618,10 +1618,10 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   controller.clearSearch();
                 },
                 child: Icon(Icons.cancel_rounded,
-                    size: 17, color: PvColors.searchHint(context)),
+                    size: 17, color: LuColors.searchHint(context)),
               ),
         filled: true,
-        fillColor: PvColors.searchFill(context),
+        fillColor: LuColors.searchFill(context),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide.none,
@@ -1649,7 +1649,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               ? '搜一部番剧，房间里所有人会同步看同一集'
               : '没有找到相关番剧',
           textAlign: TextAlign.center,
-          style: PvText.rowSub(context).copyWith(fontSize: 12),
+          style: LuText.rowSub(context).copyWith(fontSize: 12),
         ),
       );
     }
@@ -1668,12 +1668,12 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             children: [
               Text(
                 '候补片单',
-                style: PvText.rowSub(context).copyWith(fontSize: 12.5),
+                style: LuText.rowSub(context).copyWith(fontSize: 12.5),
               ),
               const SizedBox(width: 6),
               Text(
                 '${results.length}',
-                style: TextStyle(fontSize: 11.5, color: PvColors.ink3(context)),
+                style: TextStyle(fontSize: 11.5, color: LuColors.ink3(context)),
               ),
               const Spacer(),
               AnimatedRotation(
@@ -1681,7 +1681,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 duration: duration,
                 curve: KazumiMotion.spring,
                 child: Icon(Icons.expand_more_rounded,
-                    size: 18, color: PvColors.ink3(context)),
+                    size: 18, color: LuColors.ink3(context)),
               ),
             ],
           ),
@@ -1769,7 +1769,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: PvText.rowTitle(context),
+                style: LuText.rowTitle(context),
               ),
               if (controller.sourceHint != null)
                 Padding(
@@ -1778,7 +1778,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                     '播放源：${controller.sourceHint}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.rowSub(context).copyWith(fontSize: 12),
+                    style: LuText.rowSub(context).copyWith(fontSize: 12),
                   ),
                 ),
             ],
@@ -1797,7 +1797,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         ? (controller.isProbing ? '探测中…' : '未探测')
         : '$ms ms';
 
-    return PvGroup(children: [
+    return LuGroup(children: [
       _SyncTapRow(
         title: '同步服务器',
         subtitle: controller.endPoint,
@@ -1816,15 +1816,15 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   /// 这种放在一起；挪到最底下一行红字，既显眼又不容易误触。
   Widget _buildExitRow(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _confirmExitRoom,
         child: Container(
-          height: 50,
+          height: 54,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: PvColors.card(context),
+            color: LuColors.card(context),
             borderRadius: BorderRadius.circular(16),
           ),
           child: const Text(
@@ -1832,7 +1832,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: PvColors.red,
+              color: LuColors.red,
             ),
           ),
         ),
@@ -1854,7 +1854,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
       barrierColor: Colors.black.withValues(alpha: 0.30),
       isScrollControlled: true,
       builder: (sheetContext) => Material(
-        color: PvColors.page(sheetContext),
+        color: LuColors.page(sheetContext),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
         clipBehavior: Clip.antiAlias,
         child: SafeArea(
@@ -1866,17 +1866,17 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               children: [
                 const _SheetGrabber(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: Row(
                     children: [
                       Text('同步服务器',
-                          style: PvText.section(context)),
+                          style: LuText.section(context)),
                       const Spacer(),
                       GestureDetector(
                         onTap: () => Navigator.of(sheetContext).maybePop(),
                         child: const Text('完成',
                             style:
-                                TextStyle(fontSize: 15, color: PvColors.blue)),
+                                TextStyle(fontSize: 15, color: LuColors.blue)),
                       ),
                     ],
                   ),
@@ -1886,7 +1886,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.only(bottom: 12),
                     children: [
-                      PvGroup(children: [
+                      LuGroup(children: [
                         for (var i = 0; i < endPoints.length; i++)
                           _EndPointTile(
                             endPoint: endPoints[i],
@@ -1900,10 +1900,10 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                         padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
                         child: Text(
                           '房间成员必须使用同一台服务器',
-                          style: PvText.rowSub(context).copyWith(fontSize: 12),
+                          style: LuText.rowSub(context).copyWith(fontSize: 12),
                         ),
                       ),
-                      PvGroup(children: [
+                      LuGroup(children: [
                         _SyncTapRow(
                           title: '网络诊断',
                           subtitle: '连不上时先跑一遍',
@@ -1935,7 +1935,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     return Container(
       height: 46,
       decoration: BoxDecoration(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: BorderRadius.circular(23),
         boxShadow: [
           BoxShadow(
@@ -1958,7 +1958,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 alignment: Alignment.center,
                 children: [
                   Icon(Icons.forum_outlined,
-                      size: 20, color: PvColors.ink2(context)),
+                      size: 20, color: LuColors.ink2(context)),
                   if (unread > 0)
                     Positioned(
                       right: 2,
@@ -1968,7 +1968,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                             horizontal: 4, vertical: 1),
                         constraints: const BoxConstraints(minWidth: 15),
                         decoration: BoxDecoration(
-                          color: PvColors.red,
+                          color: LuColors.red,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
@@ -1989,7 +1989,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
           Expanded(
             child: TextField(
               controller: _chatController,
-              style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
               textInputAction: TextInputAction.send,
               decoration: InputDecoration(
                 isDense: true,
@@ -2000,8 +2000,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 hintStyle: TextStyle(
                   fontSize: unread > 0 ? 14 : 15,
                   color: unread > 0
-                      ? PvColors.ink2(context)
-                      : PvColors.searchHint(context),
+                      ? LuColors.ink2(context)
+                      : LuColors.searchHint(context),
                 ),
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -2016,7 +2016,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               width: 34,
               height: 34,
               decoration: const BoxDecoration(
-                color: PvColors.blue,
+                color: LuColors.blue,
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.arrow_upward_rounded,
@@ -2151,7 +2151,7 @@ class _RoomChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: filled
               ? Colors.white.withValues(alpha: 0.24)
-              : PvColors.blue.withValues(alpha: 0.12),
+              : LuColors.blue.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
@@ -2159,7 +2159,7 @@ class _RoomChip extends StatelessWidget {
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: filled ? Colors.white : PvColors.blue,
+            color: filled ? Colors.white : LuColors.blue,
           ),
         ),
       ),
@@ -2167,7 +2167,7 @@ class _RoomChip extends StatelessWidget {
   }
 }
 
-/// 白卡里的一行：标题 / 副标题 / 右侧值 / 箭头。
+/// 分组卡里的一行：标题 / 副标题 / 右侧值 / 箭头。
 class _SyncTapRow extends StatelessWidget {
   const _SyncTapRow({
     required this.title,
@@ -2186,9 +2186,9 @@ class _SyncTapRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = SizedBox(
-      height: 50,
+      height: 54,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
             Expanded(
@@ -2196,7 +2196,7 @@ class _SyncTapRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: PvText.rowTitle(context)),
+                  Text(title, style: LuText.rowTitle(context)),
                   if (subtitle != null && subtitle!.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
@@ -2204,7 +2204,7 @@ class _SyncTapRow extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PvText.rowSub(context).copyWith(fontSize: 12),
+                        style: LuText.rowSub(context).copyWith(fontSize: 12),
                       ),
                     ),
                 ],
@@ -2212,11 +2212,11 @@ class _SyncTapRow extends StatelessWidget {
             ),
             if (value != null && value!.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Text(value!, style: PvText.rowSub(context)),
+              Text(value!, style: LuText.rowSub(context)),
             ],
             const SizedBox(width: 6),
             Icon(Icons.chevron_right_rounded,
-                size: 17, color: PvColors.chev(context)),
+                size: 17, color: LuColors.chev(context)),
           ],
         ),
       ),
@@ -2233,8 +2233,8 @@ class _SyncTapRow extends StatelessWidget {
       children: [
         Container(
           height: 0.8,
-          margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          margin: const EdgeInsets.only(left: 16, right: 16),
+          color: LuColors.hair(context),
         ),
         body,
       ],
@@ -2242,7 +2242,7 @@ class _SyncTapRow extends StatelessWidget {
   }
 }
 
-/// 白卡里的输入行：标签 + 右侧胶囊输入框。
+/// 分组卡里的输入行：标签 + 右侧胶囊输入框。
 class _SyncFieldRow extends StatelessWidget {
   const _SyncFieldRow({
     required this.label,
@@ -2263,13 +2263,13 @@ class _SyncFieldRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = SizedBox(
-      height: 50,
+      height: 54,
       child: Row(
         children: [
           const SizedBox(width: 15),
           SizedBox(
             width: 56,
-            child: Text(label, style: PvText.rowTitle(context)),
+            child: Text(label, style: LuText.rowTitle(context)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -2277,7 +2277,7 @@ class _SyncFieldRow extends StatelessWidget {
               height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: PvColors.searchFill(context),
+                color: LuColors.searchFill(context),
                 borderRadius: BorderRadius.circular(10),
               ),
               alignment: Alignment.centerLeft,
@@ -2286,7 +2286,7 @@ class _SyncFieldRow extends StatelessWidget {
                 onChanged: onChanged,
                 onSubmitted: onSubmitted,
                 textAlignVertical: TextAlignVertical.center,
-                style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+                style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
                 decoration: InputDecoration(
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
@@ -2294,7 +2294,7 @@ class _SyncFieldRow extends StatelessWidget {
                   hintText: hint,
                   hintStyle: TextStyle(
                     fontSize: 15,
-                    color: PvColors.searchHint(context),
+                    color: LuColors.searchHint(context),
                   ),
                 ),
               ),
@@ -2312,8 +2312,8 @@ class _SyncFieldRow extends StatelessWidget {
       children: [
         Container(
           height: 0.8,
-          margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          margin: const EdgeInsets.only(left: 16, right: 16),
+          color: LuColors.hair(context),
         ),
         row,
       ],
@@ -2353,14 +2353,14 @@ class _SyncPrimaryButton extends StatelessWidget {
     final Color bg;
     final Color fg;
     if (!enabled || busy) {
-      bg = PvColors.blue.withValues(alpha: 0.30);
+      bg = LuColors.blue.withValues(alpha: 0.30);
       fg = Colors.white;
     } else if (accent) {
-      bg = PvColors.blue;
+      bg = LuColors.blue;
       fg = Colors.white;
     } else {
-      bg = PvColors.searchFill(context);
-      fg = PvColors.ink(context);
+      bg = LuColors.searchFill(context);
+      fg = LuColors.ink(context);
     }
 
     return GestureDetector(
@@ -2428,7 +2428,7 @@ class _SyncRecentRow extends StatelessWidget {
     final row = SizedBox(
       height: 56,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 15),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
             Expanded(
@@ -2438,7 +2438,7 @@ class _SyncRecentRow extends StatelessWidget {
                 children: [
                   Text(
                     _prettyRoom(recent.room),
-                    style: PvText.rowTitle(context).copyWith(
+                    style: LuText.rowTitle(context).copyWith(
                       letterSpacing: 1.2,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -2452,7 +2452,7 @@ class _SyncRecentRow extends StatelessWidget {
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: PvText.rowSub(context).copyWith(fontSize: 12),
+                      style: LuText.rowSub(context).copyWith(fontSize: 12),
                     ),
                   ),
                 ],
@@ -2466,11 +2466,11 @@ class _SyncRecentRow extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 8, vertical: 10),
                   child: Icon(Icons.close_rounded,
-                      size: 16, color: PvColors.ink3(context)),
+                      size: 16, color: LuColors.ink3(context)),
                 ),
               ),
             Icon(Icons.chevron_right_rounded,
-                size: 17, color: PvColors.chev(context)),
+                size: 17, color: LuColors.chev(context)),
           ],
         ),
       ),
@@ -2484,8 +2484,8 @@ class _SyncRecentRow extends StatelessWidget {
       children: [
         Container(
           height: 0.8,
-          margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          margin: const EdgeInsets.only(left: 16, right: 16),
+          color: LuColors.hair(context),
         ),
         body,
       ],
@@ -2505,7 +2505,7 @@ class _SheetGrabber extends StatelessWidget {
         width: 36,
         height: 4,
         decoration: BoxDecoration(
-          color: PvColors.ink3(context).withValues(alpha: 0.4),
+          color: LuColors.ink3(context).withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(2),
         ),
       ),
@@ -2531,7 +2531,7 @@ class _ChatSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: PvColors.page(context),
+      color: LuColors.page(context),
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       clipBehavior: Clip.antiAlias,
       child: _ChatPanel(
@@ -2600,12 +2600,12 @@ class _ChatPanelState extends State<_ChatPanel> {
           children: [
             if (widget.showGrabber) const _SheetGrabber(),
             Padding(
-              padding: EdgeInsets.fromLTRB(20, widget.showGrabber ? 2 : 14, 14, 8),
+              padding: EdgeInsets.fromLTRB(16, widget.showGrabber ? 2 : 14, 14, 8),
               child: Row(
                 children: [
-                  Text('聊天', style: PvText.section(context)),
+                  Text('聊天', style: LuText.section(context)),
                   const SizedBox(width: 7),
-                  Text('${messages.length}', style: PvText.count(context)),
+                  Text('${messages.length}', style: LuText.count(context)),
                   const Spacer(),
                   if (widget.showClose)
                     GestureDetector(
@@ -2614,7 +2614,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                       child: const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 6),
                         child: Icon(Icons.expand_more_rounded,
-                            size: 24, color: PvColors.blue),
+                            size: 24, color: LuColors.blue),
                       ),
                     ),
                 ],
@@ -2623,7 +2623,7 @@ class _ChatPanelState extends State<_ChatPanel> {
             Expanded(
               child: messages.isEmpty
                   ? Center(
-                      child: Text('说点什么吧', style: PvText.rowSub(context)),
+                      child: Text('说点什么吧', style: LuText.rowSub(context)),
                     )
                   : ListView.builder(
                       controller: _scroll,
@@ -2656,7 +2656,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                       height: 40,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(emoji, style: const TextStyle(fontSize: 19)),
@@ -2684,14 +2684,14 @@ class _ChatPanelState extends State<_ChatPanel> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                         borderRadius: BorderRadius.circular(17),
                       ),
                       child: Text(
                         phrase,
-                        style: PvText.rowSub(context).copyWith(
+                        style: LuText.rowSub(context).copyWith(
                           fontSize: 13,
-                          color: PvColors.ink2(context),
+                          color: LuColors.ink2(context),
                         ),
                       ),
                     ),
@@ -2716,7 +2716,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                         width: 40,
                         height: 40,
                         child: Icon(Icons.emoji_emotions_outlined,
-                            size: 22, color: PvColors.ink2(context)),
+                            size: 22, color: LuColors.ink2(context)),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -2725,7 +2725,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                         height: 40,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
-                          color: PvColors.searchFill(context),
+                          color: LuColors.searchFill(context),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         alignment: Alignment.centerLeft,
@@ -2734,7 +2734,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                           minLines: 1,
                           maxLines: 3,
                           style: TextStyle(
-                              fontSize: 15, color: PvColors.ink(context)),
+                              fontSize: 15, color: LuColors.ink(context)),
                           textInputAction: TextInputAction.send,
                           decoration: InputDecoration(
                             isDense: true,
@@ -2743,7 +2743,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                             hintText: '发送消息',
                             hintStyle: TextStyle(
                               fontSize: 15,
-                              color: PvColors.searchHint(context),
+                              color: LuColors.searchHint(context),
                             ),
                           ),
                           onSubmitted: (_) {
@@ -2766,7 +2766,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                         width: 40,
                         height: 40,
                         decoration: const BoxDecoration(
-                          color: PvColors.blue,
+                          color: LuColors.blue,
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.arrow_upward_rounded,
@@ -2804,8 +2804,8 @@ class _PinnedNoticeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color bg = PvColors.amberFill(context);
-    final Color fg = PvColors.amberInk(context);
+    final Color bg = LuColors.amberFill(context);
+    final Color fg = LuColors.amberInk(context);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -3125,7 +3125,7 @@ class _EndPointTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool dark = PvColors.isDark(context);
+    final bool dark = LuColors.isDark(context);
     final int? ms = result?.milliseconds;
     Color? latencyColor;
     if (ms != null && ms >= 0) {
@@ -3146,7 +3146,7 @@ class _EndPointTile extends StatelessWidget {
       child: SizedBox(
         height: 48,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 15),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
               Icon(
@@ -3154,7 +3154,7 @@ class _EndPointTile extends StatelessWidget {
                     ? Icons.check_circle_rounded
                     : Icons.circle_outlined,
                 size: 18,
-                color: selected ? PvColors.blue : PvColors.chev(context),
+                color: selected ? LuColors.blue : LuColors.chev(context),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -3162,7 +3162,7 @@ class _EndPointTile extends StatelessWidget {
                   endPoint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: PvText.rowTitle(context).copyWith(
+                  style: LuText.rowTitle(context).copyWith(
                     fontWeight:
                         selected ? FontWeight.w600 : FontWeight.w400,
                   ),
@@ -3177,7 +3177,7 @@ class _EndPointTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: latencyColor ?? PvColors.ink3(context),
+                  color: latencyColor ?? LuColors.ink3(context),
                 ),
               ),
             ],
@@ -3193,8 +3193,8 @@ class _EndPointTile extends StatelessWidget {
       children: [
         Container(
           height: 0.8,
-          margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          margin: const EdgeInsets.only(left: 16, right: 16),
+          color: LuColors.hair(context),
         ),
         row,
       ],
@@ -3276,7 +3276,7 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: Container(
           decoration: BoxDecoration(
-            color: PvColors.card(context),
+            color: LuColors.card(context),
             borderRadius: BorderRadius.circular(20),
           ),
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
@@ -3294,20 +3294,20 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
                     children: [
                       Text(
                         '等待房间',
-                        style: PvText.section(context)
+                        style: LuText.section(context)
                             .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                       ),
                       const Spacer(),
                       Text(
                         '$ready/${others.length} 已就绪',
-                        style: PvText.count(context),
+                        style: LuText.count(context),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Text(
                     '等大家把片源加载好再一起开始，第一个镜头就不会有人掉队',
-                    style: PvText.rowSub(context).copyWith(fontSize: 12.5),
+                    style: LuText.rowSub(context).copyWith(fontSize: 12.5),
                   ),
                   const SizedBox(height: 12),
                   for (final SyncPlayUserInfo member in others)
@@ -3328,7 +3328,7 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
                               member.username,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: PvText.rowTitle(context),
+                              style: LuText.rowTitle(context),
                             ),
                           ),
                           Text(
@@ -3337,8 +3337,8 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
                               fontSize: 12.5,
                               fontWeight: FontWeight.w500,
                               color: member.isReady == true
-                                  ? PvColors.green
-                                  : PvColors.ink3(context),
+                                  ? LuColors.green
+                                  : LuColors.ink3(context),
                             ),
                           ),
                         ],

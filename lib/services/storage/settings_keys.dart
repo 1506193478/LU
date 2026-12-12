@@ -428,7 +428,7 @@ class SettingsKeys {
   );
 
   /// 液态玻璃总开关。键名与提取指南一致；关闭时切到优化实色/毛玻璃
-  /// 材质（同布局），不回退旧 Pv 界面。
+  /// 材质（同布局），不回退旧界面。
   static const liquidGlassEnabled = SettingKey<bool>(
     'liquid_glass_enabled',
     true,

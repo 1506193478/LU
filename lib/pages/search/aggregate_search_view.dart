@@ -34,14 +34,14 @@ class AggregateSearchView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final group in visible) ...[
-          PvSectionHead(
+          LuSectionHead(
             group.label,
             count: group.hasHits ? '${group.hits.length}' : null,
             topPadding: 14,
           ),
           if (group.loading)
             const Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: Row(
                 children: [
                   SizedBox(
@@ -56,17 +56,17 @@ class AggregateSearchView extends StatelessWidget {
             )
           else if (group.error != null && !group.hasHits)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
               child: Text(
                 group.error!,
                 style: TextStyle(
                   fontSize: 13,
-                  color: PvColors.ink3(context),
+                  color: LuColors.ink3(context),
                 ),
               ),
             )
           else
-            PvGroup(
+            LuGroup(
               children: [
                 for (var i = 0; i < group.hits.length; i++)
                   _AggregateHitRow(
@@ -109,13 +109,13 @@ class _AggregateHitRow extends StatelessWidget {
                 height: 46,
                 child: hit.imageUrl.isEmpty
                     ? Container(
-                        color: PvColors.searchFill(context),
+                        color: LuColors.searchFill(context),
                         child: Icon(
                           hit.pluginName != null
                               ? Icons.extension_rounded
                               : Icons.movie_outlined,
                           size: 16,
-                          color: PvColors.ink3(context),
+                          color: LuColors.ink3(context),
                         ),
                       )
                     : hit.embyItem != null
@@ -139,7 +139,7 @@ class _AggregateHitRow extends StatelessWidget {
                     hit.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: PvText.rowTitle(context),
+                    style: LuText.rowTitle(context),
                   ),
                   if (hit.subtitle.isNotEmpty)
                     Padding(
@@ -149,14 +149,14 @@ class _AggregateHitRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style:
-                            PvText.rowSub(context).copyWith(fontSize: 12),
+                            LuText.rowSub(context).copyWith(fontSize: 12),
                       ),
                     ),
                 ],
               ),
             ),
             Icon(Icons.chevron_right_rounded,
-                size: 17, color: PvColors.chev(context)),
+                size: 17, color: LuColors.chev(context)),
           ],
         ),
       ),
@@ -169,7 +169,7 @@ class _AggregateHitRow extends StatelessWidget {
         Container(
           height: 0.8,
           margin: const EdgeInsets.only(left: 60),
-          color: PvColors.hair(context),
+          color: LuColors.hair(context),
         ),
         row,
       ],

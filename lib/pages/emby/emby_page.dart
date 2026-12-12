@@ -6,10 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
-import 'package:XL/bean/widget/clay_neu.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/discover/discover_page.dart';
+import 'package:XL/pages/emby/emby_cloud_sheet.dart';
+import 'package:XL/pages/emby/emby_import_panel.dart';
 import 'package:XL/pages/emby/emby_media_pages.dart';
+import 'package:XL/pages/emby/emby_qr_scan_page.dart';
+import 'package:XL/pages/emby/emby_server_form_page.dart';
+import 'package:XL/services/emby/lu_cloud_drive.dart';
+import 'package:XL/services/emby/lu_media_vault.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_res_pane.dart';
 import 'package:XL/pages/emby/emby_search_pane.dart';
@@ -209,11 +215,13 @@ class _EmbyPageState extends State<EmbyPage> {
     // 音乐 / 书籍类库不进首页，最多取 4 条轨避免一次打太多请求。
     final rails = <_LibRail>[];
     final railLibs = libraries
-        .where((lib) =>
-            lib.collectionType != 'music' &&
-            lib.collectionType != 'audiobooks' &&
-            lib.collectionType != 'books' &&
-            lib.collectionType != 'playlists')
+        .where(
+          (lib) =>
+              lib.collectionType != 'music' &&
+              lib.collectionType != 'audiobooks' &&
+              lib.collectionType != 'books' &&
+              lib.collectionType != 'playlists',
+        )
         .take(4);
     final railFutures = <Future<_LibRail?>>[
       for (final lib in railLibs)
@@ -233,8 +241,10 @@ class _EmbyPageState extends State<EmbyPage> {
             } catch (_) {}
             return _LibRail(library: lib, items: items, count: count);
           } catch (e) {
-            KazumiLogger().w('Emby home: failed to load rail ${lib.name}',
-                error: e);
+            KazumiLogger().w(
+              'Emby home: failed to load rail ${lib.name}',
+              error: e,
+            );
             return null;
           }
         }(),
@@ -255,8 +265,9 @@ class _EmbyPageState extends State<EmbyPage> {
               userId: server.userId,
               parentId: lib.id,
               limit: 12,
-              includeItemTypes:
-                  lib.isMusic ? 'MusicAlbum,Audio' : 'AudioBook,Book',
+              includeItemTypes: lib.isMusic
+                  ? 'MusicAlbum,Audio'
+                  : 'AudioBook,Book',
             );
             if (items.isEmpty) return null;
             var count = 0;
@@ -264,20 +275,20 @@ class _EmbyPageState extends State<EmbyPage> {
               count = await client.fetchLibraryCount(
                 userId: server.userId,
                 parentId: lib.id,
-                includeItemTypes:
-                    lib.isMusic ? 'MusicAlbum' : 'AudioBook,Book',
+                includeItemTypes: lib.isMusic ? 'MusicAlbum' : 'AudioBook,Book',
               );
             } catch (_) {}
             return _LibRail(library: lib, items: items, count: count);
           } catch (e) {
-            KazumiLogger().w('Emby home: failed to load media rail ${lib.name}',
-                error: e);
+            KazumiLogger().w(
+              'Emby home: failed to load media rail ${lib.name}',
+              error: e,
+            );
             return null;
           }
         }(),
     ];
-    mediaRails
-        .addAll((await Future.wait(mediaFutures)).whereType<_LibRail>());
+    mediaRails.addAll((await Future.wait(mediaFutures)).whereType<_LibRail>());
 
     // 统计条：电影 / 节目 / 集数。拿不到就整条不显示。
     try {
@@ -304,11 +315,7 @@ class _EmbyPageState extends State<EmbyPage> {
       EmbyAutoScrape.instance.maybeRun(
         server: server,
         client: client,
-        items: [
-          ...resume,
-          ...latest,
-          for (final rail in rails) ...rail.items,
-        ],
+        items: [...resume, ...latest, for (final rail in rails) ...rail.items],
       ),
     );
     return data;
@@ -316,6 +323,38 @@ class _EmbyPageState extends State<EmbyPage> {
 
   Future<void> _openServers() async {
     await context.pushNamed('/emby/servers');
+  }
+
+  /// 导入服务器面板（恢复 Clara 设计的面板 UI）：选来源 → 对应表单/授权。
+  Future<void> _importServer() async {
+    final type = await showLuImportServerPanel(context);
+    if (type == null || !mounted) return;
+    if (type == 'scan') {
+      final draft = await Navigator.of(context).push<QrServerDraft>(
+        MaterialPageRoute(builder: (_) => const EmbyQrScanPage()),
+      );
+      if (draft == null || !mounted) return;
+      await showEmbyServerSheet(
+        context,
+        type: draft.type,
+        prefill: LuVaultServer(
+          id: '',
+          type: draft.type,
+          name: draft.name,
+          host: draft.host,
+          path: draft.path,
+          port: draft.port,
+          https: draft.https,
+          user: draft.user,
+          password: draft.password,
+        ),
+      );
+    } else if (LuCloudDrive.isCloudType(type)) {
+      await showLuCloudSheet(context, type: type);
+    } else {
+      await showEmbyServerSheet(context, type: type);
+    }
+    if (mounted) _onRevisionChanged();
   }
 
   /// 搜索现在是 Emby 的第三个页签（见二级导航），不再另外开页面。
@@ -385,7 +424,10 @@ class _EmbyPageState extends State<EmbyPage> {
             index = found < 0 ? 0 : found;
           }
         } catch (e) {
-          KazumiLogger().w('Emby home: failed to load episodes for play', error: e);
+          KazumiLogger().w(
+            'Emby home: failed to load episodes for play',
+            error: e,
+          );
         }
       }
       if (!mounted) return;
@@ -394,7 +436,9 @@ class _EmbyPageState extends State<EmbyPage> {
         arguments: EmbyPlaybackLaunch(
           server: server,
           title: item.isEpisode
-              ? (item.seriesName?.isNotEmpty == true ? item.seriesName! : item.name)
+              ? (item.seriesName?.isNotEmpty == true
+                    ? item.seriesName!
+                    : item.name)
               : item.name,
           episodes: episodes,
           initialIndex: index,
@@ -411,7 +455,7 @@ class _EmbyPageState extends State<EmbyPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: Stack(
         children: [
           // IndexedStack 保三个页签的状态：切走再回来不用重新拉数据，
@@ -426,6 +470,7 @@ class _EmbyPageState extends State<EmbyPage> {
                 cachedAt: _cachedHomeAt,
                 onRetry: _onRevisionChanged,
                 onSwitchServer: _openServers,
+                onImportServer: _importServer,
                 onPlay: _play,
                 onOpenDetail: _openDetail,
                 onOpenLibrary: _openLibrary,
@@ -440,9 +485,7 @@ class _EmbyPageState extends State<EmbyPage> {
                 onOpenDetail: _openDetail,
                 onPlay: (item) => _play(item),
               ),
-              EmbyMinePane(
-                libraryCount: _libCount,
-              ),
+              EmbyMinePane(libraryCount: _libCount),
             ],
           ),
           // 二级导航：浮在底栏上方，不占内容高度。
@@ -469,6 +512,7 @@ class _EmbyPageState extends State<EmbyPage> {
               child: _EmbySubDock(
                 index: _pane,
                 onChanged: _pickPane,
+                onManage: _importServer,
               ),
             ),
           ),
@@ -478,49 +522,49 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 }
 
-/// Emby 区内二级分段导航：首页 / 资源库 / 搜索 / 设置。
-///
-/// 与全局底栏刻意区分：更小、更扁、圆角更收（分段控件形态而非第二条
-/// 胶囊底栏），只管 Emby 模块内部切页。原「管理」动作项已移出——服务器
-/// 管理的正式入口在「设置」页签的服务器管理行与设置首页 Emby 枢纽，
-/// 资源库卡片长按保留上下文编辑。选中指示器是滑动透镜：玻璃开时带
-/// 高光渐变 + 背景模糊，关时是优化实色；滑动走弹簧曲线。
+/// 二级导航胶囊（恢复 Clara 设计的胶囊界面）：首页 / 资源库 / 搜索 /
+/// 设置 / 管理。满圆角胶囊 + 滑动透镜指示器；前四项切页签，
+/// 「管理」打开导入服务器面板（不占页签）。玻璃开带高光渐变 +
+/// 背景模糊，关是优化实色雾面/石墨，版式不变。
 class _EmbySubDock extends StatelessWidget {
   const _EmbySubDock({
     required this.index,
     required this.onChanged,
+    required this.onManage,
   });
 
   final int index;
   final ValueChanged<int> onChanged;
+  final VoidCallback onManage;
 
   static const _items = <(IconData, String)>[
     (Icons.home_rounded, '首页'),
     (Icons.dns_rounded, '资源库'),
     (Icons.search_rounded, '搜索'),
     (Icons.settings_rounded, '设置'),
+    (Icons.tune_rounded, '管理'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final double maxWidth = MediaQuery.sizeOf(context).width - 24;
-    final double itemWidth = (maxWidth - 4) / _items.length > 60
-        ? 60
-        : (maxWidth - 4) / _items.length;
+    final double itemWidth = (maxWidth - 6) / _items.length > 66
+        ? 66
+        : (maxWidth - 6) / _items.length;
 
     return LuGlassBuilder(
       builder: (context, glass) {
         final Widget dock = Container(
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             color: glass.enabled
                 ? (dark
-                    ? Colors.black.withValues(alpha: 0.42)
-                    : Colors.white.withValues(alpha: 0.58))
-                : (dark ? const Color(0xFF26262C) : Colors.white),
-            borderRadius: BorderRadius.circular(15),
+                      ? Colors.black.withValues(alpha: 0.42)
+                      : Colors.white.withValues(alpha: 0.58))
+                : LuColors.card(context),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: dark
                   ? Colors.white.withValues(alpha: 0.12)
@@ -537,7 +581,7 @@ class _EmbySubDock extends StatelessWidget {
           ),
           child: SizedBox(
             width: itemWidth * _items.length,
-            height: 30,
+            height: 34,
             child: Stack(
               children: [
                 // 滑动透镜指示器
@@ -561,13 +605,14 @@ class _EmbySubDock extends StatelessWidget {
                                     ]
                                   : [
                                       Colors.white.withValues(alpha: 0.95),
-                                      const Color(0xFFDCE9FA)
-                                          .withValues(alpha: 0.75),
+                                      const Color(
+                                        0xFFDCE9FA,
+                                      ).withValues(alpha: 0.75),
                                     ],
                             )
                           : null,
-                      color: glass.enabled ? null : PvColors.subCap(context),
-                      borderRadius: BorderRadius.circular(12),
+                      color: glass.enabled ? null : LuColors.subCap(context),
+                      borderRadius: BorderRadius.circular(999),
                       border: Border.all(
                         color: dark
                             ? Colors.white.withValues(alpha: 0.18)
@@ -576,8 +621,9 @@ class _EmbySubDock extends StatelessWidget {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black
-                              .withValues(alpha: dark ? 0.35 : 0.12),
+                          color: Colors.black.withValues(
+                            alpha: dark ? 0.35 : 0.12,
+                          ),
                           blurRadius: 10,
                           offset: const Offset(0, 3),
                         ),
@@ -594,7 +640,9 @@ class _EmbySubDock extends StatelessWidget {
                           icon: _items[i].$1,
                           label: _items[i].$2,
                           selected: i == index,
-                          onTap: () => onChanged(i),
+                          onTap: () => i == _items.length - 1
+                              ? onManage()
+                              : onChanged(i),
                         ),
                       ),
                   ],
@@ -605,7 +653,7 @@ class _EmbySubDock extends StatelessWidget {
         );
         if (!glass.enabled) return dock;
         return ClipRRect(
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(999),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: dock,
@@ -631,8 +679,9 @@ class _SubDockButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color ink =
-        selected ? PvColors.subInk(context) : const Color(0xFF6C6C72);
+    final Color ink = selected
+        ? LuColors.subInk(context)
+        : const Color(0xFF6C6C72);
     return Semantics(
       button: true,
       selected: selected,
@@ -682,7 +731,11 @@ class PressableInk extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: child),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: child,
+      ),
     );
   }
 }
@@ -735,6 +788,7 @@ class _LibraryPane extends StatelessWidget {
     this.cachedAt,
     required this.onRetry,
     required this.onSwitchServer,
+    required this.onImportServer,
     required this.onPlay,
     required this.onOpenDetail,
     required this.onOpenLibrary,
@@ -747,6 +801,7 @@ class _LibraryPane extends StatelessWidget {
   final DateTime? cachedAt;
   final VoidCallback onRetry;
   final VoidCallback onSwitchServer;
+  final VoidCallback onImportServer;
   final ValueChanged<EmbyItem> onPlay;
   final ValueChanged<EmbyItem> onOpenDetail;
   final ValueChanged<EmbyLibrary> onOpenLibrary;
@@ -764,7 +819,9 @@ class _LibraryPane extends StatelessWidget {
         onSwitchServer: onSwitchServer,
         builder: (context, data) {
           if (data.server == null) {
-            return _NoServerGuide(onAdd: onSwitchServer);
+            // 还没导入/加载服务器：TMDB 就是首页，点影片直接搜服务器；
+            // 导入入口在 TMDB 标题区与二级导航胶囊「管理」里。
+            return DiscoverPage(embedded: true, onImportServer: onImportServer);
           }
           return _HomeBody(
             data: data,
@@ -806,8 +863,9 @@ class _HomeBody extends StatelessWidget {
     final bool desktop = embyIsDesktop(context);
 
     final heroItems = _heroItems();
-    final double heroHeight =
-        desktop ? 380 : (MediaQuery.sizeOf(context).height * 0.59).clamp(440.0, 560.0);
+    final double heroHeight = desktop
+        ? 380
+        : (MediaQuery.sizeOf(context).height * 0.59).clamp(440.0, 560.0);
 
     return RefreshIndicator(
       onRefresh: () async => onRetry(),
@@ -817,25 +875,33 @@ class _HomeBody extends StatelessWidget {
           SliverToBoxAdapter(
             child: RexBigViewCarousel(
               items: heroItems,
-              fadeColor: PvColors.page(context),
+              fadeColor: LuColors.page(context),
               height: heroHeight,
               emptyBuilder: _EmptyHero(onOpenServers: onOpenServers),
               topOverlay: SafeArea(
                 bottom: false,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                      embyPagePadding(context) - 6, 10, embyPagePadding(context), 0),
+                    embyPagePadding(context) - 6,
+                    10,
+                    embyPagePadding(context),
+                    0,
+                  ),
                   child: Row(
                     children: [
-                      _ServerChipWithDrop(server: server),
+                      _ServerChipWithDrop(
+                        server: server,
+                        onManage: onOpenServers,
+                      ),
                       const Spacer(),
                       _HeartButton(
-                        onTap: () => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          const SnackBar(
-                            content: Text('已收藏这个服务器'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        ),
+                        onTap: () =>
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                              const SnackBar(
+                                content: Text('已收藏这个服务器'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            ),
                       ),
                     ],
                   ),
@@ -851,7 +917,11 @@ class _HomeBody extends StatelessWidget {
                 if (progress == null) return const SizedBox.shrink();
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
-                      embyPagePadding(context), 10, embyPagePadding(context), 0),
+                    embyPagePadding(context),
+                    10,
+                    embyPagePadding(context),
+                    0,
+                  ),
                   child: Row(
                     children: [
                       const SizedBox(
@@ -863,7 +933,7 @@ class _HomeBody extends StatelessWidget {
                       Text(
                         '正在补全海报与简介… ${progress.done}/${progress.total}',
                         style: TextStyle(
-                          color: PvColors.ink3(context),
+                          color: LuColors.ink3(context),
                           fontSize: 12,
                         ),
                       ),
@@ -874,21 +944,25 @@ class _HomeBody extends StatelessWidget {
             ),
           ),
           if (data.resume.isNotEmpty) ...[
-            PvSliverHead(
+            LuSliverHead(
               title: '继续观看',
               count: '${data.resume.length}',
               onMore: () {},
             ),
-            SliverToBoxAdapter(child: _ResumeRail(data: data, onPlay: onPlay)),
+            SliverToBoxAdapter(
+              child: _ResumeRail(data: data, onPlay: onPlay),
+            ),
           ],
-          PvSliverHead(
+          LuSliverHead(
             title: '我的媒体',
             count: '${data.libraries.length}',
             onMore: () {},
           ),
-          SliverToBoxAdapter(child: _MediaFolderRail(data: data, onOpen: onOpenLibrary)),
+          SliverToBoxAdapter(
+            child: _MediaFolderRail(data: data, onOpen: onOpenLibrary),
+          ),
           for (final rail in data.rails) ...[
-            PvSliverHead(
+            LuSliverHead(
               title: rail.library.name,
               count: rail.count > 0 ? _formatCount(rail.count) : null,
               onMore: () => onOpenLibrary(rail.library),
@@ -903,7 +977,7 @@ class _HomeBody extends StatelessWidget {
             ),
           ],
           if (data.liveChannels.isNotEmpty) ...[
-            PvSliverHead(
+            LuSliverHead(
               title: '直播',
               count: '${data.liveChannels.length}',
               onMore: () => Navigator.of(context).push(
@@ -917,7 +991,7 @@ class _HomeBody extends StatelessWidget {
             ),
           ],
           for (final rail in data.mediaRails) ...[
-            PvSliverHead(
+            LuSliverHead(
               title: rail.library.name,
               count: rail.count > 0 ? _formatCount(rail.count) : null,
               onMore: () => onOpenLibrary(rail.library),
@@ -932,7 +1006,9 @@ class _HomeBody extends StatelessWidget {
           ],
           if (data.counts != null)
             SliverToBoxAdapter(child: _StatsRow(counts: data.counts!)),
-          const SliverPadding(padding: EdgeInsets.only(bottom: pvSubDockClearance)),
+          const SliverPadding(
+            padding: EdgeInsets.only(bottom: luSubDockClearance),
+          ),
         ],
       ),
     );
@@ -982,10 +1058,15 @@ class _HomeBody extends StatelessWidget {
               : null,
           score: item.communityRating?.toStringAsFixed(1),
           year: item.productionYear?.toString(),
-          badge: (item.officialRating ?? '').isEmpty ? null : item.officialRating,
+          badge: (item.officialRating ?? '').isEmpty
+              ? null
+              : item.officialRating,
           genres: item.genres.isEmpty ? null : item.genres.take(2).join(' / '),
-          desc: (item.overview ?? '').trim().isEmpty ? null : item.overview!.trim(),
-          onTap: () => item.isEpisode ||
+          desc: (item.overview ?? '').trim().isEmpty
+              ? null
+              : item.overview!.trim(),
+          onTap: () =>
+              item.isEpisode ||
                   item.isAudioPlayable ||
                   item.isLiveChannel ||
                   item.isAudioContainer
@@ -1009,24 +1090,23 @@ String _formatCount(int n) {
 }
 
 /// `.sect` 区块标题的 Sliver 版。
-class PvSliverHead extends SliverToBoxAdapter {
-  PvSliverHead({
+class LuSliverHead extends SliverToBoxAdapter {
+  LuSliverHead({
     super.key,
     required String title,
     String? count,
     VoidCallback? onMore,
   }) : super(
-          child: PvSectionHead(title, count: count, onMore: onMore),
-        );
+         child: LuSectionHead(title, count: count, onMore: onMore),
+       );
 }
 
-/// 服务器胶囊 + 页内下拉（预览稿 `.chip2` + `#chipDrop`）。
-/// 服务器 chip 下拉只做切换；管理入口收敛到 Emby 设置页签 /
-/// 设置首页 Emby 枢纽（资源库长按保留上下文编辑）。
+/// 服务器胶囊 + 页内下拉：切换服务器 + 管理服务器入口（恢复）。
 class _ServerChipWithDrop extends StatefulWidget {
-  const _ServerChipWithDrop({required this.server});
+  const _ServerChipWithDrop({required this.server, required this.onManage});
 
   final EmbyServer server;
+  final VoidCallback onManage;
 
   @override
   State<_ServerChipWithDrop> createState() => _ServerChipWithDropState();
@@ -1040,13 +1120,12 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (box == null || overlay == null) return;
-    final origin =
-        box.localToGlobal(Offset.zero, ancestor: overlay);
+    final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
     final service = EmbyService.instance;
     final servers = service.servers;
     final active = service.activeServer;
 
-    await showPvMenu<Object>(
+    await showLuMenu<Object>(
       context: context,
       minWidth: 250,
       position: RelativeRect.fromLTRB(
@@ -1057,7 +1136,7 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
       ),
       items: [
         for (final server in servers)
-          PvMenuItem(
+          LuMenuItem(
             server.name,
             checked: server.id == active?.id,
             onTap: () async {
@@ -1065,13 +1144,15 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
               await EmbyService.instance.setActive(server.id);
             },
           ),
+        const LuMenuItem.divider(),
+        LuMenuItem('管理服务器…', icon: Icons.tune_rounded, onTap: widget.onManage),
       ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     return GestureDetector(
       key: _chipKey,
       onTap: _openDrop,
@@ -1104,12 +1185,15 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
               width: 19,
               height: 19,
               decoration: BoxDecoration(
-                color: PvColors.green,
+                color: LuColors.green,
                 borderRadius: BorderRadius.circular(6),
               ),
               alignment: Alignment.center,
-              child: const Icon(Icons.play_arrow_rounded,
-                  size: 15, color: Colors.white),
+              child: const Icon(
+                Icons.play_arrow_rounded,
+                size: 15,
+                color: Colors.white,
+              ),
             ),
             const SizedBox(width: 7),
             ConstrainedBox(
@@ -1122,13 +1206,18 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
                   fontSize: 14.5,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.2,
-                  color: dark ? const Color(0xFFEDEDEF) : const Color(0xFF1B1B1F),
+                  color: dark
+                      ? const Color(0xFFEDEDEF)
+                      : const Color(0xFF1B1B1F),
                 ),
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.expand_more_rounded,
-                size: 14, color: dark ? const Color(0xFF9A9AA2) : const Color(0xFF5A5A60)),
+            Icon(
+              Icons.expand_more_rounded,
+              size: 14,
+              color: dark ? const Color(0xFF9A9AA2) : const Color(0xFF5A5A60),
+            ),
           ],
         ),
       ),
@@ -1144,7 +1233,7 @@ class _HeartButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -1169,7 +1258,11 @@ class _HeartButton extends StatelessWidget {
           ],
         ),
         alignment: Alignment.center,
-        child: const Icon(Icons.favorite_rounded, size: 19, color: PvColors.red),
+        child: const Icon(
+          Icons.favorite_rounded,
+          size: 19,
+          color: LuColors.red,
+        ),
       ),
     );
   }
@@ -1185,13 +1278,14 @@ class _ResumeRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final server = data.server!;
-    final double cardWidth =
-        embyIsDesktop(context) ? 300 : MediaQuery.sizeOf(context).width * 0.58;
+    final double cardWidth = embyIsDesktop(context)
+        ? 300
+        : MediaQuery.sizeOf(context).width * 0.58;
     return SizedBox(
       height: cardWidth * 9 / 16 + 52,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: data.resume.length,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
@@ -1213,15 +1307,17 @@ class _ResumeRail extends StatelessWidget {
               imageUrl: imageUrl,
               headers: embyAuthHeaders(server),
               title: item.isEpisode
-                  ? (item.seriesName?.isNotEmpty == true ? item.seriesName! : item.name)
+                  ? (item.seriesName?.isNotEmpty == true
+                        ? item.seriesName!
+                        : item.name)
                   : item.name,
               subtitle: item.isEpisode
                   ? item.cardSubtitle
                   : item.isAudioBook
-                      ? '继续听'
-                      : item.isSong
-                          ? '继续播放'
-                          : '继续观看',
+                  ? '继续听'
+                  : item.isSong
+                  ? '继续播放'
+                  : '继续观看',
               timeLabel: _timeLabel(item),
               progress: item.watchedRatio,
               onTap: () => onPlay(item),
@@ -1243,6 +1339,7 @@ class _ResumeRail extends StatelessWidget {
       final s = d.inSeconds % 60;
       return '$m:${s.toString().padLeft(2, '0')}';
     }
+
     return '▶ ${fmt(watched)} / ${fmt(total)}';
   }
 }
@@ -1265,13 +1362,14 @@ class _MediaFolderRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final server = data.server!;
-    final double cardWidth =
-        embyIsDesktop(context) ? 260 : MediaQuery.sizeOf(context).width * 0.47;
+    final double cardWidth = embyIsDesktop(context)
+        ? 260
+        : MediaQuery.sizeOf(context).width * 0.47;
     return SizedBox(
       height: cardWidth * 9 / 16 + 34,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: data.libraries.length,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
@@ -1355,8 +1453,7 @@ class _PosterRail extends StatelessWidget {
           ),
           headers: embyAuthHeaders(server),
           // 预览稿海报右上角是集数徽标、右下角是评分。
-          countBadge:
-              item.isSeries && count > 0 ? _formatCount(count) : null,
+          countBadge: item.isSeries && count > 0 ? _formatCount(count) : null,
           score: item.communityRating?.toStringAsFixed(1),
           onTap: () => onTap(item),
         );
@@ -1374,12 +1471,12 @@ class _LiveRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
     return SizedBox(
       height: 118,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: channels.length,
         separatorBuilder: (_, _) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
@@ -1392,8 +1489,8 @@ class _LiveRail extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: dark ? const Color(0xFF232227) : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
+                  color: LuColors.card(context),
+                  borderRadius: BorderRadius.circular(18),
                   boxShadow: dark
                       ? null
                       : const [
@@ -1424,8 +1521,11 @@ class _LiveRail extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        const Icon(Icons.live_tv_rounded,
-                            size: 15, color: Color(0xFFFF3B30)),
+                        const Icon(
+                          Icons.live_tv_rounded,
+                          size: 15,
+                          color: Color(0xFFFF3B30),
+                        ),
                         const SizedBox(width: 3),
                         const Text(
                           'LIVE',
@@ -1486,7 +1586,7 @@ class _LiveRail extends StatelessWidget {
   }
 }
 
-/// 统计条（预览稿 `.statsrow`）：电影 / 节目 / 集数 三张白卡。
+/// 统计条：电影 / 节目 / 集数三张等宽卡。
 class _StatsRow extends StatelessWidget {
   const _StatsRow({required this.counts});
 
@@ -1494,29 +1594,27 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
-    final cardColor = dark ? const Color(0xFF232227) : Colors.white;
+    final dark = LuColors.isDark(context);
+    final cardColor = LuColors.card(context);
     Widget stat(int n, String label, Color color) {
       return Expanded(
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),
           decoration: BoxDecoration(
             color: cardColor,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             boxShadow: dark
                 ? null
-                : const [
-                    BoxShadow(color: Color(0x0D000000), blurRadius: 3),
-                  ],
+                : const [BoxShadow(color: Color(0x0D000000), blurRadius: 3)],
           ),
           child: Column(
             children: [
               Text(
                 n > 0 ? _formatCount(n) : '—',
-                style: PvText.statNum.copyWith(color: color),
+                style: LuText.statNum.copyWith(color: color),
               ),
               const SizedBox(height: 2),
-              Text(label, style: PvText.statLabel(context)),
+              Text(label, style: LuText.statLabel(context)),
             ],
           ),
         ),
@@ -1524,14 +1622,14 @@ class _StatsRow extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
       child: Row(
         children: [
           stat(counts.movies, '电影', const Color(0xFFFF3B30)),
           const SizedBox(width: 11),
           stat(counts.series, '节目', const Color(0xFF3E7BFA)),
           const SizedBox(width: 11),
-          stat(counts.episodes, '集数', PvColors.green),
+          stat(counts.episodes, '集数', LuColors.green),
         ],
       ),
     );
@@ -1547,86 +1645,12 @@ class _EmptyHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: PvColors.searchFill(context),
+      color: LuColors.searchFill(context),
       child: Center(
         child: Text(
           '还没有正在看和最近入库的内容',
-          style: TextStyle(fontSize: 13, color: PvColors.ink3(context)),
+          style: TextStyle(fontSize: 13, color: LuColors.ink3(context)),
         ),
-      ),
-    );
-  }
-}
-
-class _NoServerGuide extends StatelessWidget {
-  const _NoServerGuide({required this.onAdd});
-
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const EmbyIntro(
-                icon: Icons.dns_rounded,
-                title: '连接 Emby 服务器',
-                description: '填好服务器地址和账号密码，就能在 LU 里直接浏览和播放你自建媒体库的内容。',
-              ),
-              const SizedBox(height: 20),
-              NeuSurface(
-                radius: NeuRadius.card,
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _hint(context, '1', '地址填服务器根地址，例如 http://192.168.1.10:8096'),
-                    _hint(context, '2', '局域网自签证书的服务器，打开「允许自签证书」'),
-                    _hint(context, '3', 'Emby 和 Jellyfin 都支持，不用区分'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: onAdd,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('添加服务器'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _hint(BuildContext context, String index, String text) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 11,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Text(
-              index,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(text, style: theme.textTheme.bodyMedium),
-          ),
-        ],
       ),
     );
   }

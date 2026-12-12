@@ -8,6 +8,8 @@ import 'package:flutter/physics.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
+import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/utils/motion.dart';
 
 BoxConstraints _adaptiveBottomSheetConstraints(
@@ -66,7 +68,7 @@ Future<T?> showAdaptiveBottomSheet<T>({
       settings: LuLiquidGlass.settings,
       // 播放器弹层浮在视频 platform view 上，避免玻璃体采样不到背景变黑。
       platformViewBackdrop: true,
-      topBorderRadius: 28,
+      topBorderRadius: LuRadius.sheet,
       horizontalMargin: 0,
       bottomMargin: 0,
       builder: (context) => Material(
@@ -151,11 +153,10 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final bool dark = theme.brightness == Brightness.dark;
-    // 弹层底板要比里面的粘土砖更暗一档，否则行与行之间的 4px 缝隙会消失，
-    // 整块砖会糊成一片。这里不用 ClayTone.surface，单独给一组"更深"的端点。
-    final Color sheetTop = dark ? const Color(0xFF1C1F26) : const Color(0xFFFFFFFF);
-    final Color sheetBottom =
-        dark ? const Color(0xFF0E1014) : const Color(0xFFF1F2F6);
+    // 弹层底板与卡面同族：浅色雾面渐变（无纯白）、深色石墨渐变，
+    // 与 LuColors.page/card 同一组色，弹层和页面不像两套设计。
+    final Color sheetTop = LuColors.card(context);
+    final Color sheetBottom = LuColors.page(context);
     // 底部补块用渐变的末端色，弹层回弹过头时不会露出另一种底色。
     final Color background = sheetBottom;
     final surface = Container(
@@ -166,7 +167,8 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
           end: Alignment.bottomCenter,
           colors: [sheetTop, sheetBottom],
         ),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius:
+            const BorderRadius.vertical(top: Radius.circular(LuRadius.sheet)),
         border: Border.all(
           color: dark
               ? Colors.white.withValues(alpha: 0.08)
@@ -191,11 +193,11 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
                       .modalBarrierDismissLabel,
                   onDismiss: () => Navigator.of(context).maybePop(),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                     child: Center(
                       child: Container(
-                        width: 32,
-                        height: 4,
+                        width: 36,
+                        height: 5,
                         decoration: BoxDecoration(
                           color: colors.onSurfaceVariant.withValues(alpha: 0.4),
                           borderRadius: BorderRadius.circular(2),

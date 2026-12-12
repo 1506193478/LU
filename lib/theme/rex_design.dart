@@ -89,17 +89,17 @@ class RexPalette {
   final bool isDark;
 
   static const RexPalette light = RexPalette(
-    canvas: Color(0xFFF4F3F6),
-    surface: Color(0xFFFFFFFF),
-    surfaceRaised: Color(0xFFFFFFFF),
-    surfaceSunken: Color(0xFFE9E8ED),
+    canvas: Color(0xFFE8EBF0),
+    surface: Color(0xFFF5F7FA),
+    surfaceRaised: Color(0xFFEFF2F7),
+    surfaceSunken: Color(0xFFDDE3EC),
     inkPrimary: Color(0xFF1A1A1C),
     inkSecondary: Color(0xFF6B6B73),
     inkTertiary: Color(0xFF9C9CA5),
     inkInverse: Color(0xFFF7F7F9),
     hairline: Color(0x14000000),
     hairlineStrong: Color(0x24000000),
-    pill: Color(0xE6FFFFFF),
+    pill: Color(0xE6F5F7FA),
     pillBorder: Color(0x1A000000),
     scrim: Color(0x66000000),
     accent: Color(0xFF1A1A1C),
@@ -109,10 +109,10 @@ class RexPalette {
   );
 
   static const RexPalette dark = RexPalette(
-    canvas: Color(0xFF0A0A0C),
-    surface: Color(0xFF16161A),
-    surfaceRaised: Color(0xFF1F1F24),
-    surfaceSunken: Color(0xFF232329),
+    canvas: Color(0xFF101216),
+    surface: Color(0xFF1C1F26),
+    surfaceRaised: Color(0xFF262A33),
+    surfaceSunken: Color(0xFF262A33),
     inkPrimary: Color(0xFFF4F4F7),
     inkSecondary: Color(0xFFA2A2AC),
     inkTertiary: Color(0xFF6E6E78),

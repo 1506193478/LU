@@ -82,7 +82,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
   Widget build(BuildContext context) {
     final isLast = _page == _pageCount - 1;
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         child: Column(
           children: [
@@ -95,7 +95,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
-                      color: PvColors.ink(context),
+                      color: LuColors.ink(context),
                     ),
                   ),
                   const Spacer(),
@@ -135,7 +135,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
                           decoration: BoxDecoration(
                             color: i == _page
                                 ? const Color(0xFF3A5680)
-                                : PvColors.capsule(context),
+                                : LuColors.capsule(context),
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -181,7 +181,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
               fontWeight: FontWeight.w800,
               letterSpacing: -0.6,
               height: 1.2,
-              color: PvColors.ink(context),
+              color: LuColors.ink(context),
             ),
           ),
           const SizedBox(height: 10),
@@ -190,7 +190,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
             style: TextStyle(
               fontSize: 14.5,
               height: 1.6,
-              color: PvColors.ink2(context),
+              color: LuColors.ink2(context),
             ),
           ),
           const SizedBox(height: 22),
@@ -345,7 +345,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
                       decoration: BoxDecoration(
                         color: i == today.weekday
                             ? const Color(0xFF0A84FF)
-                            : PvColors.capsule(context),
+                            : LuColors.capsule(context),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -356,7 +356,7 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
                           fontWeight: FontWeight.w700,
                           color: i == today.weekday
                               ? Colors.white
-                              : PvColors.ink2(context),
+                              : LuColors.ink2(context),
                         ),
                       ),
                     ),
@@ -367,14 +367,14 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
             Row(
               children: [
                 Icon(Icons.calendar_month_outlined,
-                    size: 18, color: PvColors.ink3(context)),
+                    size: 18, color: LuColors.ink3(context)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     LibraryMatcher.instance.librarySeries.isEmpty
                         ? '连接 Emby 后，你在追的剧会出现在这里'
                         : '库里 ${LibraryMatcher.instance.librarySeries.length} 部剧的更新已汇总',
-                    style: PvText.rowSub(context),
+                    style: LuText.rowSub(context),
                   ),
                 ),
               ],
@@ -449,15 +449,15 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(subtitle, style: PvText.rowSub(context)),
+                Text(subtitle, style: LuText.rowSub(context)),
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: PvColors.chev(context)),
+          Icon(Icons.chevron_right_rounded, color: LuColors.chev(context)),
         ],
       ),
     );
@@ -507,11 +507,11 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
               fontSize: 20,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.4,
-              color: PvColors.ink(context),
+              color: LuColors.ink(context),
             ),
           ),
           const SizedBox(height: 3),
-          Text(label, style: PvText.count(context)),
+          Text(label, style: LuText.count(context)),
         ],
       ),
     );

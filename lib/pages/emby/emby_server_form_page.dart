@@ -410,15 +410,15 @@ class _ServerSheetState extends State<_ServerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
+    final dark = LuColors.isDark(context);
 
     // 双材质：玻璃开时整张表单是模糊透底的玻璃板，关时是优化实色，
     // 布局/字段完全一致。LuGlassBuilder 保证开着表单拨总开关也即时换。
     return LuGlassBuilder(
       builder: (context, glass) => Material(
       color: glass.enabled
-          ? PvColors.page(context).withValues(alpha: dark ? 0.55 : 0.62)
-          : PvColors.page(context),
+          ? LuColors.page(context).withValues(alpha: dark ? 0.55 : 0.62)
+          : LuColors.page(context),
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       clipBehavior: Clip.antiAlias,
       child: BackdropFilter(

@@ -8,7 +8,7 @@ import 'package:XL/utils/device.dart';
 /// 无边框窗口（`DesktopWindowConfig.frameless`）去掉系统标题栏之后，只有
 /// `WindowShell` 顶端那 8px 能拖——鼠标很难压准，用户的原话是「窗口挪动很
 /// 不方便」。`SysAppBar` 自己有一套 Listener 拖动逻辑，但「我的」、Emby 首页
-/// 这类页面用的是页内大标题（[PvPageHead]），根本没有标题栏可抓。
+/// 这类页面用的是页内大标题（[LuPageHead]），根本没有标题栏可抓。
 ///
 /// 这个组件把那套逻辑抽出来，套在任意标题区上：
 ///   * 用 [Listener] 而不是 GestureDetector：不参与手势竞技场，页面里的

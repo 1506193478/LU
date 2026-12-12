@@ -404,7 +404,7 @@ class _CameraError extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13.5,
                   height: 1.5,
-                  color: PvColors.ink3(context),
+                  color: LuColors.ink3(context),
                 ),
               ),
               const SizedBox(height: 18),

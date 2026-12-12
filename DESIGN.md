@@ -1,10 +1,11 @@
 # LU 设计语言准则
 
-> 一句话：**Pv 是唯一语言，Clay 只留按钮。**
+> 一句话：**LU 双材质是唯一语言，无旧白卡。**
 
-历史上 `lib/` 里同时躺着四套界面语言（Clay 粘土块、Clay-Neu 拟物、Emby 自绘、
-Pv iOS 白卡），每加一个页面都要重新选一次语言，同一页里也可能两种混着。
-3.9.28 起收敛成一套。
+浅色是蓝灰雾面、深色是石墨面；液态玻璃开 = 半透明材质面 + 高光描边，
+关 = 优化实色面 + 发丝描边 + 柔和投影。两种材质共用同一套布局、
+间距、圆角、字号，只换材质。历史上的 Pv 白卡、Clay 粘土、Neu 拟物
+已全部退场，代码里不再有 Pv 命名（持久化键 `pv.*` 除外，不改键）。
 
 ---
 
@@ -12,78 +13,84 @@ Pv iOS 白卡），每加一个页面都要重新选一次语言，同一页里�
 
 | 层 | 用什么 | 在哪 |
 |---|---|---|
-| **页面底座** | `PvColors.page(context)` | 每个 `Scaffold.backgroundColor`、`SysAppBar` 默认背景 |
-| **容器与列表** | `PvGroup` / `PvRow` / `PvSectionHead` / `PvGroupLabel` | 设置、我的、下载、历史、搜索结果 |
-| **卡片** | `PvColors.card(context)` + 16 圆角 | 下载卡、历史卡、资源库卡 |
-| **文字** | `PvText.*`（pageTitle 34/w800、section 17/w700、rowTitle 15/w500） | 页内大标题、区块标题、行标题 |
-| **强调与主操作** | `PvColors.blue` / `red` / `green` / `amber*` | 主要按钮、状态点、删除 |
+| **几何令牌** | `LuSpace` / `LuRadius`（`lib/bean/widget/lu_tokens.dart`） | 全 app 唯一间距/圆角/行高来源 |
+| **页面底座** | `LuColors.page(context)` | 每个 `Scaffold.backgroundColor`、`SysAppBar` 默认背景 |
+| **容器与列表** | `LuGroup` / `LuRow` / `LuSectionHead` / `LuGroupLabel` | 设置、我的、下载、历史、搜索结果 |
+| **卡片** | `LuColors.card(context)` + `LuRadius.card` | 下载卡、历史卡、资源库卡 |
+| **文字** | `LuText.*`（pageTitle 34/w800、section 17/w700、rowTitle 15/w500） | 页内大标题、区块标题、行标题 |
+| **强调与主操作** | `LuColors.blue` / `red` / `green` / `amber*` | 主要按钮、状态点、删除 |
 | **底栏** | `KazumiTabBar`（双材质胶囊：液态玻璃 `GlassTabBar.bottom` / 优化实色） | 全局唯一底栏 |
 | **按下反馈** | 底色压深 + 1px 下沉，**不用渐变、不用高光边** | 所有可点行 |
 
-只有一种例外：**播放器全屏层继续用自己的深色皮肤**。浮在视频上的控件需要厚实、
-高对比，Pv 的白卡在视频上会碎成一片。
+唯一例外：**播放器全屏层用深色皮肤**（浮在视频上的控件要厚实高对比），
+以及二维码白底（扫码识别需要）。
 
-## 二、逐页对照
+## 二、几何令牌（对称协调的硬规矩）
 
-| 区域 | 3.9.27 之前 | 3.9.28 |
+| 令牌 | 值 | 说明 |
 |---|---|---|
-| 壳（底栏 / 内容底色 / 桌面侧栏） | Neu 中灰 + 拟态侧栏 | Pv 页面底色 + 白卡侧栏 |
-| 我的 | Neu 外壳 + Pv 内容（一页两套） | 全 Pv |
-| 设置 / 下载 / 历史 | Clay 粘土砖 | Pv 整卡 + 发丝线 |
-| 推荐 | Neu 底色 + 拟态标签槽 | Pv 底色 + 淡蓝胶囊标签 |
-| 追番 / 时间表 | Neu 底色 | Pv 底色 |
-| 一起看 / Emby | Pv | Pv（未动） |
-| 播放器内浮层 | 自家深色 | 自家深色（豁免） |
+| `LuSpace.page` | 16 | 页面左右边距，设置/Emby/我的/弹层统一 |
+| `LuSpace.rowH` | 16 | 行内左右内边距，与页面边距同值 |
+| `LuSpace.rowMinHeight` | 54 | 设置行/弹层行最小高 |
+| `LuSpace.iconBox` / `iconRadius` / `iconGap` | 30 / 9 / 12 | 行首图标盒全 app 唯一尺寸 |
+| `LuSpace.dividerInset` | 58 | 分隔线与标题文字左边缘对齐，右侧 rowH 收尾 |
+| `LuSpace.sheetBarHeight` / `sheetBarSide` | 54 / 76 | 弹层顶栏左右等宽，标题真正居中 |
+| `LuRadius.group` / `card` / `sheet` / `field` | 20 / 18 / 28 / 12 | 分组卡/独立卡/弹层顶/输入胶囊 |
 
-## 三、两条硬规矩
+禁止各页面自写边距数字：16/20/15/14 混用正是「不对称不协调」的来源。
+新页面从 `LuPageHead` + `LuGroup` 搭，或走设置层 `SettingsList`。
 
-1. **同一个文件里不允许同时 import `clay.dart` 和 `emby_preview_style.dart`。**
-   （`emby_style.dart` 是 Emby 的海报/图片件，不算界面语言。）
-   这条能挡住 90% 的「顺手拿了个现成的」。
-2. **新增页面从 `PvPageHead` + `PvGroup` 开始搭**，不要从 `Scaffold` + `Card` 开始。
-   页面标题走 Pv 的 34/800，不要用 `Theme.textTheme.headline*`。
+## 三、颜色令牌
 
-## 四、颜色令牌
-
-浅色 / 深色成对定义在 `PvColors`，改主题不需要重新设计：
+浅色 / 深色成对定义在 `LuColors`，无纯白卡：
 
 | 令牌 | 浅 | 深 | 用途 |
 |---|---|---|---|
-| `page` | `#F3F1F2` | `#151417` | 页面底 |
-| `card` | `#FFFFFF` | `#1F1E22` | 卡片 / 分组 |
+| `page` | `#E8EBF0` | `#101216` | 页面底 |
+| `card` | `#F5F7FA` | `#1C1F26` | 卡片 / 分组 |
+| `cardRaised` | `#E3E8F0` | `#262A33` | 卡上次级面 |
 | `ink` | `#0B0B0F` | `#F2F2F5` | 主文字 |
 | `ink2` | `#6B6B70` | `#A5A5AC` | 次级文字 |
 | `ink3` | `#9A9AA0` | `#74747C` | 弱文字 |
-| `hair` | `rgba(0,0,0,.075)` | `rgba(255,255,255,.08)` | 发丝线 |
+| `hair` | `rgba(27,36,54,.10)` | `rgba(255,255,255,.09)` | 发丝线 |
 | `blue` | `#007AFF` | 同 | 强调 / 主操作 |
-| `subCap` / `subInk` | `#38548021` / `#2F4E7A` | `#FFFFFF1F` / `#A9C0E4` | 选中胶囊 |
+| `searchFill` | `#DDE3EC` | `rgba(255,255,255,.08)` | 搜索/输入底 |
 
-## 五、底盘
+`RexPalette`（Emby 海报区）与 `immersive_theme` 全局主题已同步同一组值，
+切页不出现两套底色。
 
-- 全局 `scaffoldBackgroundColor` 已对齐 Pv（`immersive_theme.dart`）。
-- `SysAppBar` 默认背景 = `PvColors.page`，标题 = 17/w700/`ink`。
-- 卡片主题默认色 = `PvColors.card`，所以 `Card()` 不写颜色就是对的。
+## 四、底盘
 
-## 六、设置类页面的唯一入口
+- 全局 `scaffoldBackgroundColor` = `LuColors.page`（`immersive_theme.dart`）。
+- `SysAppBar` 默认背景 = `LuColors.page`，标题 = 17/w700/`ink`。
+- 卡片主题默认色 = `LuColors.card`，所以 `Card()` 不写颜色就是对的。
+- 分组卡表面统一走 `luGroupDecoration()`（双材质），不要各画一份。
 
-设置页有二十多个二级页，全部经由 `bean/settings/settings_list.dart` 里的
+## 五、设置类页面的唯一入口
+
+设置页二十多个二级页全部经 `bean/settings/settings_list.dart` 的
 `SettingsList / SettingsSection / SettingsTile / SettingsSliderTile /
-SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 内边距 +
-50 行高 + 双材质开关 `LuAdaptiveSwitch` + 蓝色对勾），**新加设置项不要自己画卡片**，否则又会
-出现「一页里两套材质」。
+SettingsCategoryTile` 落地，几何全部取 LuSpace，与 Emby 弹层同一套数字。
+新加设置项不要自己画卡片。
 
-- 分组标题用 `SettingsSection(title:)`，它已经套好 11.5/w600 的灰标签。
-- 开关一律 `SettingsTile.switchTile`（内部是 iOS 绿开关），单选一律
-  `SettingsRadioSection` + `SettingsTile.radioTile`。
-- `SettingsDetailScaffold` 顶栏同样是 `SysAppBar`，所以二级页不需要自备 AppBar。
+- 分组标题用 `SettingsSection(title:)`（11.5/w600 灰标签）。
+- 开关一律 `SettingsTile.switchTile`（双材质 `LuAdaptiveSwitch`），
+  单选一律 `SettingsRadioSection` + `SettingsTile.radioTile`。
+- `SettingsDetailScaffold` 顶栏是 `SysAppBar`，二级页不自备 AppBar。
+
+## 六、Emby 弹层
+
+- 顶栏 `SheetTopBar`：左右操作区等宽（76），标题居中，保存不竖排。
+- 分组 `SheetGroup`：`LuRadius.group` + 发丝描边，分隔线左右对称。
+- 行高 `LuSpace.rowMinHeight`，左右内边距 `LuSpace.rowH`，开关双材质，
+  输入胶囊高 38 / `LuRadius.field`。
+- 底部弹层表面 `showAdaptiveBottomSheet`：玻璃开 `GlassModalSheet`，
+  关优化实色雾面/石墨渐变，顶圆角 `LuRadius.sheet`，抓手 36×5 居中。
 
 ## 七、Emby 播放器里的例外
 
-全屏播放器浮层保持深色（Pv 白卡浮在画面上会碎），但**横屏右侧浮层**按演示
-视频是白卡：`showEmbyPlayerSheet` 会在横屏切到浅色令牌。字幕面板
-（`buildEmbySubtitlePanel`）在横屏下不画标题栏，直接从「主字幕」开始——这是
-唯一一处「长按/点按以外没有关闭按钮」的面板，靠点空白收起。
-
+全屏播放器浮层保持深色；横屏右侧浮层与竖屏底部抽屉版式一致，
+材质跟随双材质开关。字幕面板横屏不画标题栏，靠点空白收起。
 
 ## 八、液态玻璃双材质（liquid_glass_widgets 1.22.0）
 
@@ -101,8 +108,8 @@ SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 �
 | `frostEnabled` | 毛玻璃强度（frost 14 / blur 10，关则 frost 0 / blur 5） |
 | `frostedCarousel` | 轮播图作毛玻璃背景（`ProgressiveBlur(maxSigma: 18)`） |
 
-**总开关关闭不回退旧 Pv 界面。** 两种模式共用同一套布局、间距、圆角
-（分组卡 20、底栏胶囊、弹层顶圆角 28）和字号，切换的只是材质：
+**总开关关闭不回退旧界面。** 两种模式共用同一套布局、间距、圆角
+（分组卡 20、底栏胶囊、弹层顶圆角 28（LuRadius））和字号，切换的只是材质：
 
 | 表面 | 液态玻璃开 | 关（优化实色/毛玻璃） |
 |---|---|---|

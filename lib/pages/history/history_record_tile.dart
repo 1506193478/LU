@@ -78,7 +78,7 @@ class HistoryRecordTile extends StatelessWidget {
             Icon(Icons.delete_outline_rounded, color: colors.onErrorContainer),
       ),
       child: Material(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: borderRadius,
         clipBehavior: Clip.antiAlias,
         child: Stack(

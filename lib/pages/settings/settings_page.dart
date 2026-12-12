@@ -308,7 +308,7 @@ class SettingsIndexPage extends StatelessWidget {
       return const PlayerSettingsPage();
     }
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       appBar: SysAppBar(
         title: const Text('设置'),
         leading: BackButton(onPressed: () {
@@ -347,7 +347,7 @@ class _SettingsMenu extends StatelessWidget {
             if (wide) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
-                child: Text(group.title, style: PvText.groupLabel(context)),
+                child: Text(group.title, style: LuText.groupLabel(context)),
               ),
               for (final category in group.categories)
                 _RailDestination(
@@ -358,9 +358,9 @@ class _SettingsMenu extends StatelessWidget {
             ] else ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 16, 4, 7),
-                child: Text(group.title, style: PvText.groupLabel(context)),
+                child: Text(group.title, style: LuText.groupLabel(context)),
               ),
-              PvGroup(
+              LuGroup(
                 margin: EdgeInsets.zero,
                 children: [
                   for (var i = 0; i < group.categories.length; i++) ...[
@@ -368,7 +368,7 @@ class _SettingsMenu extends StatelessWidget {
                       Container(
                         height: 0.8,
                         margin: const EdgeInsets.only(left: 15),
-                        color: PvColors.hair(context),
+                        color: LuColors.hair(context),
                       ),
                     SettingsCategoryTile(
                       icon: group.categories[i].icon,
@@ -400,8 +400,8 @@ class _RailDestination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = selected
-        ? PvColors.subInk(context)
-        : PvColors.ink2(context);
+        ? LuColors.subInk(context)
+        : LuColors.ink2(context);
 
     final Widget row = Material(
       type: MaterialType.transparency,
@@ -436,11 +436,11 @@ class _RailDestination extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      // 选中项是一枚淡蓝胶囊（Pv 的 `.subcap`），未选中什么都不画，只留文字。
+      // 选中项是一枚淡蓝胶囊（LU 的 `.subcap`），未选中什么都不画，只留文字。
       child: selected
           ? Container(
               decoration: BoxDecoration(
-                color: PvColors.subCap(context),
+                color: LuColors.subCap(context),
                 borderRadius: BorderRadius.circular(28),
               ),
               clipBehavior: Clip.antiAlias,

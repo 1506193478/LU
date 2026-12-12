@@ -70,8 +70,8 @@ class DownloadRecordCard extends StatelessWidget {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 12),
-      // Pv 白卡：跟设置页、我的页同一张卡，不再是 M3 的 tonal 底。
-      color: PvColors.card(context),
+      // LU 分组卡：跟设置页、我的页同一张卡，不再是 M3 的 tonal 底。
+      color: LuColors.card(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: Column(

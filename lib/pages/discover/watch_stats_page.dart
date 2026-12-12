@@ -24,15 +24,15 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
   Widget build(BuildContext context) {
     final summary = WatchStatsService.summarize(_range);
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       body: SafeArea(
         bottom: false,
         child: ListView(
           padding: const EdgeInsets.only(bottom: 36),
           children: [
-            const PvPageHead(title: '观看统计', topPadding: 10),
+            const LuPageHead(title: '观看统计', topPadding: 10),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
               child: LuAdaptiveSegmented(
                 labels: [for (final r in WatchStatsRange.values) r.label],
                 selectedIndex: _range.index,
@@ -41,7 +41,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
               child: Row(
                 children: [
                   _statCard(
@@ -67,7 +67,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
               child: LuGlassCard(
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
                 child: Column(
@@ -75,11 +75,11 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                   children: [
                     Row(
                       children: [
-                        Text('每日估算时长', style: PvText.section(context)),
+                        Text('每日估算时长', style: LuText.section(context)),
                         const Spacer(),
                         Text(
                           '共 ${summary.titles} 部作品',
-                          style: PvText.count(context),
+                          style: LuText.count(context),
                         ),
                       ],
                     ),
@@ -90,7 +90,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                           ? Center(
                               child: Text(
                                 '这个区间还没有观看记录',
-                                style: PvText.rowSub(context),
+                                style: LuText.rowSub(context),
                               ),
                             )
                           : _chart(summary),
@@ -100,7 +100,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: Text(
                 '口径：本地历史没有记录真实观看时长，这里把区间内'
                 '每集/每部的播放位置相加作为估算。拖动进度、重复观看'
@@ -109,7 +109,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
-                  color: PvColors.ink3(context),
+                  color: LuColors.ink3(context),
                 ),
               ),
             ),
@@ -141,11 +141,11 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.4,
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
             ),
             const SizedBox(height: 3),
-            Text(label, style: PvText.count(context)),
+            Text(label, style: LuText.count(context)),
           ],
         ),
       ),
@@ -164,7 +164,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
           show: true,
           drawVerticalLine: false,
           getDrawingHorizontalLine: (value) => FlLine(
-            color: PvColors.hair(context),
+            color: LuColors.hair(context),
             strokeWidth: 1,
           ),
         ),
@@ -194,7 +194,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                   value >= 60
                       ? '${(value / 60).toStringAsFixed(value % 60 == 0 ? 0 : 1)}h'
                       : '${value.toInt()}m',
-                  style: PvText.count(context),
+                  style: LuText.count(context),
                 ),
               ),
             ),
@@ -224,7 +224,7 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
                           isToday ? FontWeight.w800 : FontWeight.w500,
                       color: isToday
                           ? const Color(0xFF0A84FF)
-                          : PvColors.ink3(context),
+                          : LuColors.ink3(context),
                     ),
                   ),
                 );

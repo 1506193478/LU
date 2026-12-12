@@ -68,15 +68,15 @@ InputDecoration _sheetFieldDecoration(
   required String hint,
   String? error,
 }) {
-  final bool dark = PvColors.isDark(context);
+  final bool dark = LuColors.isDark(context);
   return InputDecoration(
     hintText: hint,
-    hintStyle: TextStyle(fontSize: 15, color: PvColors.searchHint(context)),
+    hintStyle: TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
     errorText: error,
-    errorStyle: const TextStyle(fontSize: 12, color: PvColors.red),
+    errorStyle: const TextStyle(fontSize: 12, color: LuColors.red),
     isDense: true,
     filled: true,
-    fillColor: PvColors.searchFill(context),
+    fillColor: LuColors.searchFill(context),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
@@ -89,7 +89,7 @@ InputDecoration _sheetFieldDecoration(
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide(
-        color: PvColors.blue.withValues(alpha: dark ? 0.9 : 0.75),
+        color: LuColors.blue.withValues(alpha: dark ? 0.9 : 0.75),
         width: 1.4,
       ),
     ),
@@ -142,18 +142,18 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(title, style: PvText.section(context)),
+                      Text(title, style: LuText.section(context)),
                       if (showDescription) ...[
                         const SizedBox(height: 2),
                         Text(
                           description,
-                          style: PvText.rowSub(context).copyWith(fontSize: 12.5),
+                          style: LuText.rowSub(context).copyWith(fontSize: 12.5),
                         ),
                       ],
                     ],
                   ),
                 ),
-                PvIconBtn(
+                LuIconBtn(
                   icon: Icons.close_rounded,
                   tooltip: '关闭',
                   onTap: () => Navigator.of(context).pop(),
@@ -209,7 +209,7 @@ class _SheetPrimaryButton extends StatelessWidget {
         height: 50,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: PvColors.blue,
+          color: LuColors.blue,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
@@ -255,14 +255,14 @@ class _SheetDangerButton extends StatelessWidget {
         height: 48,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: PvColors.red.withValues(alpha: 0.10),
+          color: LuColors.red.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 17, color: PvColors.red),
+              Icon(icon, size: 17, color: LuColors.red),
               const SizedBox(width: 6),
             ],
             Text(
@@ -270,7 +270,7 @@ class _SheetDangerButton extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: PvColors.red,
+                color: LuColors.red,
               ),
             ),
           ],
@@ -322,7 +322,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
   }
 
   Widget _buildConnecting(BuildContext context) {
-    return PvGroup(
+    return LuGroup(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 14),
       children: [
         Padding(
@@ -339,12 +339,12 @@ class _SyncPlayHomeSheet extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('正在连接', style: PvText.rowTitle(context)),
+                    Text('正在连接', style: LuText.rowTitle(context)),
                     const SizedBox(height: 2),
                     Text(
                       _readEndPoint(),
                       overflow: TextOverflow.ellipsis,
-                      style: PvText.rowSub(context).copyWith(fontSize: 12.5),
+                      style: LuText.rowSub(context).copyWith(fontSize: 12.5),
                     ),
                   ],
                 ),
@@ -360,33 +360,33 @@ class _SyncPlayHomeSheet extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PvGroup(
+        LuGroup(
           margin: const EdgeInsets.fromLTRB(0, 0, 0, 14),
           children: [
-            PvRow(
+            LuRow(
               icon: Icons.add_rounded,
-              iconColor: PvColors.blue,
+              iconColor: LuColors.blue,
               title: '创建房间',
               subtitle: '生成房号，邀请朋友加入',
               showDivider: false,
               onTap: () =>
                   Navigator.of(context).pop(_SyncPlayDestination.create),
             ),
-            PvRow(
+            LuRow(
               icon: Icons.login_rounded,
-              iconColor: PvColors.green,
+              iconColor: LuColors.green,
               title: '加入房间',
               subtitle: '输入好友的 8 位房号',
               onTap: () => Navigator.of(context).pop(_SyncPlayDestination.join),
             ),
           ],
         ),
-        PvGroup(
+        LuGroup(
           margin: const EdgeInsets.fromLTRB(0, 0, 0, 14),
           children: [
-            PvRow(
+            LuRow(
               icon: Icons.dns_rounded,
-              iconColor: PvColors.ink3(context).withValues(alpha: 0.55),
+              iconColor: LuColors.ink3(context).withValues(alpha: 0.55),
               title: '同步服务器',
               subtitle: _readEndPoint(),
               showDivider: false,
@@ -396,7 +396,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
         ),
         Text(
           '房间成员需要连同一个服务器才能互相看见',
-          style: PvText.rowSub(context).copyWith(fontSize: 12),
+          style: LuText.rowSub(context).copyWith(fontSize: 12),
         ),
       ],
     );
@@ -414,29 +414,29 @@ class _SyncPlayHomeSheet extends StatelessWidget {
           _CopyChip(value: room),
         ]),
         const SizedBox(height: 12),
-        PvGroup(
+        LuGroup(
           margin: const EdgeInsets.fromLTRB(0, 0, 0, 14),
           children: [
-            PvRow(
+            LuRow(
               icon: Icons.network_ping_rounded,
-              iconColor: PvColors.green,
+              iconColor: LuColors.green,
               title: '网络延迟',
               value: '$rtt ms',
-              trailing: PvRowTrailing.none,
+              trailing: LuRowTrailing.none,
               showDivider: false,
             ),
-            PvRow(
+            LuRow(
               icon: Icons.dns_rounded,
-              iconColor: PvColors.ink3(context).withValues(alpha: 0.55),
+              iconColor: LuColors.ink3(context).withValues(alpha: 0.55),
               title: '同步服务器',
               value: _readEndPoint(),
-              trailing: PvRowTrailing.none,
+              trailing: LuRowTrailing.none,
             ),
           ],
         ),
         Text(
           '分享房间号，好友即可加入',
-          style: PvText.rowSub(context).copyWith(fontSize: 12),
+          style: LuText.rowSub(context).copyWith(fontSize: 12),
         ),
       ],
     );
@@ -548,7 +548,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
                         child: Icon(
                           Icons.refresh_rounded,
                           size: 19,
-                          color: PvColors.ink2(context),
+                          color: LuColors.ink2(context),
                         ),
                       ),
                     ),
@@ -589,7 +589,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       autofocus: true,
       keyboardType: TextInputType.number,
       textInputAction: TextInputAction.next,
-      style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+      style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       autovalidateMode: AutovalidateMode.onUserInteraction,
       maxLength: kSyncPlayRoomNumberLength,
@@ -618,7 +618,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
     return TextFormField(
       controller: _usernameController,
       textInputAction: TextInputAction.done,
-      style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+      style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
       autovalidateMode: AutovalidateMode.onUserInteraction,
       decoration: _sheetFieldDecoration(
         context,
@@ -747,7 +747,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
               children: [
                 Text(
                   _isProbing ? '测速中…' : '点一下实测延迟',
-                  style: PvText.rowSub(context).copyWith(fontSize: 12.5),
+                  style: LuText.rowSub(context).copyWith(fontSize: 12.5),
                 ),
                 const Spacer(),
                 GestureDetector(
@@ -757,7 +757,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: PvColors.blue.withValues(alpha: 0.12),
+                      color: LuColors.blue.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Row(
@@ -770,14 +770,14 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
                           )
                         else
                           const Icon(Icons.network_ping_rounded,
-                              size: 13, color: PvColors.blue),
+                              size: 13, color: LuColors.blue),
                         const SizedBox(width: 5),
                         Text(
                           _isProbing ? '测速中' : '测速',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: PvColors.blue,
+                            color: LuColors.blue,
                           ),
                         ),
                       ],
@@ -787,7 +787,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
               ],
             ),
             const SizedBox(height: 9),
-            PvGroup(
+            LuGroup(
               margin: EdgeInsets.zero,
               children: [
                 for (var i = 0; i < endPoints.length; i++)
@@ -813,7 +813,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
                 autofocus: _focusCustomEndPoint,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+                style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
                 decoration: _sheetFieldDecoration(
                   context,
                   hint: 'example.com:8996',
@@ -859,16 +859,16 @@ class _EndPointRow extends StatelessWidget {
     final Color latencyColor;
     if (probing) {
       latencyText = '…';
-      latencyColor = PvColors.ink3(context);
+      latencyColor = LuColors.ink3(context);
     } else if (latency == null) {
       latencyText = '未测';
-      latencyColor = PvColors.ink3(context);
+      latencyColor = LuColors.ink3(context);
     } else {
       final int ms = latency!.inMilliseconds;
       latencyText = '$ms ms';
       latencyColor = ms < 120
-          ? PvColors.green
-          : (ms < 300 ? const Color(0xFFE0912F) : PvColors.red);
+          ? LuColors.green
+          : (ms < 300 ? const Color(0xFFE0912F) : LuColors.red);
     }
 
     final Widget body = Padding(
@@ -882,7 +882,7 @@ class _EndPointRow extends StatelessWidget {
                   ? Icons.check_circle_rounded
                   : Icons.circle_outlined,
               size: 19,
-              color: selected ? PvColors.blue : PvColors.chev(context),
+              color: selected ? LuColors.blue : LuColors.chev(context),
             ),
             const SizedBox(width: 11),
             Expanded(
@@ -890,10 +890,10 @@ class _EndPointRow extends StatelessWidget {
                 endPoint,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: PvText.rowTitle(context).copyWith(
+                style: LuText.rowTitle(context).copyWith(
                   fontSize: 14,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? PvColors.blue : null,
+                  color: selected ? LuColors.blue : null,
                 ),
               ),
             ),
@@ -908,7 +908,7 @@ class _EndPointRow extends StatelessWidget {
             ),
             if (isCustom) ...[
               const SizedBox(width: 6),
-              Icon(Icons.edit_rounded, size: 14, color: PvColors.ink3(context)),
+              Icon(Icons.edit_rounded, size: 14, color: LuColors.ink3(context)),
             ],
           ],
         ),
@@ -924,7 +924,7 @@ class _EndPointRow extends StatelessWidget {
         Container(
           height: 0.8,
           margin: const EdgeInsets.only(left: 45),
-          color: PvColors.hair(context),
+          color: LuColors.hair(context),
         ),
         tappable,
       ],
@@ -952,14 +952,14 @@ class _RoomNumberCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 10, 13),
       decoration: BoxDecoration(
-        color: PvColors.card(context),
+        color: LuColors.card(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: PvText.count(context).copyWith(fontSize: 12)),
+          Text(label, style: LuText.count(context).copyWith(fontSize: 12)),
           const SizedBox(height: 3),
           Row(
             children: [
@@ -975,7 +975,7 @@ class _RoomNumberCard extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.4,
                       fontFeatures: const [FontFeature.tabularFigures()],
-                      color: PvColors.ink(context),
+                      color: LuColors.ink(context),
                     ),
                   ),
                 ),
@@ -1029,7 +1029,7 @@ class _CopyChipState extends State<_CopyChip> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
-          color: PvColors.blue.withValues(alpha: _copied ? 0.20 : 0.12),
+          color: LuColors.blue.withValues(alpha: _copied ? 0.20 : 0.12),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -1038,7 +1038,7 @@ class _CopyChipState extends State<_CopyChip> {
             Icon(
               _copied ? Icons.check_rounded : Icons.copy_rounded,
               size: 12,
-              color: PvColors.blue,
+              color: LuColors.blue,
             ),
             const SizedBox(width: 4),
             Text(
@@ -1046,7 +1046,7 @@ class _CopyChipState extends State<_CopyChip> {
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: PvColors.blue,
+                color: LuColors.blue,
               ),
             ),
           ],

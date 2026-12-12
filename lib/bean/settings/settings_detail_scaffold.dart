@@ -90,7 +90,7 @@ class SettingsDetailScaffold extends StatelessWidget {
 
     // Keep routed panes opaque during transitions.
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       appBar: appBar,
       body: body,
       floatingActionButton: floatingActionButton,

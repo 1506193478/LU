@@ -213,7 +213,7 @@ class _TimelinePageState extends State<TimelinePage> {
           ],
         );
         return Scaffold(
-          backgroundColor: PvColors.page(context),
+          backgroundColor: LuColors.page(context),
           appBar: appBar,
           body: RefreshIndicator(
             onRefresh: () => _controller.loadSeason(_controller.selectedDate),
@@ -270,7 +270,7 @@ class _TimelinePageState extends State<TimelinePage> {
                               height: weekHeight,
                               // 必须和页面 Scaffold 用同一个底色，否则钉住
                               // 的头部会横切出一条色带，把周选择器的圆角糊掉。
-                              color: PvColors.page(context),
+                              color: LuColors.page(context),
                               child: weekSelector,
                             ),
                           ),

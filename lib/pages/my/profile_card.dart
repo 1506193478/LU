@@ -195,14 +195,14 @@ class _ProfileCardState extends State<ProfileCard> {
     final ThemeData theme = Theme.of(context);
     final bool empty = _nickname.isEmpty;
 
-    // 拟态凸起面板换成了 Pv 白卡：整页现在已经没有第二套材质了。
+    // 拟态凸起面板换成了 LU 分组卡：整页现在已经没有第二套材质了。
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: _edit,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
         decoration: BoxDecoration(
-          color: PvColors.card(context),
+          color: LuColors.card(context),
           borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
@@ -220,8 +220,8 @@ class _ProfileCardState extends State<ProfileCard> {
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: empty
-                          ? PvColors.ink3(context)
-                          : PvColors.ink(context),
+                          ? LuColors.ink3(context)
+                          : LuColors.ink(context),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -230,14 +230,14 @@ class _ProfileCardState extends State<ProfileCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: PvColors.ink3(context),
+                      color: LuColors.ink3(context),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Icon(Icons.edit_outlined, size: 18, color: PvColors.ink3(context)),
+            Icon(Icons.edit_outlined, size: 18, color: LuColors.ink3(context)),
           ],
         ),
       ),
@@ -301,7 +301,7 @@ class _Avatar extends StatelessWidget {
                   child: Icon(
                     Icons.photo_camera_rounded,
                     size: 14,
-                    color: PvColors.ink3(context),
+                    color: LuColors.ink3(context),
                   ),
                 ),
               ),

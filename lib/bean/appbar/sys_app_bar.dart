@@ -117,14 +117,14 @@ class _SysAppBarState extends State<SysAppBar> {
             ? EmbeddedNativeControlArea(
                 requireOffset: widget.needTopOffset,
                 child: DefaultTextStyle(
-                  // Pv 全铺之后，所有走 SysAppBar 的页面标题统一成 Pv 的墨色
+                  // LU 全铺之后，所有走 SysAppBar 的页面标题统一成 LU 的墨色
                   // 和字重，否则标题会跟着主题的 Clay 排版走，跟页面里的
-                  // Pv 列表不是同一套。
+                  // LU 列表不是同一套。
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
-                    color: PvColors.ink(context),
+                    color: LuColors.ink(context),
                   ),
                   child: widget.title!,
                 ),
@@ -143,9 +143,9 @@ class _SysAppBarState extends State<SysAppBar> {
                 child: appBarLeading,
               )
             : null,
-        // 页面底色统一是 Pv 的 #F3F1F2 / 深色 #151417，AppBar 直接融进去，
+        // 页面底色统一是 LU 的 #F3F1F2 / 深色 #151417，AppBar 直接融进去，
         // 不再用拟态那个中灰。
-        backgroundColor: widget.backgroundColor ?? PvColors.page(context),
+        backgroundColor: widget.backgroundColor ?? LuColors.page(context),
         automaticallyImplyLeading: false,
         systemOverlayStyle: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,

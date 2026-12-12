@@ -44,14 +44,14 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
   Widget build(BuildContext context) {
     final server = _server;
     return Scaffold(
-      backgroundColor: PvColors.page(context),
+      backgroundColor: LuColors.page(context),
       appBar: AppBar(
-        backgroundColor: PvColors.page(context),
+        backgroundColor: LuColors.page(context),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new_rounded,
-              size: 20, color: PvColors.ink(context)),
+              size: 20, color: LuColors.ink(context)),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
@@ -60,7 +60,7 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
             fontSize: 17,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.3,
-            color: PvColors.ink(context),
+            color: LuColors.ink(context),
           ),
         ),
         centerTitle: true,
@@ -68,8 +68,8 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 40),
         children: [
-          const PvGroupLabel('串流方式'),
-          PvGroup(children: [
+          const LuGroupLabel('串流方式'),
+          LuGroup(children: [
             for (var i = 0; i < EmbyStreamMode.values.length; i++)
               _RadioRow(
                 title: EmbyStreamMode.values[i].label,
@@ -79,8 +79,8 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
                 onTap: () => _setMode(EmbyStreamMode.values[i]),
               ),
           ]),
-          const PvGroupLabel('转码画质上限'),
-          PvGroup(children: [
+          const LuGroupLabel('转码画质上限'),
+          LuGroup(children: [
             for (var i = 0; i < embyBitratePresets.length; i++)
               _RadioRow(
                 title: embyBitrateLabel(embyBitratePresets[i]),
@@ -102,27 +102,27 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
-                color: PvColors.ink3(context),
+                color: LuColors.ink3(context),
               ),
             ),
           ),
-          const PvGroupLabel('当前服务器'),
-          PvGroup(children: [
-            PvRow(
+          const LuGroupLabel('当前服务器'),
+          LuGroup(children: [
+            LuRow(
               icon: Icons.dns_rounded,
               iconColor: const Color(0xFF34C759),
               title: server?.name ?? '还没有服务器',
               subtitle: server == null ? '先去「服务器管理」连一台' : server.url,
-              trailing: PvRowTrailing.none,
+              trailing: LuRowTrailing.none,
             ),
-            PvRow(
+            LuRow(
               icon: Icons.swap_vert_rounded,
               iconColor: const Color(0xFF5E5CE6),
               title: '当前方式',
               value: _mode == EmbyStreamMode.direct
                   ? '原盘直连'
                   : '${_mode.label}${_bitrate > 0 && _mode != EmbyStreamMode.direct ? ' · ${embyBitrateLabel(_bitrate)}' : ''}',
-              trailing: PvRowTrailing.none,
+              trailing: LuRowTrailing.none,
               showDivider: false,
             ),
           ]),
@@ -136,7 +136,7 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.6,
-                color: PvColors.ink3(context),
+                color: LuColors.ink3(context),
               ),
             ),
           ),
@@ -173,7 +173,7 @@ class _RadioRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = enabled ? PvColors.ink(context) : PvColors.ink3(context);
+    final ink = enabled ? LuColors.ink(context) : LuColors.ink3(context);
     final row = InkWell(
       onTap: enabled ? onTap : null,
       child: Padding(
@@ -203,7 +203,7 @@ class _RadioRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.35,
-                        color: PvColors.ink3(context),
+                        color: LuColors.ink3(context),
                       ),
                     ),
                   ],
@@ -212,7 +212,7 @@ class _RadioRow extends StatelessWidget {
               const SizedBox(width: 10),
               if (selected)
                 const Icon(Icons.check_rounded,
-                    size: 19, color: PvColors.blue),
+                    size: 19, color: LuColors.blue),
             ],
           ),
         ),
@@ -226,7 +226,7 @@ class _RadioRow extends StatelessWidget {
         Container(
           height: 0.8,
           margin: const EdgeInsets.only(left: 15),
-          color: PvColors.hair(context),
+          color: LuColors.hair(context),
         ),
         row,
       ],

@@ -191,7 +191,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       // 页面底部留白统一按 immersiveTabBarInset 算。
       extendBody: true,
       // 内容容器的底也要跟着拟态走，否则切页时会闪一下 primaryContainer 色带。
-      body: _outlet(context, background: PvColors.page(context)),
+      body: _outlet(context, background: LuColors.page(context)),
       // 底部导航统一走「胶囊玻璃条」。
       //
       // 原来手机端一律用拟态那条（`isNeuLayout` 在手机上恒为 true），
@@ -225,8 +225,8 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     if (!isDesktopWideLayout(context)) {
       return _legacySideMenu(context, selectedIndex);
     }
-    // Pv 是唯一语言之后，壳层也走 Pv 的页面底色 + 白卡，不再用拟态的中灰。
-    final Color pageColor = PvColors.page(context);
+    // LU 是唯一语言之后，壳层也走 LU 的页面底色 + 分组卡，不再用拟态的中灰。
+    final Color pageColor = LuColors.page(context);
     final BorderRadius borderRadius = BorderRadius.circular(14);
     return Scaffold(
       backgroundColor: pageColor,
@@ -306,7 +306,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     );
   }
 
-  /// 桌面侧栏：Pv 白卡 + 蓝色选中胶囊。
+  /// 桌面侧栏：LU 分组卡 + 蓝色选中胶囊。
   Widget _pvRail(BuildContext context, int selectedIndex) {
     return SizedBox(
       width: 236,
@@ -316,7 +316,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
           padding: const EdgeInsets.all(14),
           child: Container(
             decoration: BoxDecoration(
-              color: PvColors.card(context),
+              color: LuColors.card(context),
               borderRadius: BorderRadius.circular(18),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
@@ -331,7 +331,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         gradient: const LinearGradient(
-                          colors: <Color>[PvColors.blue, Color(0xFF4FA0FF)],
+                          colors: <Color>[LuColors.blue, Color(0xFF4FA0FF)],
                         ),
                       ),
                       alignment: Alignment.center,
@@ -352,12 +352,12 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                         children: <Widget>[
                           Text(
                             'LU',
-                            style: PvText.section(context)
+                            style: LuText.section(context)
                                 .copyWith(fontSize: 15),
                           ),
                           Text(
                             '番剧 · 桌面版',
-                            style: PvText.rowSub(context)
+                            style: LuText.rowSub(context)
                                 .copyWith(fontSize: 11.5),
                           ),
                         ],
@@ -373,13 +373,13 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                     height: 40,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: PvColors.searchFill(context),
+                      color: LuColors.searchFill(context),
                       borderRadius: BorderRadius.circular(11),
                     ),
                     child: Row(
                       children: <Widget>[
                         Icon(Icons.search_rounded,
-                            size: 16, color: PvColors.searchHint(context)),
+                            size: 16, color: LuColors.searchHint(context)),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -388,7 +388,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: PvColors.searchHint(context),
+                              color: LuColors.searchHint(context),
                             ),
                           ),
                         ),
@@ -437,7 +437,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                 const Spacer(),
                 Text(
                   'LU 桌面版',
-                  style: PvText.rowSub(context).copyWith(fontSize: 11),
+                  style: LuText.rowSub(context).copyWith(fontSize: 11),
                 ),
               ],
             ),
@@ -475,7 +475,7 @@ class _PvRailItemState extends State<_PvRailItem> {
   Widget build(BuildContext context) {
     final bool on = widget.selected;
     final bool hover = !on && _hovered;
-    final Color fg = on ? PvColors.subInk(context) : PvColors.ink2(context);
+    final Color fg = on ? LuColors.subInk(context) : LuColors.ink2(context);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -493,9 +493,9 @@ class _PvRailItemState extends State<_PvRailItem> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(11),
             color: on
-                ? PvColors.subCap(context)
+                ? LuColors.subCap(context)
                 : (hover
-                    ? PvColors.ink(context).withValues(alpha: 0.04)
+                    ? LuColors.ink(context).withValues(alpha: 0.04)
                     : Colors.transparent),
           ),
           child: Row(
@@ -543,22 +543,22 @@ class _DownloadActivityStrip extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final double progress = controller.downloadProgress.clamp(0.0, 1.0);
-        final bool dark = PvColors.isDark(context);
+        final bool dark = LuColors.isDark(context);
         final String text = active > 0
             ? '正在下载 $active 集 · ${(progress * 100).round()}%'
             : '排队中 $queued 集';
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: Container(
               height: 30,
               decoration: BoxDecoration(
-                color: dark ? const Color(0xFF1F1E22) : Colors.white,
+                color: LuColors.card(context),
                 borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: PvColors.hair(context), width: 0.8),
+                border: Border.all(color: LuColors.hair(context), width: 0.8),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: dark ? 0.30 : 0.08),
@@ -576,7 +576,7 @@ class _DownloadActivityStrip extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       widthFactor: active > 0 ? progress.clamp(0.02, 1.0) : 0,
                       child: ColoredBox(
-                        color: PvColors.blue.withValues(alpha: dark ? 0.24 : 0.14),
+                        color: LuColors.blue.withValues(alpha: dark ? 0.24 : 0.14),
                       ),
                     ),
                   ),
@@ -585,7 +585,7 @@ class _DownloadActivityStrip extends StatelessWidget {
                     child: Row(
                       children: [
                         Icon(Icons.downloading_rounded,
-                            size: 15, color: PvColors.blue),
+                            size: 15, color: LuColors.blue),
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
@@ -595,7 +595,7 @@ class _DownloadActivityStrip extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: PvColors.ink(context),
+                              color: LuColors.ink(context),
                             ),
                           ),
                         ),
@@ -604,11 +604,11 @@ class _DownloadActivityStrip extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: PvColors.blue,
+                            color: LuColors.blue,
                           ),
                         ),
                         Icon(Icons.chevron_right_rounded,
-                            size: 15, color: PvColors.blue),
+                            size: 15, color: LuColors.blue),
                       ],
                     ),
                   ),

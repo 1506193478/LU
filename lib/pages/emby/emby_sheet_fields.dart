@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 
 /// 底部卡片式表单的共用零件。
 ///
-/// 服务器表单、备用线路、线路编辑三个页面长得一模一样（同一张设计稿的
-/// 三个层级），所以顶栏 / 分组白卡 / 输入行 / 开关行全部放这里，谁也别
-/// 各写一套——不然「保存」竖排、胶囊高度不一致这类问题会反复出现。
+/// 服务器表单、备用线路、线路编辑共用顶栏 / 分组卡 / 输入行 / 开关行，
+/// 几何全部取 LuSpace 令牌：顶栏左右等宽标题居中、行高统一、
+/// 左右内边距对称，不再各写一套。
 
 /// 顶栏：左返回 / 居中标题 / 右侧「保存」。
 ///
@@ -32,11 +34,11 @@ class SheetTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 52,
+      height: LuSpace.sheetBarHeight,
       child: Row(
         children: [
           SizedBox(
-            width: 52,
+            width: LuSpace.sheetBarSide,
             child: onClose == null
                 ? null
                 : IconButton(
@@ -57,7 +59,7 @@ class SheetTopBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
             ),
           ),
@@ -65,7 +67,7 @@ class SheetTopBar extends StatelessWidget {
           // 系统字体放大到 1.3 倍以上时两个字的宽度就超了，直接竖着断成
           // 「保 / 存」。这里固定 76 宽、单行不换行、右对齐。
           SizedBox(
-            width: 76,
+            width: LuSpace.sheetBarSide,
             child: busy
                 ? const Center(
                     child: SizedBox(
@@ -80,7 +82,7 @@ class SheetTopBar extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerRight,
                       child: Padding(
-                        padding: const EdgeInsets.only(right: 16),
+                        padding: const EdgeInsets.only(right: LuSpace.rowH),
                         child: Text(
                           saveLabel,
                           maxLines: 1,
@@ -89,8 +91,7 @@ class SheetTopBar extends StatelessWidget {
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: onSave == null
-                                ? const Color(0xFF007AFF)
-                                    .withValues(alpha: 0.4)
+                                ? const Color(0xFF007AFF).withValues(alpha: 0.4)
                                 : const Color(0xFF007AFF),
                           ),
                         ),
@@ -114,21 +115,27 @@ class SheetGroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 16, 6, 6),
+      padding: const EdgeInsets.fromLTRB(
+        4,
+        LuSpace.sectionGap,
+        4,
+        LuSpace.labelGap,
+      ),
       child: Text(
         text,
         style: TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
-          color:
-              dark ? Colors.white.withValues(alpha: 0.4) : const Color(0xFF8A8A8E),
+          color: dark
+              ? Colors.white.withValues(alpha: 0.4)
+              : const Color(0xFF8A8A8E),
         ),
       ),
     );
   }
 }
 
-/// iOS 风白卡：圆角 12，行间一条细线。
+/// 分组卡：LuRadius.group 圆角 + 发丝描边，行间细线左右对称收尾。
 class SheetGroup extends StatelessWidget {
   const SheetGroup({super.key, required this.dark, required this.children});
 
@@ -139,8 +146,9 @@ class SheetGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1F1E22) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: LuColors.card(context),
+        borderRadius: BorderRadius.circular(LuRadius.group),
+        border: Border.all(color: LuColors.hair(context)),
       ),
       child: Column(
         children: [
@@ -149,7 +157,8 @@ class SheetGroup extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 0.6,
-                indent: 14,
+                indent: LuSpace.rowH,
+                endIndent: LuSpace.rowH,
                 color: dark ? Colors.white10 : const Color(0xFFEBEBEF),
               ),
             children[i],
@@ -187,27 +196,27 @@ class SheetFieldRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // 输入区不铺满整行：34 高的浅灰胶囊，标签和胶囊之间留 10，行高 48。
     return SizedBox(
-      height: 48,
+      height: LuSpace.rowMinHeight,
       child: Row(
         children: [
-          const SizedBox(width: 14),
+          const SizedBox(width: LuSpace.rowH),
           SizedBox(
             width: 56,
             child: Text(
               label,
-              style: TextStyle(fontSize: 15.5, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Container(
-              height: 34,
-              padding: const EdgeInsets.only(left: 10, right: 4),
+              height: 38,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: dark
                     ? Colors.white.withValues(alpha: 0.07)
                     : const Color(0xFFEFEFF3),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(LuRadius.field),
               ),
               child: Row(
                 children: [
@@ -221,7 +230,7 @@ class SheetFieldRow extends StatelessWidget {
                       textAlignVertical: TextAlignVertical.center,
                       style: TextStyle(
                         fontSize: 15,
-                        color: PvColors.ink(context),
+                        color: LuColors.ink(context),
                       ),
                       decoration: InputDecoration(
                         isDense: true,
@@ -230,7 +239,9 @@ class SheetFieldRow extends StatelessWidget {
                         hintText: hint,
                         hintStyle: TextStyle(
                           fontSize: 15,
-                          color: dark ? Colors.white24 : const Color(0xFFB4B4BA),
+                          color: dark
+                              ? Colors.white24
+                              : const Color(0xFFB4B4BA),
                         ),
                       ),
                     ),
@@ -265,31 +276,20 @@ class SheetSwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 48,
+      height: LuSpace.rowMinHeight,
       child: Row(
         children: [
-          const SizedBox(width: 14),
+          const SizedBox(width: LuSpace.rowH),
           Expanded(
             child: Text(
               label,
-              style: TextStyle(fontSize: 15.5, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          Transform.scale(
-            scale: 0.86,
-            child: Switch(
-              value: value,
-              onChanged: onChanged,
-              activeColor: Colors.white,
-              activeTrackColor: const Color(0xFF34C759),
-              inactiveThumbColor: Colors.white,
-              inactiveTrackColor:
-                  dark ? Colors.white.withValues(alpha: 0.18) : const Color(0xFFE4E4E9),
-            ),
-          ),
-          const SizedBox(width: 6),
+          LuAdaptiveSwitch(value: value, onChanged: onChanged),
+          const SizedBox(width: LuSpace.rowH),
         ],
       ),
     );
@@ -316,14 +316,14 @@ class SheetArrowRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = SizedBox(
-      height: 48,
+      height: LuSpace.rowMinHeight,
       child: Row(
         children: [
-          const SizedBox(width: 14),
+          const SizedBox(width: LuSpace.rowH),
           Expanded(
             child: Text(
               label,
-              style: TextStyle(fontSize: 15.5, color: PvColors.ink(context)),
+              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
             ),
           ),
           if (value != null)
@@ -341,7 +341,9 @@ class SheetArrowRow extends StatelessWidget {
             ),
           if (expanded != null)
             Icon(
-              expanded! ? Icons.expand_more_rounded : Icons.chevron_right_rounded,
+              expanded!
+                  ? Icons.expand_more_rounded
+                  : Icons.chevron_right_rounded,
               size: 20,
               color: const Color(0xFF007AFF),
             )
@@ -351,7 +353,7 @@ class SheetArrowRow extends StatelessWidget {
               size: 20,
               color: dark ? Colors.white24 : const Color(0xFFC7C7CC),
             ),
-          const SizedBox(width: 12),
+          const SizedBox(width: LuSpace.rowH),
         ],
       ),
     );
@@ -384,7 +386,7 @@ class SheetNestedSwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(26, 4, 8, 10),
+      padding: const EdgeInsets.fromLTRB(LuSpace.rowH, 8, LuSpace.rowH, 12),
       child: Row(
         children: [
           Expanded(
@@ -393,7 +395,7 @@ class SheetNestedSwitchRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: TextStyle(fontSize: 15, color: PvColors.ink(context)),
+                  style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -408,18 +410,7 @@ class SheetNestedSwitchRow extends StatelessWidget {
               ],
             ),
           ),
-          Transform.scale(
-            scale: 0.86,
-            child: Switch(
-              value: value,
-              onChanged: onChanged,
-              activeColor: Colors.white,
-              activeTrackColor: const Color(0xFF34C759),
-              inactiveThumbColor: Colors.white,
-              inactiveTrackColor:
-                  dark ? Colors.white.withValues(alpha: 0.18) : const Color(0xFFE4E4E9),
-            ),
-          ),
+          LuAdaptiveSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -436,12 +427,14 @@ class SheetHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 7, 6, 0),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
       child: Text(
         text,
         style: TextStyle(
           fontSize: 12,
-          color: dark ? Colors.white.withValues(alpha: 0.35) : const Color(0xFF8A8A8E),
+          color: dark
+              ? Colors.white.withValues(alpha: 0.35)
+              : const Color(0xFF8A8A8E),
         ),
       ),
     );

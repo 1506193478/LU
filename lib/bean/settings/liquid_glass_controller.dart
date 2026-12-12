@@ -7,7 +7,7 @@ import 'package:XL/services/storage/storage.dart';
 
 /// LU 的双材质状态：液态玻璃 / 优化实色·毛玻璃。
 ///
-/// 总开关关闭时**不回退旧 Pv 界面**：布局、间距、圆角、字号与玻璃模式
+/// 总开关关闭时**不回退旧界面**：布局、间距、圆角、字号与玻璃模式
 /// 完全一致，只把材质换成优化过的实色/毛玻璃表面（更高对比、发丝描边、
 /// 柔和投影、统一按压反馈）。切换的是材质，不是版式。
 @immutable
@@ -142,7 +142,7 @@ class LuGlassBuilder extends StatelessWidget {
 }
 
 /// 双材质开关：开 = [GlassSwitch]，关 = 优化实色开关（同尺寸、同位置，
-/// 只是材质不同，不回旧 Pv 开关）。
+/// 只是材质不同，不回旧开关）。
 class LuAdaptiveSwitch extends StatelessWidget {
   const LuAdaptiveSwitch({
     super.key,

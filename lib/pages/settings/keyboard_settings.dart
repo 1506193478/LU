@@ -340,17 +340,17 @@ class _KeyCap extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    // 监听态用 Pv 的淡蓝胶囊，其余是浅灰底——键帽是「按钮」，但也不该
+    // 监听态用 LU 的淡蓝胶囊，其余是浅灰底——键帽是「按钮」，但也不该
     // 是这个页面里唯一一块粘土。
     final Color foreground = listening
-        ? PvColors.subInk(context)
+        ? LuColors.subInk(context)
         : colorScheme.onSurface;
 
     return Container(
       decoration: BoxDecoration(
         color: listening
-            ? PvColors.subCap(context)
-            : PvColors.searchFill(context),
+            ? LuColors.subCap(context)
+            : LuColors.searchFill(context),
         borderRadius: BorderRadius.circular(8),
       ),
       clipBehavior: Clip.antiAlias,

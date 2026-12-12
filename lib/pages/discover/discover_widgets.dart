@@ -30,7 +30,7 @@ class LuGlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return LuGlassBuilder(
       builder: (context, state) {
-        final dark = PvColors.isDark(context);
+        final dark = LuColors.isDark(context);
         final borderRadius = BorderRadius.circular(radius);
         Widget card;
         if (state.enabled) {
@@ -63,9 +63,9 @@ class LuGlassCard extends StatelessWidget {
           card = Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: PvColors.card(context),
+              color: LuColors.card(context),
               borderRadius: borderRadius,
-              border: Border.all(color: PvColors.hair(context), width: 0.8),
+              border: Border.all(color: LuColors.hair(context), width: 0.8),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: dark ? 0.3 : 0.06),
@@ -223,7 +223,7 @@ class TmdbPosterCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
             ),
             const SizedBox(height: 2),
@@ -231,7 +231,7 @@ class TmdbPosterCard extends StatelessWidget {
               item.metaLine,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: PvText.count(context),
+              style: LuText.count(context),
             ),
           ],
         ),
@@ -461,9 +461,9 @@ class TmdbSetupPrompt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
       child: LuGlassCard(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -478,7 +478,7 @@ class TmdbSetupPrompt extends StatelessWidget {
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w800,
-                color: PvColors.ink(context),
+                color: LuColors.ink(context),
               ),
             ),
             const SizedBox(height: 8),
@@ -490,7 +490,7 @@ class TmdbSetupPrompt extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.55,
-                color: PvColors.ink2(context),
+                color: LuColors.ink2(context),
               ),
             ),
             const SizedBox(height: 16),
@@ -522,7 +522,7 @@ class DiscoverInlineError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: LuGlassCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
@@ -530,13 +530,13 @@ class DiscoverInlineError extends StatelessWidget {
             Icon(
               Icons.cloud_off_rounded,
               size: 20,
-              color: PvColors.ink3(context),
+              color: LuColors.ink3(context),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 message,
-                style: TextStyle(fontSize: 13, color: PvColors.ink2(context)),
+                style: TextStyle(fontSize: 13, color: LuColors.ink2(context)),
               ),
             ),
             TextButton(onPressed: onRetry, child: const Text('重试')),

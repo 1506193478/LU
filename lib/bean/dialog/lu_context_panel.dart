@@ -199,7 +199,7 @@ class _LuContextPanelPage extends StatelessWidget {
                       children: [
                         if (title != null)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -237,7 +237,7 @@ class _LuContextPanelPage extends StatelessWidget {
                         if (header != null)
                           Padding(
                             padding:
-                                const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                                const EdgeInsets.fromLTRB(16, 0, 16, 8),
                             child: header!,
                           ),
                         for (var i = 0; i < actions.length; i++) ...[
@@ -245,7 +245,7 @@ class _LuContextPanelPage extends StatelessWidget {
                               (i == 0 || !actions[i - 1].destructive))
                             Padding(
                               padding:
-                                  const EdgeInsets.fromLTRB(18, 4, 18, 4),
+                                  const EdgeInsets.fromLTRB(16, 4, 16, 4),
                               child: Container(
                                 height: 0.8,
                                 color: dark
@@ -422,7 +422,7 @@ Future<T?> showLuGlassDialog<T>({
               type: MaterialType.transparency,
               child: LuAdaptiveSurface(
                 radius: 26,
-                padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
                 child: Builder(builder: builder),
               ),
             ),
