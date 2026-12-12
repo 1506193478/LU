@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:XL/app_module.dart';
 import 'package:XL/app_widget.dart';
@@ -8,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:XL/services/deep_links/app_deep_links.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:XL/services/download/download_directory_service.dart';
+import 'package:XL/services/logging/logger.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:XL/services/network/metered_network_service.dart';
 import 'package:XL/services/network/ech_http_licenses.dart';
@@ -27,8 +30,45 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/navigation.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+/// 全局异常兜底：框架异常、平台异常、未捕获的异步异常统一记日志，
+/// 并节流地给用户一个提示，避免静默崩溃或白屏无从排查。
+DateTime? _lastErrorToastAt;
+
+void _reportGlobalError(Object error, StackTrace? stack, String source) {
+  KazumiLogger().e('GlobalError[$source]: $error',
+      error: error, stackTrace: stack);
+  final now = DateTime.now();
+  if (_lastErrorToastAt != null &&
+      now.difference(_lastErrorToastAt!) < const Duration(seconds: 10)) {
+    return;
+  }
+  _lastErrorToastAt = now;
+  try {
+    // 导航还没就绪（启动早期）时 showToast 内部会安全地无-op。
+    KazumiDialog.showToast(message: '出了点小问题，已记录日志，可继续使用');
+  } catch (_) {}
+}
+
+void main() {
+  runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      FlutterError.onError = (details) {
+        FlutterError.presentError(details);
+        _reportGlobalError(
+            details.exception, details.stack, 'FlutterError');
+      };
+      ui.PlatformDispatcher.instance.onError = (error, stack) {
+        _reportGlobalError(error, stack, 'PlatformDispatcher');
+        return true;
+      };
+      await _bootstrap();
+    },
+    (error, stack) => _reportGlobalError(error, stack, 'Zone'),
+  );
+}
+
+Future<void> _bootstrap() async {
   AppDeepLinks().start();
   registerEchHttpLicenses();
   MediaKit.ensureInitialized();

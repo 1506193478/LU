@@ -13,6 +13,43 @@ String _singleLineLogText(Object? value) {
   return value.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
+/// 日志脱敏：token/密码/Authorization/Cookie/URL 内嵌账号等一律打码。
+///
+/// 日志文件会落盘、可能被用户导出发给别人排查问题，完整 URL 里常带
+/// `api_key=`（Emby）、`access_token=`（云盘）之类凭据，绝不能原样写。
+/// 在 printer 层统一处理，控制台与文件都覆盖；dio 拦截器再显式调一次。
+String redactSecrets(String text) {
+  var result = text;
+  // Authorization: Bearer xxx / Basic xxx / MediaBrowser Token="xxx"
+  result = result.replaceAllMapped(
+    RegExp(r'(authorization\s*[:=]\s*)[^\s,;"]+(?:\s+[^\s,;"]+)?',
+        caseSensitive: false),
+    (m) => '${m[1]}***',
+  );
+  result = result.replaceAllMapped(
+    RegExp(r'\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+', caseSensitive: false),
+    (m) => '${m[1]} ***',
+  );
+  // Cookie 头
+  result = result.replaceAllMapped(
+    RegExp(r'(cookie\s*[:=]\s*)[^\s;]+', caseSensitive: false),
+    (m) => '${m[1]}***',
+  );
+  // URL 内嵌账号密码 scheme://user:pass@host
+  result = result.replaceAllMapped(
+    RegExp(r'(://[^:/@\s]+):([^@\s]+)@'),
+    (m) => '${m[1]}:***@',
+  );
+  // key=value / key: value / "key":"value" 形式的敏感字段
+  result = result.replaceAllMapped(
+    RegExp(
+        r'''((?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|password|passwd|pwd|secret|x-emby-token|x-mediabrowser-token)["']?\s*[:=]\s*["']?)([^\s&"',;}\]]+)''',
+        caseSensitive: false),
+    (m) => '${m[1]}***',
+  );
+  return result;
+}
+
 class KazumiLogFilter extends LogFilter {
   @override
   bool shouldLog(LogEvent event) {
@@ -31,9 +68,11 @@ class KazumiLogPrinter extends LogPrinter {
   List<String> log(LogEvent event) {
     final time = _formatTime(event.time);
     final level = _colorizeLevel(event.level);
-    final message = _singleLineLogText(_stringifyMessage(event.message));
-    final error =
-        event.error == null ? '' : ' | ${_singleLineLogText(event.error)}';
+    final message =
+        redactSecrets(_singleLineLogText(_stringifyMessage(event.message)));
+    final error = event.error == null
+        ? ''
+        : ' | ${redactSecrets(_singleLineLogText(event.error))}';
     final lines = <String>['$time $level $message$error'];
 
     if (event.level == Level.fatal) {
@@ -97,6 +136,10 @@ class KazumiLogOutput extends LogOutput {
   static final Lock _logLock = Lock();
   static String? _logFilePath;
 
+  /// 单文件上限与保留份数：2MB ×（当前 + 3 份归档），避免日志无限膨胀。
+  static const int maxLogFileBytes = 2 * 1024 * 1024;
+  static const int maxLogArchives = 3;
+
   static Future<String> _getLogFilePath() async {
     if (_logFilePath != null) return _logFilePath!;
 
@@ -128,6 +171,7 @@ class KazumiLogOutput extends LogOutput {
       try {
         final filePath = await _getLogFilePath();
         final file = File(filePath);
+        await _rotateIfNeeded(filePath);
 
         final buffer = StringBuffer();
         for (var line in event.lines) {
@@ -143,6 +187,26 @@ class KazumiLogOutput extends LogOutput {
         print('Failed to write log to file: ${_singleLineLogText(e)}');
       }
     });
+  }
+
+  /// 超过上限就轮转：kazumi_logs.log -> .1 -> .2 -> .3（最旧的删掉）。
+  Future<void> _rotateIfNeeded(String filePath) async {
+    try {
+      final file = File(filePath);
+      if (!await file.exists()) return;
+      if (await file.length() < maxLogFileBytes) return;
+      final oldest = File('$filePath.$maxLogArchives');
+      if (await oldest.exists()) await oldest.delete();
+      for (var i = maxLogArchives - 1; i >= 1; i--) {
+        final archive = File('$filePath.$i');
+        if (await archive.exists()) {
+          await archive.rename('$filePath.${i + 1}');
+        }
+      }
+      await file.rename('$filePath.1');
+    } catch (e) {
+      print('Failed to rotate log file: ${_singleLineLogText(e)}');
+    }
   }
 
   /// Remove ANSI escape codes from string to ensure clean log files
@@ -244,6 +308,10 @@ Future<bool> clearLogs() async {
     final file = await getLogsPath();
     await KazumiLogOutput._logLock.synchronized(() async {
       await file.writeAsString('');
+      for (var i = 1; i <= KazumiLogOutput.maxLogArchives; i++) {
+        final archive = File('${file.path}.$i');
+        if (await archive.exists()) await archive.delete();
+      }
     });
     return true;
   } catch (e) {

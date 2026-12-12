@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:XL/services/storage/secret_store.dart';
 import 'package:XL/services/storage/settings_keys.dart';
 import 'package:XL/services/storage/storage.dart';
 
@@ -112,6 +113,26 @@ class LuCloudAccount {
         'addedAt': addedAt,
       };
 
+  LuCloudAccount copyWith({String? token, String? refreshToken}) =>
+      LuCloudAccount(
+        id: id,
+        type: type,
+        label: label,
+        user: user,
+        token: token ?? this.token,
+        refreshToken: refreshToken ?? this.refreshToken,
+        extra: extra,
+        addedAt: addedAt,
+      );
+
+  /// 落 Hive 的 JSON：默认不带 token/refreshToken（在安全存储里，见
+  /// SecretStore.cloudTokenKey / cloudRefreshTokenKey）。安全存储
+  /// 不可用时 [includeSecrets] 回退明文，避免凭据丢失。
+  Map<String, dynamic> toStorageJson({bool includeSecrets = false}) => {
+        ...toJson(),
+        if (!includeSecrets) ...{'token': '', 'refreshToken': ''},
+      };
+
   factory LuCloudAccount.fromJson(Map<String, dynamic> json) => LuCloudAccount(
         id: json['id']?.toString() ?? '',
         type: json['type']?.toString() ?? '',
@@ -143,7 +164,8 @@ class LuCloudStore {
       if (list is! List) return const [];
       return [
         for (final e in list)
-          if (e is Map) LuCloudAccount.fromJson(Map<String, dynamic>.from(e)),
+          if (e is Map)
+            _rehydrate(LuCloudAccount.fromJson(Map<String, dynamic>.from(e))),
       ];
     } catch (_) {
       return const [];
@@ -164,12 +186,39 @@ class LuCloudStore {
       for (final a in accounts)
         if (a.id != id) a,
     ]);
+    await SecretStore.delete(SecretStore.cloudTokenKey(id));
+    await SecretStore.delete(SecretStore.cloudRefreshTokenKey(id));
   }
 
-  Future<void> _write(List<LuCloudAccount> list) => GStorage.putSetting(
-        _key,
-        jsonEncode([for (final a in list) a.toJson()]),
-      );
+  /// JSON 里没有 token 时从安全存储缓存补回（启动迁移时已加载）。
+  static LuCloudAccount _rehydrate(LuCloudAccount account) {
+    if (account.token.isNotEmpty && account.refreshToken.isNotEmpty) {
+      return account;
+    }
+    return account.copyWith(
+      token: account.token.isNotEmpty
+          ? account.token
+          : SecretStore.cached(SecretStore.cloudTokenKey(account.id)) ?? '',
+      refreshToken: account.refreshToken.isNotEmpty
+          ? account.refreshToken
+          : SecretStore.cached(
+                  SecretStore.cloudRefreshTokenKey(account.id)) ??
+              '',
+    );
+  }
+
+  Future<void> _write(List<LuCloudAccount> list) async {
+    final stored = <Map<String, dynamic>>[];
+    for (final account in list) {
+      final tokenOk = await SecretStore.write(
+          SecretStore.cloudTokenKey(account.id), account.token);
+      final refreshOk = await SecretStore.write(
+          SecretStore.cloudRefreshTokenKey(account.id), account.refreshToken);
+      stored.add(
+          account.toStorageJson(includeSecrets: !(tokenOk && refreshOk)));
+    }
+    await GStorage.putSetting(_key, jsonEncode(stored));
+  }
 }
 
 /// 网盘里的一个文件 / 文件夹。

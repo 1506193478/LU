@@ -81,12 +81,17 @@ class NetworkConfig {
     Duration receiveTimeout = const Duration(seconds: 12),
     Duration? sendTimeout,
   }) {
+    // 坏证书只在用户显式开启「允许不安全证书」时放行，默认严格校验。
+    // 以前只要开代理就自动放行，等于关掉中间人防护。
+    final bool allowBadCertificates =
+        GStorage.getSetting(SettingsKeys.allowBadCertificates);
     final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
     if (!proxyEnable) {
       return NetworkConfig(
         connectTimeout: connectTimeout,
         receiveTimeout: receiveTimeout,
         sendTimeout: sendTimeout,
+        allowBadCertificates: allowBadCertificates,
       );
     }
 
@@ -98,6 +103,7 @@ class NetworkConfig {
         connectTimeout: connectTimeout,
         receiveTimeout: receiveTimeout,
         sendTimeout: sendTimeout,
+        allowBadCertificates: allowBadCertificates,
       );
     }
 
@@ -107,7 +113,7 @@ class NetworkConfig {
       sendTimeout: sendTimeout,
       proxyHost: parsed.$1,
       proxyPort: parsed.$2,
-      allowBadCertificates: true,
+      allowBadCertificates: allowBadCertificates,
     );
   }
 }

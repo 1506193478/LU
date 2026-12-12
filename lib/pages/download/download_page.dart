@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -10,6 +12,7 @@ import 'package:XL/modules/bangumi/bangumi_item.dart';
 import 'package:XL/pages/download/download_controller.dart';
 import 'package:XL/pages/download/download_widgets.dart';
 import 'package:XL/pages/video/video_playback_args.dart';
+import 'package:XL/services/download/background_download_service.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:XL/utils/format.dart';
 
@@ -58,7 +61,7 @@ class _DownloadPageState extends State<DownloadPage> {
             title: '还没有下载记录',
           );
         }
-        return ListView.builder(
+        final list = ListView.builder(
           padding: const EdgeInsets.all(16),
           itemCount: recordKeys.length,
           itemBuilder: (context, index) {
@@ -69,6 +72,31 @@ class _DownloadPageState extends State<DownloadPage> {
               ),
             );
           },
+        );
+        if (!Platform.isIOS) return list;
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.info_outline_rounded, size: 18),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(iosForegroundDownloadNotice),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: list),
+          ],
         );
       }),
     );

@@ -48,8 +48,17 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>LU 需要访问你的相册，以便你选择图片或视频进行导入、搜索或设为头像。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string></string>
+	<string>LU 需要将你保存的截图或图片写入相册。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>LU 需要访问本地网络，以便连接你局域网内的 Emby/Jellyfin、WebDAV 服务器，并发现 DLNA/AirPlay 投屏设备。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_http._tcp</string>
+		<string>_https._tcp</string>
+	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.pravera.flutter_foreground_task.refresh</string>

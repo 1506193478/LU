@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:XL/services/storage/secret_store.dart';
 import 'package:XL/services/storage/settings_keys.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:dio/dio.dart';
@@ -232,6 +233,29 @@ class LuVaultServer {
         'backupLines': [for (final line in backupLines) line.toJson()],
       };
 
+  LuVaultServer copyWith({String? password}) => LuVaultServer(
+        id: id,
+        type: type,
+        name: name,
+        note: note,
+        host: host,
+        path: path,
+        port: port,
+        https: https,
+        user: user,
+        password: password ?? this.password,
+        addedAt: addedAt,
+        backupLines: backupLines,
+      );
+
+  /// 落 Hive 的 JSON：默认不带 password（密码在安全存储里，见
+  /// SecretStore.vaultPasswordKey；Plex/Jellyfin 等类型同理）。
+  /// 安全存储不可用时 [includePassword] 回退明文，避免凭据丢失。
+  Map<String, dynamic> toStorageJson({bool includePassword = false}) => {
+        ...toJson(),
+        if (!includePassword) 'password': '',
+      };
+
   factory LuVaultServer.fromJson(Map<String, dynamic> json) => LuVaultServer(
         id: json['id']?.toString() ?? '',
         type: json['type']?.toString() ?? 'emby',
@@ -292,6 +316,12 @@ class LuMediaVault {
       final rawServers = GStorage.getSetting(_serversKey);
       _servers = (jsonDecode(rawServers) as List<dynamic>? ?? [])
           .map((e) => LuVaultServer.fromJson(e as Map<String, dynamic>))
+          .map((server) => server.password.isNotEmpty
+              ? server
+              : server.copyWith(
+                  password:
+                      SecretStore.cached(SecretStore.vaultPasswordKey(server.id)) ??
+                          ''))
           .toList();
     } catch (_) {
       _servers = const <LuVaultServer>[];
@@ -306,10 +336,13 @@ class LuMediaVault {
   }
 
   Future<void> _saveServers() async {
-    await GStorage.putSetting(
-      _serversKey,
-      jsonEncode(_servers.map((e) => e.toJson()).toList()),
-    );
+    final stored = <Map<String, dynamic>>[];
+    for (final server in _servers) {
+      final ok = await SecretStore.write(
+          SecretStore.vaultPasswordKey(server.id), server.password);
+      stored.add(server.toStorageJson(includePassword: !ok));
+    }
+    await GStorage.putSetting(_serversKey, jsonEncode(stored));
   }
 
   List<LuMediaEntry> entriesOf(String kind) {
@@ -360,6 +393,7 @@ class LuMediaVault {
   Future<void> removeServer(String id) async {
     _ensureLoaded();
     _servers = List.of(_servers)..removeWhere((s) => s.id == id);
+    await SecretStore.delete(SecretStore.vaultPasswordKey(id));
     await _saveServers();
   }
 }

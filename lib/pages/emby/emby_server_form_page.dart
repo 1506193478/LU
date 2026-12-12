@@ -8,6 +8,7 @@ import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
+import 'package:XL/services/storage/storage.dart';
 
 /// 资源库「添加来源」用的服务器表单——**卡片式底部弹出**，不是整页跳转。
 ///
@@ -169,7 +170,8 @@ class _ServerSheetState extends State<_ServerSheet> {
         final client = EmbyClient(
           serverUrl: server.baseUrl,
           backupUrls: server.backupUrls,
-          allowBadCertificate: true,
+          allowBadCertificate:
+              GStorage.getSetting(SettingsKeys.allowBadCertificates),
           deviceId: EmbyService.instance.deviceId,
         );
         EmbyAuthResult auth;
@@ -189,7 +191,8 @@ class _ServerSheetState extends State<_ServerSheet> {
             userId: auth.userId,
             userName: auth.userName,
             accessToken: auth.accessToken,
-            allowBadCertificate: true,
+            allowBadCertificate:
+                GStorage.getSetting(SettingsKeys.allowBadCertificates),
             backupUrls: server.backupUrls,
           ),
         );

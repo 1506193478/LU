@@ -7,7 +7,7 @@ class DioLoggerInterceptor extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     options.extra[_startedAtExtraKey] = DateTime.now();
-    KazumiLogger().d('HTTP: --> ${options.method} ${options.uri}');
+    KazumiLogger().d('HTTP: --> ${options.method} ${redactSecrets(options.uri.toString())}');
     handler.next(options);
   }
 
@@ -16,7 +16,7 @@ class DioLoggerInterceptor extends Interceptor {
     final elapsed = _elapsed(response.requestOptions);
     KazumiLogger().d(
       'HTTP: <-- ${response.statusCode} '
-      '${response.requestOptions.method} ${response.requestOptions.uri}'
+      '${response.requestOptions.method} ${redactSecrets(response.requestOptions.uri.toString())}'
       '${elapsed == null ? '' : ' ${elapsed}ms'}',
     );
     handler.next(response);
@@ -28,7 +28,7 @@ class DioLoggerInterceptor extends Interceptor {
     final statusCode = err.response?.statusCode;
     final status = statusCode == null ? err.type.name : statusCode.toString();
     KazumiLogger().w(
-      'HTTP: <-- $status ${err.requestOptions.method} ${err.requestOptions.uri}'
+      'HTTP: <-- $status ${err.requestOptions.method} ${redactSecrets(err.requestOptions.uri.toString())}'
       '${elapsed == null ? '' : ' ${elapsed}ms'}',
       error: err.message,
     );

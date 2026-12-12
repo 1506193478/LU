@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/storage/secret_store.dart';
 import 'package:XL/services/storage/storage.dart';
 
 /// Emby 服务器配置的读写与客户端缓存。
@@ -100,11 +101,25 @@ class EmbyService {
         _servers = const [];
         return;
       }
-      _servers = [
+      final parsed = [
         for (final item in decoded)
           if (item is Map)
             EmbyServer.fromJson(Map<String, dynamic>.from(item)),
       ].where((server) => server.id.isNotEmpty && server.url.isNotEmpty).toList();
+      // accessToken 在安全存储里（启动迁移已进缓存）；缓存没有再直读一次。
+      _servers = [
+        for (final server in parsed)
+          if (server.accessToken.isNotEmpty)
+            server
+          else
+            server.copyWith(
+              accessToken:
+                  SecretStore.cached(SecretStore.embyTokenKey(server.id)) ??
+                      await SecretStore.read(
+                          SecretStore.embyTokenKey(server.id)) ??
+                      '',
+            ),
+      ];
     } catch (e) {
       // 配置坏了不能让应用起不来，退化成"没有服务器"，用户重新填一遍即可。
       KazumiLogger().w('Emby: failed to parse server list', error: e);
@@ -113,10 +128,13 @@ class EmbyService {
   }
 
   Future<void> _persist() async {
-    await GStorage.putSetting(
-      SettingsKeys.embyServers,
-      jsonEncode([for (final server in _servers) server.toJson()]),
-    );
+    final stored = <Map<String, dynamic>>[];
+    for (final server in _servers) {
+      final ok = await SecretStore.write(
+          SecretStore.embyTokenKey(server.id), server.accessToken);
+      stored.add(server.toStorageJson(includeToken: !ok));
+    }
+    await GStorage.putSetting(SettingsKeys.embyServers, jsonEncode(stored));
     revision.value++;
   }
 
@@ -142,6 +160,7 @@ class EmbyService {
     await load();
     _servers = [..._servers.where((server) => server.id != id)];
     _disposeClient(id);
+    await SecretStore.delete(SecretStore.embyTokenKey(id));
     await _persist();
     final activeId = GStorage.getSetting(SettingsKeys.embyActiveServerId);
     if (activeId == id) {

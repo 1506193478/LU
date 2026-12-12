@@ -603,6 +603,14 @@ class SettingsKeys {
     '',
     group: SettingGroup.proxy,
   );
+  /// 显式允许不安全的 HTTPS 证书（自签/过期/域名不符）。默认关：
+  /// 以前只要开代理就自动放行坏证书，等于把中间人防护关掉。
+  /// 仅在代理或局域网自签服务器场景由用户主动开启。
+  static const allowBadCertificates = SettingKey<bool>(
+    'allowBadCertificates',
+    false,
+    group: SettingGroup.proxy,
+  );
   static const showRating = SettingKey<bool>(
     _SettingBoxKey.showRating,
     true,
@@ -807,6 +815,7 @@ class SettingsKeys {
     proxyConfigured,
     proxyUrl,
     proxyTestUrl,
+    allowBadCertificates,
     showRating,
     defaultCollectLayout,
     downloadParallelEpisodes,

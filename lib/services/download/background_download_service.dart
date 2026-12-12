@@ -3,6 +3,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:XL/services/logging/logger.dart';
 
+/// iOS 没有等价的后台下载通道：下载在主 Isolate 跑，切后台/锁屏后
+/// 系统可能挂起进程。原生 URLSession background download 需要把整条
+/// HLS 分片下载链迁到原生并处理完成回调与文件合并，风险大，本批不做；
+/// 先明确提示用户保持前台，回到 App 后靠分片级断点续传补齐。
+const String iosForegroundDownloadNotice =
+    'iOS 下载时请保持 App 在前台：切到后台或锁屏后系统可能暂停下载，'
+    '回到 App 后点继续即可，已下载的分片不会丢失。';
+
 /// Android 后台下载服务
 ///
 /// 使用 Foreground Service 保持 app 进程存活，防止系统在后台时杀死下载进程。

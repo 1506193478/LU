@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:hive_ce/hive.dart';
 import 'package:XL/services/logging/logger.dart';
@@ -14,6 +15,7 @@ import 'package:XL/modules/download/download_module.dart';
 import 'package:XL/services/storage/history_storage_coordinator.dart';
 import 'package:XL/services/download/download_path_migration.dart';
 
+import 'package:XL/services/storage/secret_store.dart';
 import 'package:XL/services/storage/settings_keys.dart';
 export 'package:XL/services/storage/settings_keys.dart';
 
@@ -162,26 +164,123 @@ class GStorage {
     if (Platform.isIOS) {
       await rebaseIosDownloadPaths(downloads);
     }
+    await _migrateSecretsToSecureStorage();
+  }
+
+  /// 把 Hive 里的明文凭据迁入安全存储（Keychain/KeyStore 等）。
+  ///
+  /// 覆盖：WebDAV 密码、Bangumi token、可能内嵌账号密码的代理地址，
+  /// Emby 服务器 JSON 里的 accessToken、资源库服务器 JSON 里的
+  /// password（含 Plex/Jellyfin 等类型），以及云盘账号 JSON 里的
+  /// token/refreshToken。迁移成功的字段从 Hive 删除；安全存储不可用时保留明文
+  /// 并把值放进内存缓存，功能不受影响，下次启动会重试迁移。
+  /// 任何一步失败都只记日志，绝不挡启动。
+  static Future<void> _migrateSecretsToSecureStorage() async {
+    for (final name in SecretStore.secretSettingNames) {
+      try {
+        final legacy = _setting.get(name);
+        if (legacy is String && legacy.isNotEmpty) {
+          SecretStore.cacheValue(name, legacy);
+          if (await SecretStore.write(name, legacy)) {
+            await _setting.delete(name);
+            KazumiLogger()
+                .i('GStorage: secret "$name" migrated to secure storage');
+          } else {
+            KazumiLogger().w(
+                'GStorage: secure storage unavailable, "$name" kept in Hive');
+          }
+        } else {
+          await SecretStore.read(name);
+        }
+      } catch (e) {
+        KazumiLogger()
+            .w('GStorage: secret migration failed for "$name"', error: e);
+      }
+    }
+    await _migrateEmbeddedSecrets(
+      settingName: SettingsKeys.embyServers.name,
+      fields: [('accessToken', SecretStore.embyTokenKey)],
+    );
+    await _migrateEmbeddedSecrets(
+      settingName: 'luVaultServers',
+      fields: [('password', SecretStore.vaultPasswordKey)],
+    );
+    await _migrateEmbeddedSecrets(
+      settingName: 'luCloudAccounts',
+      fields: [
+        ('token', SecretStore.cloudTokenKey),
+        ('refreshToken', SecretStore.cloudRefreshTokenKey),
+      ],
+    );
+  }
+
+  /// 迁移 JSON 数组设置项里内嵌的凭据字段（如服务器列表里的 token）。
+  /// [fields] 是 (JSON 字段名, 安全存储 key 生成器) 列表，一个条目可有
+  /// 多个凭据字段（如云盘的 token + refreshToken）。
+  static Future<void> _migrateEmbeddedSecrets({
+    required String settingName,
+    required List<(String, String Function(String id))> fields,
+  }) async {
+    try {
+      final raw = _setting.get(settingName);
+      if (raw is! String || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      var changed = false;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        final id = item['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        for (final (secretField, secureKeyOf) in fields) {
+          final secureKey = secureKeyOf(id);
+          final embedded = item[secretField]?.toString() ?? '';
+          if (embedded.isNotEmpty) {
+            SecretStore.cacheValue(secureKey, embedded);
+            if (await SecretStore.write(secureKey, embedded)) {
+              item.remove(secretField);
+              changed = true;
+            } else {
+              KazumiLogger().w(
+                  'GStorage: secure storage unavailable, embedded secret '
+                  'for "$id" kept in Hive');
+            }
+          } else {
+            await SecretStore.read(secureKey);
+          }
+        }
+      }
+      if (changed) {
+        await _setting.put(settingName, jsonEncode(decoded));
+        KazumiLogger().i(
+            'GStorage: embedded secrets in "$settingName" migrated to '
+            'secure storage');
+      }
+    } catch (e) {
+      KazumiLogger().w(
+          'GStorage: embedded secret migration failed for "$settingName"',
+          error: e);
+    }
   }
 
   /// Open a Hive box with automatic recovery on corruption.
-  /// If the box is corrupted, delete it and create a new empty one.
+  ///
+  /// 损坏时先把原文件改名备份（`*.corrupt-<时间戳>.bak`，每盒保留最近
+  /// 3 份）再重建空盒，而不是直接删除——备份还在，数据就有抢救机会，
+  /// 排查问题时也能拿到现场。
   static Future<Box<T>> _openBoxSafe<T>(String boxName) async {
     try {
       return await Hive.openBox<T>(boxName);
     } catch (e) {
       KazumiLogger().e(
-          'GStorage: Box "$boxName" corrupted, attempting recovery',
+          'GStorage: Box "$boxName" corrupted, backing up and rebuilding',
           error: e);
 
-      // Delete the corrupted box files
-      await _deleteBoxFiles(boxName);
+      await _backupCorruptedBoxFiles(boxName);
 
-      // Try to open again (will create a new empty box)
       try {
         final box = await Hive.openBox<T>(boxName);
-        KazumiLogger()
-            .i('GStorage: Box "$boxName" recovered successfully (data lost)');
+        KazumiLogger().i(
+            'GStorage: Box "$boxName" rebuilt (corrupted copy kept as backup)');
         return box;
       } catch (e2) {
         KazumiLogger()
@@ -191,26 +290,47 @@ class GStorage {
     }
   }
 
-  /// Delete Hive box files for a given box name
-  static Future<void> _deleteBoxFiles(String boxName) async {
+  /// 把损坏的盒文件改名备份，并清理过旧的备份（每盒最多留 3 份）。
+  static Future<void> _backupCorruptedBoxFiles(String boxName) async {
     if (_hivePath == null) return;
-
-    final boxFile = File('$_hivePath/$boxName.hive');
-    final lockFile = File('$_hivePath/$boxName.lock');
-
-    try {
-      if (await boxFile.exists()) {
-        await boxFile.delete();
-        KazumiLogger().i('GStorage: Deleted corrupted box file: $boxName.hive');
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    for (final ext in const ['hive', 'lock']) {
+      final file = File('$_hivePath/$boxName.$ext');
+      try {
+        if (await file.exists()) {
+          final backup = '$_hivePath/$boxName.$ext.corrupt-$stamp.bak';
+          await file.rename(backup);
+          KazumiLogger()
+              .i('GStorage: corrupted box backed up to $backup');
+        }
+      } catch (e) {
+        // 改名失败（如跨卷/权限）再退回删除，否则重建还会撞上坏文件。
+        KazumiLogger().e(
+            'GStorage: failed to back up "$boxName.$ext", deleting instead',
+            error: e);
+        try {
+          await file.delete();
+        } catch (_) {}
       }
-      if (await lockFile.exists()) {
-        await lockFile.delete();
-        KazumiLogger().i('GStorage: Deleted lock file: $boxName.lock');
-      }
-    } catch (e) {
-      KazumiLogger()
-          .e('GStorage: Failed to delete box files for "$boxName"', error: e);
     }
+    // 只保留最近 3 份 .hive 备份，防止反复损坏把磁盘堆满。
+    try {
+      final dir = Directory(_hivePath!);
+      final backups = <File>[];
+      await for (final entity in dir.list()) {
+        if (entity is File &&
+            entity.path.contains('/$boxName.hive.corrupt-') &&
+            entity.path.endsWith('.bak')) {
+          backups.add(entity);
+        }
+      }
+      backups.sort((a, b) => b.path.compareTo(a.path));
+      for (final old in backups.skip(3)) {
+        try {
+          await old.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   static Future<void> backupBox(String boxName, String backupFilePath) async {
@@ -334,6 +454,11 @@ class GStorage {
     SettingContext context = const SettingContext(),
   }) {
     final defaultValue = key.resolveDefault(context);
+    // 凭据类设置走安全存储的内存缓存（启动迁移时已加载）。
+    if (SecretStore.isSecretSetting(key.name)) {
+      final cached = SecretStore.cached(key.name);
+      if (cached is T) return cached;
+    }
     final storedValue = _setting.get(key.name);
     if (storedValue is T) {
       return storedValue;
@@ -342,6 +467,16 @@ class GStorage {
   }
 
   static Future<void> putSetting<T>(SettingKey<T> key, T value) async {
+    if (SecretStore.isSecretSetting(key.name) && value is String) {
+      // 先更新缓存（同步生效），再落安全存储；失败才回退 Hive 明文。
+      SecretStore.cacheValue(key.name, value);
+      if (await SecretStore.write(key.name, value)) {
+        await _setting.delete(key.name);
+      } else {
+        await _setting.put(key.name, value);
+      }
+      return;
+    }
     await _setting.put(key.name, value);
   }
 
@@ -370,6 +505,12 @@ class GStorage {
 
   static Future<void> resetSettings(Iterable<SettingKey<Object?>> keys) async {
     await _setting.deleteAll(keys.map((key) => key.name));
+    // 凭据类设置还要清掉安全存储与缓存，否则重置后读到的还是旧值。
+    for (final key in keys) {
+      if (SecretStore.isSecretSetting(key.name)) {
+        await SecretStore.delete(key.name);
+      }
+    }
     await _setting.flush();
   }
 

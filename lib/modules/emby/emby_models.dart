@@ -79,6 +79,14 @@ class EmbyServer {
         'backupUrls': backupUrls,
       };
 
+  /// 落 Hive 的 JSON：默认不带 accessToken（token 在安全存储里，
+  /// 见 SecretStore.embyTokenKey）。仅当安全存储不可用时才
+  /// [includeToken] 回退明文，避免凭据丢失。
+  Map<String, dynamic> toStorageJson({bool includeToken = false}) => {
+        ...toJson(),
+        if (!includeToken) 'accessToken': '',
+      };
+
   factory EmbyServer.fromJson(Map<String, dynamic> json) => EmbyServer(
         id: json['id']?.toString() ?? '',
         name: json['name']?.toString() ?? '',

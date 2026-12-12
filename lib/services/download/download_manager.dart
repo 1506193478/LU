@@ -597,6 +597,24 @@ class DownloadManager implements IDownloadManager {
         return;
       }
 
+      // 完整性校验：标完成前逐个确认分片文件存在且非空（源站没有提供
+      // 校验和，大小/存在性是能做的最强校验）。缺分片就报失败，
+      // 重新下载时会跳过已有分片、只补缺的。
+      var missingSegments = 0;
+      for (int i = 0; i < segments.length; i++) {
+        final segFile = File(
+            path.join(episodeDir, 'seg_${i.toString().padLeft(5, '0')}.ts'));
+        if (!await segFile.exists() || await segFile.length() <= 0) {
+          missingSegments++;
+        }
+      }
+      if (missingSegments > 0) {
+        episode.status = DownloadStatus.failed;
+        episode.errorMessage = '$missingSegments 个分片缺失或为空，可继续下载补齐';
+        _notifyProgress(task, episode);
+        return;
+      }
+
       final targetDuration = adBlockerEnabled
           ? M3u8AdFilter.calculateTargetDuration(segments)
           : resolvedPlaylist.targetDuration;
@@ -715,10 +733,33 @@ class DownloadManager implements IDownloadManager {
       final contentLength = int.tryParse(
               response.headers.value(Headers.contentLengthHeader) ?? '') ??
           0;
+      // 断点续传完整性：服务器忽略 Range 返回 200 全量时，绝不能把全量
+      // 内容追加到已有 tmp 后面（文件会损坏且大小对不上）。改为从头写。
+      if (useRange && response.statusCode != 206) {
+        KazumiLogger().w(
+            'DownloadManager: server ignored Range '
+            '(status ${response.statusCode}), restarting from scratch');
+        existingBytes = 0;
+        useRange = false;
+      }
       int totalSize;
       if (contentRange != null) {
-        final totalMatch = RegExp(r'/(\d+)').firstMatch(contentRange);
-        totalSize = totalMatch != null ? int.parse(totalMatch.group(1)!) : 0;
+        final rangeMatch =
+            RegExp(r'bytes\s+(\d+)-\d+/(\d+)').firstMatch(contentRange);
+        if (rangeMatch != null) {
+          final start = int.tryParse(rangeMatch.group(1)!) ?? -1;
+          if (start != existingBytes) {
+            throw NetworkException(
+              type: NetworkExceptionType.badResponse,
+              message: '断点续传偏移不一致（期望 $existingBytes，服务器返回 $start），请重试',
+            );
+          }
+          totalSize = int.tryParse(rangeMatch.group(2)!) ?? 0;
+        } else {
+          final totalMatch = RegExp(r'/(\d+)').firstMatch(contentRange);
+          totalSize =
+              totalMatch != null ? int.tryParse(totalMatch.group(1)!) ?? 0 : 0;
+        }
       } else {
         totalSize = existingBytes + contentLength;
       }
@@ -748,6 +789,26 @@ class DownloadManager implements IDownloadManager {
         if (task.isPaused) {
           episode.status = DownloadStatus.paused;
         }
+        _notifyProgress(task, episode);
+        return;
+      }
+
+      // 完整性校验：已知总大小时，落盘字节数必须对得上才算完成；
+      // 对不上保留 tmp 供断点续传，而不是把坏文件标成已完成。
+      final downloadedBytes = await File(tmpPath).length();
+      if (totalSize > 0 && downloadedBytes != totalSize) {
+        episode.status = DownloadStatus.failed;
+        episode.errorMessage =
+            '下载不完整（$downloadedBytes/$totalSize 字节），可继续下载补齐';
+        _notifyProgress(task, episode);
+        KazumiLogger().w(
+            'DownloadManager: size mismatch $downloadedBytes != $totalSize, '
+            'keeping tmp for resume');
+        return;
+      }
+      if (downloadedBytes <= 0) {
+        episode.status = DownloadStatus.failed;
+        episode.errorMessage = '下载结果为空，请重试';
         _notifyProgress(task, episode);
         return;
       }
@@ -885,8 +946,15 @@ class DownloadManager implements IDownloadManager {
           headers: headers,
           cancelToken: cancelToken,
         );
+        final bytes = await File(tmpPath).length();
+        if (bytes <= 0) {
+          throw NetworkException(
+            type: NetworkExceptionType.badResponse,
+            message: '分片下载结果为空',
+          );
+        }
         await File(tmpPath).rename(savePath);
-        return await File(savePath).length();
+        return bytes;
       } catch (e) {
         try {
           final tmpFile = File(tmpPath);

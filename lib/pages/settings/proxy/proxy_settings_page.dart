@@ -29,9 +29,16 @@ class _ProxySettingsPageState extends State<ProxySettingsPage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _setAllowBadCertificates(bool value) async {
+    await GStorage.putSetting(SettingsKeys.allowBadCertificates, value);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final proxyEnabled = GStorage.getSetting(SettingsKeys.proxyEnable);
+    final allowBadCertificates =
+        GStorage.getSetting(SettingsKeys.allowBadCertificates);
     return SettingsDetailScaffold(
       title: const Text('网络设置'),
       body: SettingsList(
@@ -46,6 +53,16 @@ class _ProxySettingsPageState extends State<ProxySettingsPage> {
                 title: const Text('启用代理'),
                 description: const Text('启用后网络请求将通过代理服务器'),
                 initialValue: proxyEnabled,
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.gpp_maybe_rounded,
+                onToggle: (value) =>
+                    _setAllowBadCertificates(value ?? !allowBadCertificates),
+                title: const Text('允许不安全证书'),
+                description: const Text(
+                    '默认关闭。仅在代理或局域网自签证书服务器连不上时开启，'
+                    '开启后将不再校验 HTTPS 证书，存在中间人风险'),
+                initialValue: allowBadCertificates,
               ),
               SettingsTile(
                 leading: Icons.tune_rounded,

@@ -48,6 +48,8 @@ dependencies:
   # 液态玻璃 / 毛玻璃组件库（与提取指南同版本，MIT）。
   # 关闭总开关时走优化实色材质，不回退旧 Pv 界面。
   liquid_glass_widgets: 1.22.0
+  # 凭据安全存储：iOS/macOS Keychain、Android KeyStore 加密。
+  flutter_secure_storage: ^10.3.4
 
   url_launcher: ^6.3.0
   window_manager: ^0.5.1
