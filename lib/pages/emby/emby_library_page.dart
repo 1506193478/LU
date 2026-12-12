@@ -4,6 +4,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:XL/bean/widget/error_widget.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_media_dedicated.dart';
 import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/theme/rex_design.dart';
@@ -134,14 +135,16 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     await service.load();
     final server = service.activeServer;
     if (server == null) return (items: const <EmbyItem>[], total: 0);
-    return service.clientFor(server).fetchItemsPage(
+    return service
+        .clientFor(server)
+        .fetchItemsPage(
           userId: server.userId,
           parentId: widget.library.id,
           includeItemTypes: widget.library.isPlaylists
               ? 'Playlist'
               : widget.library.collectionType == 'boxsets'
-                  ? 'BoxSet'
-                  : 'Series,Movie,Video',
+              ? 'BoxSet'
+              : 'Series,Movie,Video',
           startIndex: startIndex,
           limit: _pageSize,
           sortBy: _sort.sortBy,
@@ -163,10 +166,15 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     // 直播 / 音乐 / 有声书 / 书籍库有专用页，别再用影视海报墙硬套
     // （以前这里写死 Series,Movie，这几类库点进来永远是空的）。
     final library = widget.library;
-    if (library.isLiveTv) return EmbyLiveTvPage(library: library);
-    if (library.isMusic) return EmbyMusicPage(library: library);
-    if (library.isAudiobooks || library.isBooks) {
-      return EmbyAudiobooksPage(library: library);
+    final server = EmbyService.instance.activeServer;
+    if (server != null && library.isLiveTv) {
+      return LuLivePage(server: server);
+    }
+    if (server != null && library.isMusic) {
+      return LuMusicPage(server: server);
+    }
+    if (server != null && (library.isAudiobooks || library.isBooks)) {
+      return LuAudiobookShelfPage(server: server);
     }
     final RexPalette p = RexPalette.of(context);
     return EmbyPageShell(

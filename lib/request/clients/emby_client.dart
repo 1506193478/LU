@@ -40,13 +40,12 @@ class EmbyAuthResult {
 /// 发生了什么。现在把服务端那句 `Value cannot be null. (Parameter 'mediaSource')`
 /// 原样带出来，至少能一眼看出是参数问题还是服务器问题。
 class EmbyStreamProbe {
-  const EmbyStreamProbe.ok()
-      : isOk = true,
-        statusCode = 200,
-        message = '';
+  const EmbyStreamProbe.ok() : isOk = true, statusCode = 200, message = '';
 
-  const EmbyStreamProbe.failed({required this.statusCode, required this.message})
-      : isOk = false;
+  const EmbyStreamProbe.failed({
+    required this.statusCode,
+    required this.message,
+  }) : isOk = false;
 
   final bool isOk;
   final int? statusCode;
@@ -68,7 +67,9 @@ class EmbyStreamProbe {
       return message.isEmpty ? '播放地址被服务器拒绝' : '播放地址被服务器拒绝：$message';
     }
     if (status != null) {
-      return message.isEmpty ? '服务器返回 HTTP $status' : '服务器返回 HTTP $status：$message';
+      return message.isEmpty
+          ? '服务器返回 HTTP $status'
+          : '服务器返回 HTTP $status：$message';
     }
     return message.isEmpty ? '连不上服务器' : message;
   }
@@ -90,12 +91,12 @@ class EmbyClient {
     this.accessToken,
     bool allowBadCertificate = false,
     String? deviceId,
-  })  : _mainUrl = serverUrl,
-        _backups = List<String>.unmodifiable(
-          backupUrls.where((url) => url.trim().isNotEmpty),
-        ),
-        _activeUrl = serverUrl,
-        _deviceId = deviceId ?? 'lu-emby-client' {
+  }) : _mainUrl = serverUrl,
+       _backups = List<String>.unmodifiable(
+         backupUrls.where((url) => url.trim().isNotEmpty),
+       ),
+       _activeUrl = serverUrl,
+       _deviceId = deviceId ?? 'lu-emby-client' {
     final base = NetworkConfig.fromSettings(
       // 8 秒太紧了。实测对一台海外机器，冷启动后第一个 TLS 握手（DNS + TCP +
       // 完整握手）能跑到 10 秒以上，8 秒会把「只是慢」直接判成「连不上」。
@@ -188,13 +189,12 @@ class EmbyClient {
   /// 超时只认 connectTimeout：receiveTimeout 是服务器接了连接但回得慢，
   /// 换个地址通常也没用，反而把用户的等待时间翻倍。
   bool _isLineDown(DioException e) => switch (e.type) {
-        DioExceptionType.connectionError ||
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.sendTimeout ||
-        DioExceptionType.unknown =>
-          true,
-        _ => false,
-      };
+    DioExceptionType.connectionError ||
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.unknown => true,
+    _ => false,
+  };
 
   /// MediaBrowser 认证串，Emby / Jellyfin 通用格式。
   String _authorizationValue({String? token}) {
@@ -229,10 +229,9 @@ class EmbyClient {
   /// 把 Token 同时塞进查询串。反向代理经常把自定义头吃掉，`api_key`
   /// 是 Emby 和 Jellyfin 都认的兜底方式。
   Map<String, dynamic> _query(Map<String, dynamic> extra) => {
-        ...extra,
-        if (accessToken != null && accessToken!.isNotEmpty)
-          'api_key': accessToken,
-      };
+    ...extra,
+    if (accessToken != null && accessToken!.isNotEmpty) 'api_key': accessToken,
+  };
 
   Future<Map<String, dynamic>> _getJson(
     String path, {
@@ -384,7 +383,8 @@ class EmbyClient {
         includeItemTypes: includeItemTypes,
         startIndex: startIndex,
         limit: limit,
-        fields: 'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks,ProviderIds,Genres,UserData,ChildCount,RecursiveItemCount',
+        fields:
+            'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks,ProviderIds,Genres,UserData,ChildCount,RecursiveItemCount',
       ),
     );
   }
@@ -448,7 +448,8 @@ class EmbyClient {
     Future<({List<EmbyItem> items, int total})> Function(
       int startIndex,
       int limit,
-    ) fetchPage, {
+    )
+    fetchPage, {
     int pageSize = 200,
   }) async {
     final all = <EmbyItem>[];
@@ -531,7 +532,8 @@ class EmbyClient {
       '/Shows/$seriesId/Episodes',
       query: {
         'UserId': userId,
-        'Fields': 'Overview,ImageTags,RunTimeTicks,ProductionYear,PremiereDate,'
+        'Fields':
+            'Overview,ImageTags,RunTimeTicks,ProductionYear,PremiereDate,'
             'MediaSources,MediaStreams',
         if (seasonId != null && seasonId.isNotEmpty) 'SeasonId': seasonId,
       },
@@ -586,14 +588,13 @@ class EmbyClient {
     String itemId, {
     String? mediaSourceId,
     int maxBitrateBps = 0,
-  }) =>
-      embyHlsStreamUrl(
-        serverUrl: serverUrl,
-        itemId: itemId,
-        accessToken: accessToken,
-        mediaSourceId: mediaSourceId,
-        maxBitrateBps: maxBitrateBps,
-      );
+  }) => embyHlsStreamUrl(
+    serverUrl: serverUrl,
+    itemId: itemId,
+    accessToken: accessToken,
+    mediaSourceId: mediaSourceId,
+    maxBitrateBps: maxBitrateBps,
+  );
 
   // ------------------------------------------------------------ 播放信息
 
@@ -605,7 +606,7 @@ class EmbyClient {
   /// 又不至于把过期的媒体源/字幕列表喂给很久以后的一次播放。
   static const Duration _playbackInfoTtl = Duration(seconds: 60);
   final Map<String, ({EmbyMediaSource source, DateTime at})>
-      _playbackInfoCache = {};
+  _playbackInfoCache = {};
   final Map<String, Future<EmbyMediaSource?>> _playbackInfoInFlight = {};
 
   String _playbackInfoKey(String itemId, String userId) => '$userId:$itemId';
@@ -645,7 +646,10 @@ class EmbyClient {
     // 直播流是一次性的（LiveStreamId 用完要关），不能走缓存/预取复用。
     if (autoOpenLiveStream) {
       return _fetchPlaybackInfoUncached(
-          itemId: itemId, userId: userId, autoOpenLiveStream: true);
+        itemId: itemId,
+        userId: userId,
+        autoOpenLiveStream: true,
+      );
     }
     final key = _playbackInfoKey(itemId, userId);
     if (!forceRefresh) {
@@ -654,7 +658,8 @@ class EmbyClient {
           DateTime.now().difference(cached.at) < _playbackInfoTtl) {
         if (consume) _playbackInfoCache.remove(key);
         KazumiLogger().d(
-            'Emby: playback info cache hit item=$itemId consume=$consume');
+          'Emby: playback info cache hit item=$itemId consume=$consume',
+        );
         return Future.value(cached.source);
       }
       final inFlight = _playbackInfoInFlight[key];
@@ -668,17 +673,19 @@ class EmbyClient {
     }
     final future = _fetchPlaybackInfoUncached(itemId: itemId, userId: userId)
         .then((source) {
-      if (source != null) {
-        _playbackInfoCache[key] = (source: source, at: DateTime.now());
-      }
-      return source;
-    });
+          if (source != null) {
+            _playbackInfoCache[key] = (source: source, at: DateTime.now());
+          }
+          return source;
+        });
     _playbackInfoInFlight[key] = future;
-    unawaited(future.whenComplete(() {
-      if (identical(_playbackInfoInFlight[key], future)) {
-        _playbackInfoInFlight.remove(key);
-      }
-    }));
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_playbackInfoInFlight[key], future)) {
+          _playbackInfoInFlight.remove(key);
+        }
+      }),
+    );
     return future;
   }
 
@@ -711,7 +718,10 @@ class EmbyClient {
       return source.id.isEmpty ? null : source;
     } catch (e) {
       // 拿不到就退回"不带 MediaSourceId"的地址，服务端会自己挑媒体源。
-      KazumiLogger().w('Emby: playback info failed, fallback to plain url', error: e);
+      KazumiLogger().w(
+        'Emby: playback info failed, fallback to plain url',
+        error: e,
+      );
       return null;
     }
   }
@@ -730,10 +740,7 @@ class EmbyClient {
         'AudioCodec':
             'aac,mp3,flac,ac3,eac3,dts,truehd,opus,vorbis,pcm,alac,mp2,wma',
       },
-      {
-        'Container': 'mp3,flac,aac,m4a,ogg,opus,wav,wma,ape',
-        'Type': 'Audio',
-      },
+      {'Container': 'mp3,flac,aac,m4a,ogg,opus,wav,wma,ape', 'Type': 'Audio'},
     ],
     'TranscodingProfiles': [
       {
@@ -1019,10 +1026,7 @@ class EmbyClient {
   /// `/Items/Counts` 是 Emby/Jellyfin 的标准接口；个别反代可能关掉它，
   /// 调用方要 catch 住，统计条缺失不该影响整页。
   Future<EmbyItemCounts> fetchItemCounts({required String userId}) async {
-    final body = await _getJson(
-      '/Items/Counts',
-      query: {'UserId': userId},
-    );
+    final body = await _getJson('/Items/Counts', query: {'UserId': userId});
     return EmbyItemCounts.fromJson(body);
   }
 
@@ -1166,7 +1170,7 @@ class EmbyClient {
         'ImageTypeLimit': '1',
         'AddCurrentProgram': 'true',
         'EnableUserData': 'true',
-        'Fields': 'Overview',
+        'Fields': 'Overview,Genres',
       },
     );
     return _itemsOf(body);
@@ -1197,8 +1201,7 @@ class EmbyClient {
     if (items is! List) return const [];
     return [
       for (final item in items)
-        if (item is Map)
-          EmbyProgram.fromJson(Map<String, dynamic>.from(item)),
+        if (item is Map) EmbyProgram.fromJson(Map<String, dynamic>.from(item)),
     ].where((program) => program.id.isNotEmpty).toList();
   }
 
@@ -1209,10 +1212,7 @@ class EmbyClient {
   /// 在多数服务端上是 400。地址优先用服务端给的 TranscodingUrl。
   /// 播完调用方要 [closeLiveStream]，否则调谐器一直被占着。
   Future<({String url, String? mediaSourceId, String? liveStreamId})>
-      openLiveStream({
-    required String userId,
-    required String channelId,
-  }) async {
+  openLiveStream({required String userId, required String channelId}) async {
     final source = await fetchPlaybackInfo(
       itemId: channelId,
       userId: userId,
@@ -1278,22 +1278,20 @@ class EmbyClient {
   Future<List<EmbyItem>> fetchMusicAlbums({
     required String userId,
     required String parentId,
-  }) =>
-      fetchTypedItems(
-        userId: userId,
-        parentId: parentId,
-        includeItemTypes: 'MusicAlbum',
-      );
+  }) => fetchTypedItems(
+    userId: userId,
+    parentId: parentId,
+    includeItemTypes: 'MusicAlbum',
+  );
 
   Future<List<EmbyItem>> fetchMusicArtists({
     required String userId,
     required String parentId,
-  }) =>
-      fetchTypedItems(
-        userId: userId,
-        parentId: parentId,
-        includeItemTypes: 'MusicArtist',
-      );
+  }) => fetchTypedItems(
+    userId: userId,
+    parentId: parentId,
+    includeItemTypes: 'MusicArtist',
+  );
 
   /// 歌曲全量可能上万首，这里只取前 [limit] 首（按名称），
   /// 页面上会注明；找歌走搜索或专辑 / 歌手进。
@@ -1321,35 +1319,32 @@ class EmbyClient {
     required String userId,
     required String parentId,
     bool includeBooks = false,
-  }) =>
-      fetchTypedItems(
-        userId: userId,
-        parentId: parentId,
-        includeItemTypes: includeBooks ? 'AudioBook,Book' : 'AudioBook',
-      );
+  }) => fetchTypedItems(
+    userId: userId,
+    parentId: parentId,
+    includeItemTypes: includeBooks ? 'AudioBook,Book' : 'AudioBook',
+  );
 
   /// 专辑里的歌 / 有声书的分段文件。按碟号 + 曲号排。
   Future<List<EmbyItem>> fetchAudioChildren({
     required String userId,
     required String parentId,
-  }) =>
-      fetchTypedItems(
-        userId: userId,
-        parentId: parentId,
-        includeItemTypes: 'Audio,AudioBook',
-        sortBy: 'ParentIndexNumber,IndexNumber,SortName',
-      );
+  }) => fetchTypedItems(
+    userId: userId,
+    parentId: parentId,
+    includeItemTypes: 'Audio,AudioBook',
+    sortBy: 'ParentIndexNumber,IndexNumber,SortName',
+  );
 
   /// 某个歌手的专辑。ParentId 对歌手不生效，要用 ArtistIds 过滤。
   Future<List<EmbyItem>> fetchArtistAlbums({
     required String userId,
     required String artistId,
-  }) =>
-      fetchTypedItems(
-        userId: userId,
-        includeItemTypes: 'MusicAlbum',
-        extraQuery: {'ArtistIds': artistId},
-      );
+  }) => fetchTypedItems(
+    userId: userId,
+    includeItemTypes: 'MusicAlbum',
+    extraQuery: {'ArtistIds': artistId},
+  );
 
   /// 歌单里的条目（`/Playlists/{id}/Items`，顺序是歌单顺序，别重排）。
   Future<List<EmbyItem>> fetchPlaylistItems({
@@ -1367,6 +1362,84 @@ class EmbyClient {
     return _itemsOf(body);
   }
 
+  /// 收藏的歌曲（音乐页「我喜欢」）。
+  Future<List<EmbyItem>> fetchFavoriteSongs({required String userId}) =>
+      fetchTypedItems(
+        userId: userId,
+        includeItemTypes: 'Audio',
+        extraQuery: const {'Filters': 'IsFavorite'},
+      );
+
+  /// 最近播放的歌曲（音乐页「最近收听」），按上次播放时间倒序。
+  Future<List<EmbyItem>> fetchRecentSongs({
+    required String userId,
+    int limit = 50,
+  }) async {
+    final page = await _fetchItemsPageRaw(
+      userId: userId,
+      parentId: '',
+      includeItemTypes: 'Audio',
+      startIndex: 0,
+      limit: limit,
+      fields: _audioItemFields,
+      sortBy: 'DatePlayed',
+      sortOrder: 'Descending',
+      extraQuery: const {'Filters': 'IsPlayed'},
+    );
+    return page.items;
+  }
+
+  /// 新建歌单，返回歌单 id；服务端不支持时抛错由调用方提示。
+  Future<String> createPlaylist({
+    required String userId,
+    required String name,
+  }) async {
+    final body = await _postJson(
+      '/Playlists',
+      data: {'Name': name, 'UserId': userId, 'MediaType': 'Audio'},
+    );
+    return body['Id']?.toString() ?? '';
+  }
+
+  /// 把条目加入歌单。
+  Future<void> addToPlaylist({
+    required String userId,
+    required String playlistId,
+    required List<String> itemIds,
+  }) async {
+    await _postJson(
+      '/Playlists/$playlistId/Items',
+      query: {'UserId': userId, 'Ids': itemIds.join(',')},
+    );
+  }
+
+  /// 歌词（Jellyfin 风格 `/Audio/{id}/Lyrics`；Emby 多数没有，
+  /// 404 / 空都回空列表，界面不显示假歌词）。
+  Future<List<({Duration? start, String text})>> fetchLyrics(
+    String itemId,
+  ) async {
+    try {
+      final body = await _getJson('/Audio/$itemId/Lyrics');
+      final lines = body['Lyrics'];
+      if (lines is! List) return const [];
+      return [
+        for (final line in lines)
+          if (line is Map &&
+              (line['Text']?.toString().trim().isNotEmpty ?? false))
+            (
+              start: line['Start'] is num
+                  ? Duration(
+                      microseconds: ((line['Start'] as num) / 10).round(),
+                    )
+                  : null,
+              text: line['Text'].toString().trim(),
+            ),
+      ];
+    } catch (e) {
+      KazumiLogger().d('Emby lyrics unavailable for $itemId: $e');
+      return const [];
+    }
+  }
 
   /// 音频直连地址（歌曲 / 有声书），见 embyAudioStreamUrl。
   String audioStreamUrl(String itemId, {String? mediaSourceId}) =>
@@ -1439,7 +1512,11 @@ class EmbyClient {
   }
 
   /// 标记已看 / 未看。
-  Future<void> setPlayed(String itemId, bool played, {required String userId}) async {
+  Future<void> setPlayed(
+    String itemId,
+    bool played, {
+    required String userId,
+  }) async {
     await _postJson(
       '/Users/$userId/PlayedItems/$itemId',
       method: played ? 'POST' : 'DELETE',
@@ -1461,22 +1538,21 @@ class EmbyClient {
   EmbyApiException _translate(DioException e) {
     final status = e.response?.statusCode;
     if (status == 401 || status == 403) {
-      return EmbyApiException('登录状态已失效，请在服务器设置里重新登录',
-          statusCode: status);
+      return EmbyApiException('登录状态已失效，请在服务器设置里重新登录', statusCode: status);
     }
     if (status == 404) {
-      return EmbyApiException('接口不存在，请确认地址填的是 Emby / Jellyfin 服务器根地址',
-          statusCode: status);
+      return EmbyApiException(
+        '接口不存在，请确认地址填的是 Emby / Jellyfin 服务器根地址',
+        statusCode: status,
+      );
     }
     switch (e.type) {
       case DioExceptionType.badCertificate:
-        return const EmbyApiException(
-            '证书校验失败。局域网自签证书的服务器，请在服务器设置里打开「允许自签证书」');
+        return const EmbyApiException('证书校验失败。局域网自签证书的服务器，请在服务器设置里打开「允许自签证书」');
       case DioExceptionType.connectionTimeout:
         // 「连不上」和「连上了但不回话」是两回事，给用户的下一步动作也不同，
         // 原来三种超时共用一句「连接超时，服务器没响应」，等于什么都没说。
-        return const EmbyApiException(
-            '连接超时：一直没连上服务器。检查地址、端口，或者换一条线路');
+        return const EmbyApiException('连接超时：一直没连上服务器。检查地址、端口，或者换一条线路');
       case DioExceptionType.receiveTimeout:
         return const EmbyApiException('服务器连上了但一直没回数据，可能正在扫库或负载过高');
       case DioExceptionType.sendTimeout:
@@ -1485,7 +1561,8 @@ class EmbyClient {
         final reason = e.error?.toString() ?? '';
         if (reason.contains('HandshakeException')) {
           return const EmbyApiException(
-              'TLS 握手被中断。多半是中间网络在拦，换个网络或打开「允许自签证书」再试');
+            'TLS 握手被中断。多半是中间网络在拦，换个网络或打开「允许自签证书」再试',
+          );
         }
         return const EmbyApiException('连不上服务器，请检查地址、端口和是否在同一局域网');
       default:

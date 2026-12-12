@@ -153,8 +153,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _readInitialBrightness() async {
     try {
-      final value =
-          await ScreenBrightnessPlatform.instance.application;
+      final value = await ScreenBrightnessPlatform.instance.application;
       if (mounted) _lastBrightness = value;
     } catch (_) {
       // 平台不支持就维持默认值，不影响播放。
@@ -251,10 +250,16 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       await _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
     } else if (key == LogicalKeyboardKey.arrowUp) {
       await controller.nudgeVolume(5);
-      _showHud('音量 ${controller.volume.round()}%', icon: Icons.volume_up_rounded);
+      _showHud(
+        '音量 ${controller.volume.round()}%',
+        icon: Icons.volume_up_rounded,
+      );
     } else if (key == LogicalKeyboardKey.arrowDown) {
       await controller.nudgeVolume(-5);
-      _showHud('音量 ${controller.volume.round()}%', icon: Icons.volume_down_rounded);
+      _showHud(
+        '音量 ${controller.volume.round()}%',
+        icon: Icons.volume_down_rounded,
+      );
     } else if (key == LogicalKeyboardKey.keyF) {
       await _toggleFullscreen();
     } else if (key == LogicalKeyboardKey.keyL) {
@@ -277,9 +282,12 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     await controller.seek(target);
     controller.setControlsVisible(true);
     if (label != null) {
-      _showHud(label, icon: delta.isNegative
-          ? Icons.replay_10_rounded
-          : Icons.forward_10_rounded);
+      _showHud(
+        label,
+        icon: delta.isNegative
+            ? Icons.replay_10_rounded
+            : Icons.forward_10_rounded,
+      );
     }
   }
 
@@ -343,7 +351,9 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
             Navigator.of(ctx).pop();
           },
           onProgress: () {
-            controller.setProgressAlwaysVisible(!controller.progressAlwaysVisible);
+            controller.setProgressAlwaysVisible(
+              !controller.progressAlwaysVisible,
+            );
             Navigator.of(ctx).pop();
           },
         ),
@@ -446,7 +456,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     final int index = controller.index;
     await showEmbyPlayerSheet<void>(
       context,
-      title: '选集',
+      title: widget.launch.isLive ? '频道单' : '选集',
       isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyEpisodePanel(
         ctx,
@@ -574,7 +584,15 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['srt', 'ass', 'ssa', 'vtt', 'sub', 'sup', 'ttml'],
+        allowedExtensions: const [
+          'srt',
+          'ass',
+          'ssa',
+          'vtt',
+          'sub',
+          'sup',
+          'ttml',
+        ],
         allowMultiple: false,
       );
       final path = result?.files.single.path;
@@ -602,8 +620,9 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
           if (loading) {
             unawaited(() async {
               try {
-                final found = await controller
-                    .searchRemoteSubtitles(language.isEmpty ? 'chi' : language);
+                final found = await controller.searchRemoteSubtitles(
+                  language.isEmpty ? 'chi' : language,
+                );
                 if (!ctx.mounted) return;
                 setSheetState(() {
                   results = found;
@@ -639,7 +658,11 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
               child: Text(
                 '服务器没找到可用的字幕。\n'
                 '可以换个语言再试，或者用「本地导入」挂自己的字幕文件。',
-                style: TextStyle(fontSize: 13, height: 1.6, color: _hintInk(ctx)),
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.6,
+                  color: _hintInk(ctx),
+                ),
               ),
             );
           }
@@ -684,8 +707,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Color _hintInk(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xFF9A9AA2)
-          : const Color(0xFF8A8A90);
+      ? const Color(0xFF9A9AA2)
+      : const Color(0xFF8A8A90);
 
   Future<void> _openSubtitleSettings() async {
     _pauseAutoHide();
@@ -830,11 +853,9 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                       final width = MediaQuery.sizeOf(context).width;
                       final dx = details.localPosition.dx;
                       if (dx < width * 0.38) {
-                        _seekBy(const Duration(seconds: -10),
-                            label: '快退 10 秒');
+                        _seekBy(const Duration(seconds: -10), label: '快退 10 秒');
                       } else if (dx > width * 0.62) {
-                        _seekBy(const Duration(seconds: 10),
-                            label: '快进 10 秒');
+                        _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
                       } else {
                         _toggleControls();
                       }
@@ -842,16 +863,16 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                     onDoubleTap: _isDesktop ? _toggleFullscreen : () {},
                     onLongPressStart: _isDesktop ? null : _onLongPressStart,
                     onLongPressEnd: _isDesktop ? null : _onLongPressEnd,
-                    onHorizontalDragStart:
-                        _isDesktop ? null : _onSeekDragStart,
-                    onHorizontalDragUpdate:
-                        _isDesktop ? null : _onSeekDragUpdate,
+                    onHorizontalDragStart: _isDesktop ? null : _onSeekDragStart,
+                    onHorizontalDragUpdate: _isDesktop
+                        ? null
+                        : _onSeekDragUpdate,
                     onHorizontalDragEnd: _isDesktop ? null : _onSeekDragEnd,
-                    onHorizontalDragCancel:
-                        _isDesktop ? null : _onSeekDragCancel,
+                    onHorizontalDragCancel: _isDesktop
+                        ? null
+                        : _onSeekDragCancel,
                     onVerticalDragStart: _isDesktop ? null : _onVerticalStart,
-                    onVerticalDragUpdate:
-                        _isDesktop ? null : _onVerticalUpdate,
+                    onVerticalDragUpdate: _isDesktop ? null : _onVerticalUpdate,
                     onVerticalDragEnd: _isDesktop ? null : _onVerticalEnd,
                     child: Stack(
                       fit: StackFit.expand,
@@ -863,8 +884,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                       ],
                     ),
                   ),
-                  if (controller.loading)
-                    IgnorePointer(child: _buildLoading()),
+                  if (controller.loading) IgnorePointer(child: _buildLoading()),
                   if (controller.error.isNotEmpty) _buildError(),
                   if (!controller.loading &&
                       controller.buffering &&
@@ -875,8 +895,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                     _buildTopBar(show),
                     _buildCenterControls(show),
                     _buildBottomBar(show),
-                    if (show && !controller.playing)
-                      _buildPauseBadgeStrip(),
+                    if (show && !controller.playing) _buildPauseBadgeStrip(),
                   ],
                   if (controller.locked) _buildLockedBadge(),
                   if (_hudLabel.isNotEmpty) _buildHud(),
@@ -1054,102 +1073,100 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
           visible: visible,
           slide: const Offset(0, -0.35),
           child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            _isDesktop ? 20 : 12,
-            _isDesktop ? 14 : 8,
-            _isDesktop ? 20 : 12,
-            8,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _CircleAction(
-                icon: Icons.arrow_back_ios_new_rounded,
-                iconSize: 17,
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      if (sub.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+            padding: EdgeInsets.fromLTRB(
+              _isDesktop ? 20 : 12,
+              _isDesktop ? 14 : 8,
+              _isDesktop ? 20 : 12,
+              8,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _CircleAction(
+                  icon: Icons.arrow_back_ios_new_rounded,
+                  iconSize: 17,
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          sub,
+                          title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 12,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
                           ),
                         ),
+                        if (sub.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.62),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        // 透明水印徽章（4K / DV / Atmos…），不挡画面。
+                        if (item != null && embyBadgesFor(item).isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          EmbyBadgeRow(
+                            badges: embyBadgesFor(item),
+                            alignment: WrapAlignment.start,
+                            onDark: true,
+                            maxCount: 6,
+                          ),
+                        ],
                       ],
-                      // 透明水印徽章（4K / DV / Atmos…），不挡画面。
-                      if (item != null &&
-                          embyBadgesFor(item).isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        EmbyBadgeRow(
-                          badges: embyBadgesFor(item),
-                          alignment: WrapAlignment.start,
-                          onDark: true,
-                          maxCount: 6,
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              if (widget.launch.episodes.length > 1)
+                const SizedBox(width: 10),
+                if (widget.launch.episodes.length > 1)
+                  _CircleAction(
+                    icon: Icons.menu_book_rounded,
+                    iconSize: 17,
+                    onTap: _openEpisodes,
+                  ),
+                if (widget.launch.episodes.length > 1) const SizedBox(width: 8),
                 _CircleAction(
-                  icon: Icons.menu_book_rounded,
+                  icon: Icons.info_outline_rounded,
                   iconSize: 17,
-                  onTap: _openEpisodes,
-                ),
-              if (widget.launch.episodes.length > 1)
-                const SizedBox(width: 8),
-              _CircleAction(
-                icon: Icons.info_outline_rounded,
-                iconSize: 17,
-                onTap: _openInfo,
-              ),
-              const SizedBox(width: 8),
-              _CircleAction(
-                icon: Icons.lock_open_rounded,
-                iconSize: 17,
-                onTap: controller.toggleLock,
-              ),
-              const SizedBox(width: 8),
-              if (Platform.isIOS || Platform.isAndroid) ...[
-                _CircleAction(
-                  icon: Icons.picture_in_picture_alt_rounded,
-                  iconSize: 17,
-                  onTap: _togglePip,
+                  onTap: _openInfo,
                 ),
                 const SizedBox(width: 8),
+                _CircleAction(
+                  icon: Icons.lock_open_rounded,
+                  iconSize: 17,
+                  onTap: controller.toggleLock,
+                ),
+                const SizedBox(width: 8),
+                if (Platform.isIOS || Platform.isAndroid) ...[
+                  _CircleAction(
+                    icon: Icons.picture_in_picture_alt_rounded,
+                    iconSize: 17,
+                    onTap: _togglePip,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                _CircleAction(
+                  icon: Icons.more_horiz_rounded,
+                  iconSize: 19,
+                  onTap: _openMore,
+                ),
               ],
-              _CircleAction(
-                icon: Icons.more_horiz_rounded,
-                iconSize: 19,
-                onTap: _openMore,
-              ),
-            ],
-          ),
+            ),
           ),
         ),
       ),
@@ -1186,48 +1203,50 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
         visible: visible,
         slide: const Offset(0, 0.12),
         child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CenterAction(
-            icon: Icons.replay_10_rounded,
-            size: 46,
-            onTap: () => _seekBy(const Duration(seconds: -10), label: '快退 10 秒'),
-          ),
-          const SizedBox(width: 28),
-          _PlayPauseButton(
-            playing: controller.playing,
-            onTap: controller.togglePlay,
-          ),
-          const SizedBox(width: 28),
-          _CenterAction(
-            icon: Icons.forward_10_rounded,
-            size: 46,
-            onTap: () => _seekBy(const Duration(seconds: 10), label: '快进 10 秒'),
-          ),
-          if (canPrev || canNext) ...[
-            const SizedBox(width: 22),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _CircleAction(
-                  icon: Icons.skip_next_rounded,
-                  iconSize: 18,
-                  size: 38,
-                  enabled: canNext,
-                  onTap: canNext ? controller.playNext : null,
-                ),
-                const SizedBox(height: 8),
-                _CircleAction(
-                  icon: Icons.skip_previous_rounded,
-                  iconSize: 18,
-                  size: 38,
-                  enabled: canPrev,
-                  onTap: canPrev ? controller.playPrevious : null,
-                ),
-              ],
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CenterAction(
+              icon: Icons.replay_10_rounded,
+              size: 46,
+              onTap: () =>
+                  _seekBy(const Duration(seconds: -10), label: '快退 10 秒'),
             ),
+            const SizedBox(width: 28),
+            _PlayPauseButton(
+              playing: controller.playing,
+              onTap: controller.togglePlay,
+            ),
+            const SizedBox(width: 28),
+            _CenterAction(
+              icon: Icons.forward_10_rounded,
+              size: 46,
+              onTap: () =>
+                  _seekBy(const Duration(seconds: 10), label: '快进 10 秒'),
+            ),
+            if (canPrev || canNext) ...[
+              const SizedBox(width: 22),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _CircleAction(
+                    icon: Icons.skip_next_rounded,
+                    iconSize: 18,
+                    size: 38,
+                    enabled: canNext,
+                    onTap: canNext ? controller.playNext : null,
+                  ),
+                  const SizedBox(height: 8),
+                  _CircleAction(
+                    icon: Icons.skip_previous_rounded,
+                    iconSize: 18,
+                    size: 38,
+                    enabled: canPrev,
+                    onTap: canPrev ? controller.playPrevious : null,
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
         ),
       ),
     );
@@ -1249,129 +1268,203 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
           visible: visible,
           slide: const Offset(0, 0.35),
           child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            _isDesktop ? 22 : 14,
-            0,
-            _isDesktop ? 22 : 14,
-            _isDesktop ? 18 : 10,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    _fmt(shown),
-                    style: _timeStyle(Colors.white),
+            padding: EdgeInsets.fromLTRB(
+              _isDesktop ? 22 : 14,
+              0,
+              _isDesktop ? 22 : 14,
+              _isDesktop ? 18 : 10,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.launch.isLive &&
+                    controller.current?.currentProgram != null) ...[
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'LIVE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${controller.current!.name} · '
+                          '${controller.current!.currentProgram!.name} '
+                          '${controller.current!.currentProgram!.timeLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _timeStyle(Colors.white),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '/',
-                    style: _timeStyle(Colors.white.withValues(alpha: 0.35)),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: controller.current!.currentProgram!.progress,
+                      minHeight: 3,
+                      backgroundColor: Colors.white.withValues(alpha: 0.25),
+                      color: Colors.redAccent,
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    total == Duration.zero ? '--:--' : _fmt(total),
-                    style: _timeStyle(Colors.white.withValues(alpha: 0.62)),
-                  ),
-                  const Spacer(),
-                  _StatusChip(
-                    label: controller.decodeLabel,
-                    value: controller.resolutionLabel,
-                  ),
+                  const SizedBox(height: 8),
                 ],
-              ),
-              const SizedBox(height: 4),
-              _RexSeekBar(
-                position: shown,
-                duration: total,
-                buffer: controller.buffer,
-                enabled: total > Duration.zero && !widget.launch.isLive,
-                onDragStart: () {
-                  setState(() {
-                    _dragging = true;
-                    _dragPosition = controller.position;
-                    _dragStartPosition = controller.position;
-                  });
-                  _pauseAutoHide();
-                },
-                onDragUpdate: (value, delta, sensitivity) {
-                  setState(() => _dragPosition = value);
-                  _showHud(
-                    '${_fmt(value)}  ${formatScrubDelta(delta)}'
-                    '${sensitivity < 0.99 ? '  精细' : ''}',
-                    icon: delta.isNegative
-                        ? Icons.fast_rewind_rounded
-                        : Icons.fast_forward_rounded,
-                  );
-                },
-                onDragEnd: (value) {
-                  // 松手才 seek，拖动全程只动预览，不惊动引擎。
-                  controller.seek(value);
-                  setState(() => _dragging = false);
-                  _pauseAutoHide();
-                },
-                onDragCancel: () {
-                  // 手势被取消（来电、多指…）：不 seek，预览收回。
-                  setState(() => _dragging = false);
-                  _pauseAutoHide();
-                },
-                onTapSeek: (value) {
-                  controller.seek(value);
-                  _pauseAutoHide();
-                },
-              ),
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+                Row(
                   children: [
-                    _ToolChip(
-                      icon: Icons.speed_rounded,
-                      label: '${_speedText(controller.speed)}×',
-                      onTap: _openSpeed,
+                    Text(_fmt(shown), style: _timeStyle(Colors.white)),
+                    const SizedBox(width: 6),
+                    Text(
+                      '/',
+                      style: _timeStyle(Colors.white.withValues(alpha: 0.35)),
                     ),
-                    _ToolChip(
-                      icon: Icons.graphic_eq_rounded,
-                      label: '音轨',
-                      onTap: _openAudio,
+                    const SizedBox(width: 6),
+                    Text(
+                      total == Duration.zero ? '--:--' : _fmt(total),
+                      style: _timeStyle(Colors.white.withValues(alpha: 0.62)),
                     ),
-                    _ToolChip(
-                      icon: Icons.subtitles_outlined,
-                      label: _currentSubtitleLabel().isEmpty
-                          ? '字幕'
-                          : _currentSubtitleLabel(),
-                      selected: _currentSubtitleLabel().isNotEmpty,
-                      onTap: _openSubtitle,
-                    ),
-                    if (widget.launch.episodes.length > 1)
-                      _ToolChip(
-                        icon: Icons.video_library_outlined,
-                        label: '选集',
-                        onTap: _openEpisodes,
-                      ),
-                    _ToolChip(
-                      icon: Icons.aspect_ratio_rounded,
-                      label: embyAspectOptions[_aspect.clamp(0, embyAspectOptions.length - 1)].label,
-                      onTap: _openAspect,
-                    ),
-                    if (controller.chapters.isNotEmpty)
-                      _ToolChip(
-                        icon: Icons.bookmark_outline_rounded,
-                        label: '章节',
-                        onTap: _openChapters,
-                      ),
-                    _ToolChip(
-                      icon: Icons.more_horiz_rounded,
-                      label: '更多',
-                      onTap: _openMore,
+                    const Spacer(),
+                    _StatusChip(
+                      label: controller.decodeLabel,
+                      value: controller.resolutionLabel,
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(height: 4),
+                _RexSeekBar(
+                  position: shown,
+                  duration: total,
+                  buffer: controller.buffer,
+                  enabled: total > Duration.zero && !widget.launch.isLive,
+                  onDragStart: () {
+                    setState(() {
+                      _dragging = true;
+                      _dragPosition = controller.position;
+                      _dragStartPosition = controller.position;
+                    });
+                    _pauseAutoHide();
+                  },
+                  onDragUpdate: (value, delta, sensitivity) {
+                    setState(() => _dragPosition = value);
+                    _showHud(
+                      '${_fmt(value)}  ${formatScrubDelta(delta)}'
+                      '${sensitivity < 0.99 ? '  精细' : ''}',
+                      icon: delta.isNegative
+                          ? Icons.fast_rewind_rounded
+                          : Icons.fast_forward_rounded,
+                    );
+                  },
+                  onDragEnd: (value) {
+                    // 松手才 seek，拖动全程只动预览，不惊动引擎。
+                    controller.seek(value);
+                    setState(() => _dragging = false);
+                    _pauseAutoHide();
+                  },
+                  onDragCancel: () {
+                    // 手势被取消（来电、多指…）：不 seek，预览收回。
+                    setState(() => _dragging = false);
+                    _pauseAutoHide();
+                  },
+                  onTapSeek: (value) {
+                    controller.seek(value);
+                    _pauseAutoHide();
+                  },
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _ToolChip(
+                        icon: Icons.speed_rounded,
+                        label: '${_speedText(controller.speed)}×',
+                        onTap: _openSpeed,
+                      ),
+                      _ToolChip(
+                        icon: Icons.graphic_eq_rounded,
+                        label: '音轨',
+                        onTap: _openAudio,
+                      ),
+                      _ToolChip(
+                        icon: Icons.subtitles_outlined,
+                        label: _currentSubtitleLabel().isEmpty
+                            ? '字幕'
+                            : _currentSubtitleLabel(),
+                        selected: _currentSubtitleLabel().isNotEmpty,
+                        onTap: _openSubtitle,
+                      ),
+                      if (widget.launch.isLive &&
+                          widget.launch.episodes.length > 1) ...[
+                        _ToolChip(
+                          icon: Icons.skip_previous_rounded,
+                          label: '上一台',
+                          onTap: () => controller.openIndex(
+                            (controller.index -
+                                    1 +
+                                    widget.launch.episodes.length) %
+                                widget.launch.episodes.length,
+                          ),
+                        ),
+                        _ToolChip(
+                          icon: Icons.skip_next_rounded,
+                          label: '下一台',
+                          onTap: () => controller.openIndex(
+                            (controller.index + 1) %
+                                widget.launch.episodes.length,
+                          ),
+                        ),
+                        _ToolChip(
+                          icon: Icons.list_alt_rounded,
+                          label: '频道单',
+                          onTap: _openEpisodes,
+                        ),
+                      ] else if (widget.launch.episodes.length > 1)
+                        _ToolChip(
+                          icon: Icons.video_library_outlined,
+                          label: '选集',
+                          onTap: _openEpisodes,
+                        ),
+                      _ToolChip(
+                        icon: Icons.aspect_ratio_rounded,
+                        label:
+                            embyAspectOptions[_aspect.clamp(
+                                  0,
+                                  embyAspectOptions.length - 1,
+                                )]
+                                .label,
+                        onTap: _openAspect,
+                      ),
+                      if (controller.chapters.isNotEmpty)
+                        _ToolChip(
+                          icon: Icons.bookmark_outline_rounded,
+                          label: '章节',
+                          onTap: _openChapters,
+                        ),
+                      _ToolChip(
+                        icon: Icons.more_horiz_rounded,
+                        label: '更多',
+                        onTap: _openMore,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1379,11 +1472,11 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   }
 
   static TextStyle _timeStyle(Color color) => TextStyle(
-        color: color,
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
+    color: color,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w600,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
 
   Widget _buildLockedBadge() {
     return Positioned(
@@ -1540,10 +1633,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       final next = (_gestureStartBrightness + delta).clamp(0.0, 1.0);
       _lastBrightness = next;
       unawaited(_applyBrightness(next));
-      _showHud(
-        '亮度 ${(next * 100).round()}%',
-        icon: Icons.brightness_6_rounded,
-      );
+      _showHud('亮度 ${(next * 100).round()}%', icon: Icons.brightness_6_rounded);
     }
   }
 
@@ -1554,8 +1644,9 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _applyBrightness(double value) async {
     try {
-      await ScreenBrightnessPlatform.instance
-          .setApplicationScreenBrightness(value);
+      await ScreenBrightnessPlatform.instance.setApplicationScreenBrightness(
+        value,
+      );
     } catch (_) {
       // 平台不支持就算了，不打断播放。
     }
@@ -1589,8 +1680,9 @@ class _ChromeFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool reduce = MediaQuery.disableAnimationsOf(context);
-    final Duration duration =
-        reduce ? Duration.zero : const Duration(milliseconds: 240);
+    final Duration duration = reduce
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedOpacity(
@@ -1832,11 +1924,7 @@ class _StatusChip extends StatelessWidget {
 
 /// 按压缩放（Rex 的 `PressScale`）。
 class _PressScale extends StatefulWidget {
-  const _PressScale({
-    required this.child,
-    this.onTap,
-    this.scale = 0.95,
-  });
+  const _PressScale({required this.child, this.onTap, this.scale = 0.95});
 
   final Widget child;
   final VoidCallback? onTap;
@@ -1902,7 +1990,7 @@ class _RexSeekBar extends StatefulWidget {
 
   /// (目标位置, 相对锚点的偏移, 当前灵敏度)
   final void Function(Duration value, Duration delta, double sensitivity)
-      onDragUpdate;
+  onDragUpdate;
   final ValueChanged<Duration> onDragEnd;
   final VoidCallback onDragCancel;
   final ValueChanged<Duration> onTapSeek;
@@ -1943,20 +2031,19 @@ class _RexSeekBarState extends State<_RexSeekBar> {
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
         return MouseRegion(
-          cursor:
-              widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
+          cursor: widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             // 点按：抬手才 seek。形成拖动时 tap 识别器会输给 drag，
             // 这里不会误触发；拖动中也不会先跳到落点。
             onTapUp: widget.enabled
                 ? (d) => widget.onTapSeek(
-                      positionForTrackX(
-                        d.localPosition.dx,
-                        width,
-                        widget.duration,
-                      ),
-                    )
+                    positionForTrackX(
+                      d.localPosition.dx,
+                      width,
+                      widget.duration,
+                    ),
+                  )
                 : null,
             onHorizontalDragStart: widget.enabled
                 ? (_) {
@@ -1975,10 +2062,7 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                     final active = _session;
                     if (active == null) return;
                     // 纵向离开轨道中心越远越精细；横向增量 1:1 积分。
-                    active.add(
-                      d.delta.dx,
-                      d.localPosition.dy - _hitHeight / 2,
-                    );
+                    active.add(d.delta.dx, d.localPosition.dy - _hitHeight / 2);
                     setState(() {});
                     widget.onDragUpdate(
                       active.position,
@@ -2022,8 +2106,7 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                                 alignment: Alignment.centerLeft,
                                 widthFactor: buffered,
                                 child: ColoredBox(
-                                  color:
-                                      Colors.white.withValues(alpha: 0.38),
+                                  color: Colors.white.withValues(alpha: 0.38),
                                 ),
                               ),
                             ),
@@ -2075,8 +2158,10 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                 // 跟着拇指走、夹在轨道范围内，不被手指挡住。
                 if (session != null)
                   Positioned(
-                    left: ((width * progress) - 52)
-                        .clamp(0.0, width > 104 ? width - 104 : 0.0),
+                    left: ((width * progress) - 52).clamp(
+                      0.0,
+                      width > 104 ? width - 104 : 0.0,
+                    ),
                     bottom: _hitHeight + 6,
                     child: IgnorePointer(
                       child: Container(
@@ -2113,7 +2198,7 @@ class _RexSeekBarState extends State<_RexSeekBar> {
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: const [
-                                  FontFeature.tabularFigures()
+                                  FontFeature.tabularFigures(),
                                 ],
                               ),
                             ),

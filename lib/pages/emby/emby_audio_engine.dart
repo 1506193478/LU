@@ -1,0 +1,1101 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_modular/flutter_modular.dart';
+import 'package:media_kit/media_kit.dart';
+
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
+import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
+import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:XL/pages/emby/emby_style.dart';
+import 'package:XL/pages/emby/emby_widgets.dart';
+import 'package:XL/request/clients/emby_client.dart';
+import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/player/audio_controller.dart';
+import 'package:XL/theme/rex_design.dart';
+
+/// 音频播放模式：音乐 / 电台 / 有声书。
+///
+/// 电台与有声书共用一套播放器（Clara 定），音乐同一骨架多歌词与
+/// 随机/循环。模式决定全屏播放器露哪些控件，不决定引擎行为。
+enum LuAudioMode { music, radio, audiobook }
+
+/// 全局音频引擎：迷你条与全屏播放器共用，退出全屏不停止，
+/// 切页面继续播（后台走现有 [AudioController] 的 audio_service 会话，
+/// 锁屏/通知栏控制可用；进程被杀后不恢复队列）。
+class LuAudioEngine extends ChangeNotifier {
+  LuAudioEngine._();
+  static final LuAudioEngine instance = LuAudioEngine._();
+
+  final Player _player = Player();
+  final List<StreamSubscription<dynamic>> _subs = [];
+  bool _bound = false;
+
+  EmbyServer? server;
+
+  /// 由页面 context 注入的全局音频会话（audio_service）。
+  AudioController? audioController;
+  List<EmbyItem> queue = const [];
+  int index = 0;
+  LuAudioMode mode = LuAudioMode.music;
+  bool loading = false;
+  bool playing = false;
+  bool buffering = false;
+  String error = '';
+  Duration position = Duration.zero;
+  Duration duration = Duration.zero;
+  double speed = 1;
+  bool shuffle = false;
+  int repeat = 0; // 0 关 / 1 列表循环 / 2 单曲循环
+  List<EmbyChapter> chapters = const [];
+  List<({Duration? start, String text})> lyrics = const [];
+  final Set<String> favoriteIds = {};
+  int sleepMinutes = 0;
+  bool sleepAtTrackEnd = false;
+
+  String? _mediaSourceId;
+  String? _liveStreamId;
+  // ignore: unused_field
+  Timer? _progressTimer;
+  Timer? _sleepTimer;
+  bool _advancing = false;
+  int _openSerial = 0;
+
+  EmbyItem? get item =>
+      queue.isEmpty ? null : queue[index.clamp(0, queue.length - 1)];
+  bool get hasItem => item != null;
+  EmbyClient? get _client =>
+      server == null ? null : EmbyService.instance.clientFor(server!);
+
+  String get subtitleLine {
+    final it = item;
+    if (it == null) return '';
+    final line = currentLyric;
+    if (line.isNotEmpty) return line;
+    return it.cardSubtitle;
+  }
+
+  String get currentLyric {
+    String current = '';
+    for (final line in lyrics) {
+      final start = line.start;
+      if (start == null) continue;
+      if (position >= start) current = line.text;
+    }
+    return current;
+  }
+
+  void _bind() {
+    if (_bound) return;
+    _bound = true;
+    void bind<T>(Stream<T> stream, void Function(T) onData) =>
+        _subs.add(stream.listen(onData));
+    bind(_player.stream.position, (v) {
+      position = v;
+      notifyListeners();
+      _syncSession();
+    });
+    bind(_player.stream.duration, (v) {
+      duration = v;
+      notifyListeners();
+    });
+    bind(_player.stream.playing, (v) {
+      playing = v;
+      notifyListeners();
+      _syncSession();
+    });
+    bind(_player.stream.buffering, (v) {
+      buffering = v;
+      notifyListeners();
+    });
+    bind(_player.stream.completed, (v) {
+      if (v) unawaited(_onCompleted());
+    });
+    bind(_player.stream.error, (v) {
+      KazumiLogger().w('LU audio engine error: $v');
+      if (loading) {
+        loading = false;
+        error = '音频打开失败，请检查服务器和网络后重试';
+        notifyListeners();
+      }
+    });
+    _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (playing) unawaited(_reportProgress());
+    });
+  }
+
+  Future<void> playQueue(
+    EmbyServer server,
+    List<EmbyItem> items,
+    int startIndex, {
+    required LuAudioMode mode,
+    Duration? startPosition,
+    bool shuffleStart = false,
+  }) async {
+    if (items.isEmpty) return;
+    _bind();
+    this.server = server;
+    queue = List.of(items);
+    this.mode = mode;
+    shuffle = shuffleStart;
+    favoriteIds
+      ..clear()
+      ..addAll([
+        for (final i in items)
+          if (i.isFavorite) i.id,
+      ]);
+    await _open(
+      shuffleStart
+          ? Random().nextInt(queue.length)
+          : startIndex.clamp(0, queue.length - 1),
+      startPosition: startPosition,
+    );
+  }
+
+  Future<void> _open(int target, {Duration? startPosition}) async {
+    final it = queue[target];
+    final client = _client;
+    if (client == null || server == null) return;
+    final serial = ++_openSerial;
+    index = target;
+    loading = true;
+    error = '';
+    position = Duration.zero;
+    duration = it.runTime ?? Duration.zero;
+    chapters = it.chapters;
+    lyrics = const [];
+    _mediaSourceId = null;
+    notifyListeners();
+
+    // 电台换台：先关上一路直播流释放调谐器，再开新台。
+    final previousLiveStreamId = _liveStreamId;
+    _liveStreamId = null;
+    if (previousLiveStreamId != null) {
+      unawaited(client.closeLiveStream(previousLiveStreamId));
+    }
+    String streamUrl;
+    final direct = it.directUrl;
+    if (mode == LuAudioMode.radio && it.isLiveChannel) {
+      try {
+        final stream = await client.openLiveStream(
+          userId: server!.userId,
+          channelId: it.id,
+        );
+        if (serial != _openSerial) {
+          unawaited(client.closeLiveStream(stream.liveStreamId));
+          return;
+        }
+        _liveStreamId = stream.liveStreamId;
+        _mediaSourceId = stream.mediaSourceId;
+        streamUrl = stream.url;
+      } catch (e) {
+        KazumiLogger().w('LU radio open stream failed', error: e);
+        if (serial == _openSerial) {
+          loading = false;
+          error = '电台打开失败：${embyErrorMessage(e)}';
+          notifyListeners();
+        }
+        return;
+      }
+    } else {
+      final source = await client.fetchPlaybackInfo(
+        itemId: it.id,
+        userId: server!.userId,
+      );
+      if (serial != _openSerial) return;
+      _mediaSourceId = source?.id;
+      if (source != null && source.chapters.isNotEmpty) {
+        chapters = source.chapters;
+      }
+      streamUrl = (direct != null && direct.isNotEmpty)
+          ? direct
+          : client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
+    }
+    if (mode == LuAudioMode.music) {
+      unawaited(
+        client.fetchLyrics(it.id).then((lines) {
+          if (serial == _openSerial) {
+            lyrics = lines;
+            notifyListeners();
+          }
+        }),
+      );
+    }
+    final start =
+        startPosition ??
+        (it.isInProgress ? it.resumePosition : null) ??
+        Duration.zero;
+    try {
+      await _player.open(
+        Media(
+          streamUrl,
+          start: start,
+          httpHeaders: {
+            'X-Emby-Token': server!.accessToken,
+            'Authorization': 'MediaBrowser Token="${server!.accessToken}"',
+          },
+        ),
+        play: true,
+      );
+      if (speed != 1) await _player.setRate(speed);
+    } catch (e) {
+      KazumiLogger().w('LU audio open failed', error: e);
+      if (serial == _openSerial) {
+        loading = false;
+        error = '音频打开失败：${embyErrorMessage(e)}';
+        notifyListeners();
+      }
+      return;
+    }
+    if (serial != _openSerial) return;
+    loading = false;
+    notifyListeners();
+    unawaited(_reportStart(start));
+    unawaited(_bindSession());
+  }
+
+  Future<void> _bindSession() async {
+    final it = item;
+    if (it == null || server == null) return;
+    await audioController?.bindCallbacks(
+      onPlay: () => _player.play(),
+      onPause: () => _player.pause(),
+      onSkipToNext: next,
+      onSkipToPrevious: previous,
+      onSeek: (p) => _player.seek(p),
+      artworkUrl: luAudioCoverUrl(server!, it, maxHeight: 600),
+    );
+    _syncSession();
+  }
+
+  void _syncSession() {
+    final it = item;
+    if (it == null) return;
+    unawaited(
+      audioController?.updateSession(
+        mediaId: it.id,
+        title: it.name,
+        album: it.album,
+        artist: it.artistLine.isEmpty ? null : it.artistLine,
+        duration: duration > Duration.zero ? duration : it.runTime,
+        playing: playing,
+        loading: loading,
+        buffering: buffering,
+        completed: false,
+        updatePosition: position,
+        bufferedPosition: position,
+        speed: speed,
+        queueIndex: index,
+        canSkipToNext: queue.length > 1,
+        canSkipToPrevious: queue.length > 1,
+      ),
+    );
+  }
+
+  Future<void> _onCompleted() async {
+    if (_advancing) return;
+    await _reportStopped();
+    if (sleepAtTrackEnd) {
+      sleepAtTrackEnd = false;
+      playing = false;
+      notifyListeners();
+      return;
+    }
+    if (repeat == 2) {
+      await _open(index, startPosition: Duration.zero);
+      return;
+    }
+    _advancing = true;
+    try {
+      final target = _nextIndex();
+      if (target != null) {
+        await _open(target);
+      } else {
+        playing = false;
+        notifyListeners();
+      }
+    } finally {
+      _advancing = false;
+    }
+  }
+
+  int? _nextIndex() {
+    if (queue.length <= 1) return repeat == 1 ? index : null;
+    if (shuffle) {
+      var next = Random().nextInt(queue.length);
+      if (next == index) next = (next + 1) % queue.length;
+      return next;
+    }
+    if (index + 1 < queue.length) return index + 1;
+    return repeat == 1 ? 0 : null;
+  }
+
+  Future<void> togglePlay() => playing ? _player.pause() : _player.play();
+
+  Future<void> next() async {
+    final target = _nextIndex() ?? (index + 1) % queue.length;
+    await _reportStopped();
+    await _open(target);
+  }
+
+  Future<void> previous() async {
+    if (position > const Duration(seconds: 3) && mode != LuAudioMode.radio) {
+      await _player.seek(Duration.zero);
+      return;
+    }
+    final target = index > 0 ? index - 1 : queue.length - 1;
+    await _reportStopped();
+    await _open(target);
+  }
+
+  Future<void> jumpTo(int target) async {
+    if (target == index) return;
+    await _reportStopped();
+    await _open(target.clamp(0, queue.length - 1));
+  }
+
+  Future<void> seek(Duration target) => _player.seek(target);
+
+  Future<void> setSpeed(double value) async {
+    speed = value;
+    await _player.setRate(value);
+    notifyListeners();
+  }
+
+  void toggleShuffle() {
+    shuffle = !shuffle;
+    notifyListeners();
+  }
+
+  void cycleRepeat() {
+    repeat = (repeat + 1) % 3;
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite() async {
+    final it = item;
+    final client = _client;
+    if (it == null || client == null || server == null) return;
+    final next = !favoriteIds.contains(it.id);
+    if (next) {
+      favoriteIds.add(it.id);
+    } else {
+      favoriteIds.remove(it.id);
+    }
+    notifyListeners();
+    try {
+      await client.setFavorite(it.id, next, userId: server!.userId);
+    } catch (e) {
+      KazumiLogger().w('LU audio favorite failed', error: e);
+      if (next) {
+        favoriteIds.remove(it.id);
+      } else {
+        favoriteIds.add(it.id);
+      }
+      notifyListeners();
+    }
+  }
+
+  void setSleep(int minutes, {bool atTrackEnd = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepMinutes = minutes;
+    sleepAtTrackEnd = atTrackEnd;
+    notifyListeners();
+    if (minutes > 0) {
+      _sleepTimer = Timer(Duration(minutes: minutes), () async {
+        await _player.pause();
+        await _reportProgress();
+        sleepMinutes = 0;
+        notifyListeners();
+      });
+    }
+  }
+
+  Future<void> stopAndClear() async {
+    await _reportStopped();
+    final liveStreamId = _liveStreamId;
+    _liveStreamId = null;
+    if (liveStreamId != null) {
+      unawaited(_client?.closeLiveStream(liveStreamId));
+    }
+    await _player.stop();
+    queue = const [];
+    playing = false;
+    position = Duration.zero;
+    lyrics = const [];
+    unawaited(audioController?.deactivate());
+    notifyListeners();
+  }
+
+  int get _ticks => position.inMicroseconds * 10;
+
+  Future<void> _reportStart(Duration start) async {
+    final id = _mediaSourceId;
+    final it = item;
+    if (id == null || id.isEmpty || it == null) return;
+    await _client?.reportPlaybackStart(
+      itemId: it.id,
+      mediaSourceId: id,
+      positionTicks: start.inMicroseconds * 10,
+    );
+  }
+
+  Future<void> _reportProgress() async {
+    final id = _mediaSourceId;
+    final it = item;
+    if (id == null || id.isEmpty || it == null) return;
+    await _client?.reportPlaybackProgress(
+      itemId: it.id,
+      mediaSourceId: id,
+      positionTicks: _ticks,
+      isPaused: !playing,
+    );
+  }
+
+  Future<void> _reportStopped() async {
+    final id = _mediaSourceId;
+    final it = item;
+    if (id == null || id.isEmpty || it == null) return;
+    await _client?.reportPlaybackStopped(
+      itemId: it.id,
+      mediaSourceId: id,
+      positionTicks: _ticks,
+    );
+  }
+}
+
+String luAudioCoverUrl(
+  EmbyServer server,
+  EmbyItem item, {
+  int maxHeight = 400,
+}) {
+  final hasOwn = (item.primaryImageTag ?? '').isNotEmpty;
+  final albumId = item.albumId;
+  return embyImageUrl(
+    serverUrl: server.url,
+    itemId: !hasOwn && albumId != null && albumId.isNotEmpty
+        ? albumId
+        : item.id,
+    accessToken: server.accessToken,
+    maxHeight: maxHeight,
+    tag: hasOwn ? item.primaryImageTag : null,
+  );
+}
+
+String luDurationLabel(Duration? duration) {
+  if (duration == null || duration <= Duration.zero) return '';
+  final h = duration.inHours;
+  final m = duration.inMinutes % 60;
+  final s = duration.inSeconds % 60;
+  if (h > 0) {
+    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+  return '$m:${s.toString().padLeft(2, '0')}';
+}
+
+class LuAudioCover extends StatelessWidget {
+  const LuAudioCover({
+    super.key,
+    required this.server,
+    required this.item,
+    required this.size,
+    this.radius = 12,
+  });
+
+  final EmbyServer server;
+  final EmbyItem item;
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = RexPalette.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(
+              color: p.surfaceSunken,
+              child: Icon(
+                item.isAudioBook
+                    ? Icons.headphones_rounded
+                    : Icons.music_note_rounded,
+                size: size * 0.42,
+                color: p.inkTertiary,
+              ),
+            ),
+            EmbyImage(
+              url: luAudioCoverUrl(server, item),
+              headers: embyAuthHeaders(server),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 全局迷你播放条：底栏上方，封面 + 标题 + 歌词/副标题行 +
+/// 上一首/播放/下一首/关闭，底部头发丝进度。点开全屏播放器。
+class LuMiniPlayer extends StatelessWidget {
+  const LuMiniPlayer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (LuAudioEngine.instance.audioController == null) {
+      try {
+        LuAudioEngine.instance.audioController = context
+            .read<AudioController>();
+      } catch (_) {
+        // 当前作用域没有音频会话时只播不挂锁屏控制，不挡播放。
+      }
+    }
+    return ListenableBuilder(
+      listenable: LuAudioEngine.instance,
+      builder: (context, _) {
+        final engine = LuAudioEngine.instance;
+        final item = engine.item;
+        final server = engine.server;
+        if (item == null || server == null) return const SizedBox.shrink();
+        final p = RexPalette.of(context);
+        final total = engine.duration > Duration.zero
+            ? engine.duration
+            : (item.runTime ?? Duration.zero);
+        final ratio = total.inMilliseconds <= 0
+            ? 0.0
+            : (engine.position.inMilliseconds / total.inMilliseconds).clamp(
+                0.0,
+                1.0,
+              );
+        return LuGlassBuilder(
+          builder: (context, glass) {
+            final bar = Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: luGroupDecoration(
+                context,
+                card: LuColors.card(context),
+                hair: p.hairline,
+                glassEnabled: glass.enabled,
+                frostEnabled: glass.frostEnabled,
+                radius: 20,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () => openLuAudioPlayer(context),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                        child: Row(
+                          children: [
+                            LuAudioCover(server: server, item: item, size: 44),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: RexText.bodyStrong.copyWith(
+                                      color: p.inkPrimary,
+                                    ),
+                                  ),
+                                  if (engine.subtitleLine.isNotEmpty)
+                                    Text(
+                                      engine.subtitleLine,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: RexText.caption.copyWith(
+                                        color: p.accent,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '上一首',
+                              onPressed: engine.queue.length > 1
+                                  ? engine.previous
+                                  : null,
+                              icon: const Icon(Icons.skip_previous_rounded),
+                            ),
+                            IconButton(
+                              tooltip: engine.playing ? '暂停' : '播放',
+                              onPressed: engine.togglePlay,
+                              icon: engine.loading || engine.buffering
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                      ),
+                                    )
+                                  : Icon(
+                                      engine.playing
+                                          ? Icons.pause_circle_filled_rounded
+                                          : Icons.play_circle_filled_rounded,
+                                      size: 36,
+                                    ),
+                            ),
+                            IconButton(
+                              tooltip: '下一首',
+                              onPressed: engine.queue.length > 1
+                                  ? engine.next
+                                  : null,
+                              icon: const Icon(Icons.skip_next_rounded),
+                            ),
+                            IconButton(
+                              tooltip: '关闭',
+                              onPressed: engine.stopAndClear,
+                              icon: const Icon(Icons.close_rounded, size: 20),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 2,
+                      backgroundColor: Colors.transparent,
+                      color: p.accent,
+                    ),
+                  ],
+                ),
+              ),
+            );
+            if (!glass.enabled) return bar;
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: bar,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+Future<void> openLuAudioPlayer(BuildContext context) {
+  return Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const LuAudioPlayerPage()));
+}
+
+/// 全屏音频播放器：音乐（歌词/队列/随机/循环/收藏）与
+/// 电台/有声书（倍速/睡眠/章节/±15 秒）共用骨架。
+class LuAudioPlayerPage extends StatelessWidget {
+  const LuAudioPlayerPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (LuAudioEngine.instance.audioController == null) {
+      try {
+        LuAudioEngine.instance.audioController = context
+            .read<AudioController>();
+      } catch (_) {
+        // 当前作用域没有音频会话时只播不挂锁屏控制，不挡播放。
+      }
+    }
+    return ListenableBuilder(
+      listenable: LuAudioEngine.instance,
+      builder: (context, _) {
+        final engine = LuAudioEngine.instance;
+        final item = engine.item;
+        final server = engine.server;
+        final p = RexPalette.of(context);
+        if (item == null || server == null) {
+          return EmbyPageShell(
+            title: '正在播放',
+            body: Center(
+              child: Text(
+                '没有正在播放的内容',
+                style: RexText.body.copyWith(color: p.inkSecondary),
+              ),
+            ),
+          );
+        }
+        final total = engine.duration > Duration.zero
+            ? engine.duration
+            : (item.runTime ?? Duration.zero);
+        final title = switch (engine.mode) {
+          LuAudioMode.music => '正在播放',
+          LuAudioMode.radio => '电台',
+          LuAudioMode.audiobook => '有声书',
+        };
+        return EmbyPageShell(
+          title: title,
+          subtitle: engine.queue.length > 1
+              ? '${engine.index + 1} / ${engine.queue.length}'
+              : null,
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              LuSpace.page,
+              12,
+              LuSpace.page,
+              32,
+            ),
+            children: [
+              Center(
+                child: LuAudioCover(
+                  server: server,
+                  item: item,
+                  size: 240,
+                  radius: 20,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                item.name,
+                textAlign: TextAlign.center,
+                style: RexText.title.copyWith(color: p.inkPrimary),
+              ),
+              if (item.cardSubtitle.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  item.cardSubtitle,
+                  textAlign: TextAlign.center,
+                  style: RexText.body.copyWith(color: p.inkSecondary),
+                ),
+              ],
+              if (embyBadgesFor(item).isNotEmpty) ...[
+                const SizedBox(height: 8),
+                EmbyBadgeRow(
+                  badges: embyBadgesFor(item),
+                  onDark: p.isDark,
+                  maxCount: 5,
+                ),
+              ],
+              if (engine.currentLyric.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  engine.currentLyric,
+                  textAlign: TextAlign.center,
+                  style: RexText.bodyStrong.copyWith(color: p.accent),
+                ),
+              ],
+              if (engine.error.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  engine.error,
+                  textAlign: TextAlign.center,
+                  style: RexText.body.copyWith(color: p.danger),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Slider(
+                value: total.inSeconds <= 0
+                    ? 0
+                    : (engine.position.inSeconds / total.inSeconds).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                onChanged:
+                    total.inSeconds <= 0 || engine.mode == LuAudioMode.radio
+                    ? null
+                    : (value) => engine.seek(
+                        Duration(seconds: (value * total.inSeconds).round()),
+                      ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    luDurationLabel(engine.position).isEmpty
+                        ? '0:00'
+                        : luDurationLabel(engine.position),
+                  ),
+                  Text(
+                    engine.mode == LuAudioMode.radio
+                        ? '直播'
+                        : luDurationLabel(total),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (engine.mode == LuAudioMode.music)
+                    IconButton(
+                      tooltip: '随机播放',
+                      onPressed: engine.toggleShuffle,
+                      icon: Icon(
+                        Icons.shuffle_rounded,
+                        color: engine.shuffle ? p.accent : p.inkTertiary,
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: '上一首',
+                    iconSize: 34,
+                    onPressed: engine.queue.length > 1 ? engine.previous : null,
+                    icon: const Icon(Icons.skip_previous_rounded),
+                  ),
+                  if (engine.mode != LuAudioMode.music)
+                    IconButton(
+                      tooltip: '快退 15 秒',
+                      iconSize: 30,
+                      onPressed: () => engine.seek(
+                        engine.position - const Duration(seconds: 15) <
+                                Duration.zero
+                            ? Duration.zero
+                            : engine.position - const Duration(seconds: 15),
+                      ),
+                      icon: const Icon(Icons.replay_10_rounded),
+                    ),
+                  const SizedBox(width: 6),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      shape: const CircleBorder(),
+                      padding: const EdgeInsets.all(18),
+                    ),
+                    onPressed: engine.loading ? null : engine.togglePlay,
+                    child: engine.loading || engine.buffering
+                        ? const SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            engine.playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 30,
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (engine.mode != LuAudioMode.music)
+                    IconButton(
+                      tooltip: '快进 15 秒',
+                      iconSize: 30,
+                      onPressed: () => engine.seek(
+                        engine.position + const Duration(seconds: 15),
+                      ),
+                      icon: const Icon(Icons.forward_10_rounded),
+                    ),
+                  IconButton(
+                    tooltip: '下一首',
+                    iconSize: 34,
+                    onPressed: engine.queue.length > 1 ? engine.next : null,
+                    icon: const Icon(Icons.skip_next_rounded),
+                  ),
+                  if (engine.mode == LuAudioMode.music)
+                    IconButton(
+                      tooltip: engine.repeat == 2
+                          ? '单曲循环'
+                          : engine.repeat == 1
+                          ? '列表循环'
+                          : '循环关',
+                      onPressed: engine.cycleRepeat,
+                      icon: Icon(
+                        engine.repeat == 2
+                            ? Icons.repeat_one_rounded
+                            : Icons.repeat_rounded,
+                        color: engine.repeat > 0 ? p.accent : p.inkTertiary,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (engine.mode == LuAudioMode.music)
+                    OutlinedButton.icon(
+                      onPressed: engine.toggleFavorite,
+                      icon: Icon(
+                        engine.favoriteIds.contains(item.id)
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 18,
+                        color: engine.favoriteIds.contains(item.id)
+                            ? Colors.redAccent
+                            : null,
+                      ),
+                      label: const Text('喜欢'),
+                    ),
+                  if (engine.mode != LuAudioMode.music) ...[
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        const speeds = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+                        final next =
+                            speeds[(speeds.indexOf(engine.speed) + 1) %
+                                speeds.length];
+                        engine.setSpeed(next);
+                      },
+                      icon: const Icon(Icons.speed_rounded, size: 18),
+                      label: Text('${engine.speed.toStringAsFixed(2)}×'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickSleep(context, engine),
+                      icon: const Icon(Icons.bedtime_outlined, size: 18),
+                      label: Text(
+                        engine.sleepAtTrackEnd
+                            ? '播完停止'
+                            : engine.sleepMinutes > 0
+                            ? '${engine.sleepMinutes} 分钟'
+                            : '睡眠定时',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (engine.lyrics.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Text(
+                  '歌词',
+                  style: RexText.headline.copyWith(color: p.inkPrimary),
+                ),
+                const SizedBox(height: 8),
+                for (final line in engine.lyrics)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      line.text,
+                      style: RexText.body.copyWith(
+                        color: line.text == engine.currentLyric
+                            ? p.accent
+                            : p.inkSecondary,
+                        fontWeight: line.text == engine.currentLyric
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+              ],
+              if (engine.chapters.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Text(
+                  '章节',
+                  style: RexText.headline.copyWith(color: p.inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                for (final chapter in engine.chapters)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.bookmark_outline_rounded,
+                      size: 20,
+                      color: p.inkTertiary,
+                    ),
+                    title: Text(
+                      chapter.name,
+                      style: RexText.body.copyWith(color: p.inkPrimary),
+                    ),
+                    trailing: Text(
+                      luDurationLabel(chapter.start),
+                      style: RexText.caption.copyWith(color: p.inkTertiary),
+                    ),
+                    onTap: () => engine.seek(chapter.start),
+                  ),
+              ],
+              if (engine.queue.length > 1) ...[
+                const SizedBox(height: 24),
+                Text(
+                  engine.mode == LuAudioMode.radio ? '电台列表' : '播放队列',
+                  style: RexText.headline.copyWith(color: p.inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                for (var i = 0; i < engine.queue.length; i++)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      i == engine.index
+                          ? Icons.equalizer_rounded
+                          : Icons.music_note_outlined,
+                      size: 20,
+                      color: i == engine.index ? p.accent : p.inkTertiary,
+                    ),
+                    title: Text(
+                      engine.queue[i].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RexText.body.copyWith(
+                        color: i == engine.index ? p.accent : p.inkPrimary,
+                      ),
+                    ),
+                    subtitle: engine.queue[i].cardSubtitle.isEmpty
+                        ? null
+                        : Text(
+                            engine.queue[i].cardSubtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                    trailing: Text(
+                      luDurationLabel(engine.queue[i].runTime),
+                      style: RexText.caption.copyWith(color: p.inkTertiary),
+                    ),
+                    onTap: () => engine.jumpTo(i),
+                  ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickSleep(BuildContext context, LuAudioEngine engine) async {
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('睡眠定时')),
+            for (final minutes in [0, 15, 30, 45, 60])
+              ListTile(
+                leading: Icon(
+                  minutes == 0
+                      ? Icons.timer_off_outlined
+                      : Icons.timer_outlined,
+                ),
+                title: Text(minutes == 0 ? '关闭' : '$minutes 分钟后停止'),
+                trailing:
+                    engine.sleepMinutes == minutes && !engine.sleepAtTrackEnd
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.of(sheetContext).pop(minutes),
+              ),
+            ListTile(
+              leading: const Icon(Icons.skip_next_outlined),
+              title: const Text('播完当前停止'),
+              trailing: engine.sleepAtTrackEnd
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () => Navigator.of(sheetContext).pop(-1),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    if (choice == -1) {
+      engine.setSleep(0, atTrackEnd: true);
+    } else {
+      engine.setSleep(choice);
+    }
+  }
+}

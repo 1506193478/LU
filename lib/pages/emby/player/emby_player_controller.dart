@@ -61,13 +61,12 @@ class EmbySubtitleSettings {
     double? verticalOffset,
     double? scale,
     double? opacity,
-  }) =>
-      EmbySubtitleSettings(
-        delay: delay ?? this.delay,
-        verticalOffset: verticalOffset ?? this.verticalOffset,
-        scale: scale ?? this.scale,
-        opacity: opacity ?? this.opacity,
-      );
+  }) => EmbySubtitleSettings(
+    delay: delay ?? this.delay,
+    verticalOffset: verticalOffset ?? this.verticalOffset,
+    scale: scale ?? this.scale,
+    opacity: opacity ?? this.opacity,
+  );
 }
 
 /// Emby 专用播放器。
@@ -101,6 +100,7 @@ class EmbyPlayerController extends ChangeNotifier {
   String _url = '';
   bool _isHls = false;
   String? _mediaSourceId;
+  String? _liveStreamId;
   int _index = 0;
 
   bool _disposed = false;
@@ -194,9 +194,9 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// PiP 的 AVURLAsset 请求头，与 mpv 起播时同一套鉴权。
   Map<String, String> get pipHeaders => {
-        'X-Emby-Token': launch.server.accessToken,
-        'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
-      };
+    'X-Emby-Token': launch.server.accessToken,
+    'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
+  };
 
   // ------------------------------------------------------------ 可观察状态
 
@@ -279,7 +279,8 @@ class EmbyPlayerController extends ChangeNotifier {
     final s = item.parentIndexNumber;
     final e = item.indexNumber;
     if (s == null || e == null) return '';
-    return 'S${s.toString().padLeft(2, '0')}E${e.toString().padLeft(2, '0')}';  }
+    return 'S${s.toString().padLeft(2, '0')}E${e.toString().padLeft(2, '0')}';
+  }
 
   List<AudioTrack> audioTracks = const [];
 
@@ -308,10 +309,10 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// 面板上要展示的全部字幕轨：Emby 的在前（更全），用户导入的和容器内的在后。
   List<SubtitleTrack> get allSubtitleTracks => [
-        ...embySubtitleTracks,
-        ...importedSubtitleTracks,
-        ...subtitleTracks,
-      ];
+    ...embySubtitleTracks,
+    ...importedSubtitleTracks,
+    ...subtitleTracks,
+  ];
   AudioTrack? currentAudio;
   SubtitleTrack? currentSubtitle;
 
@@ -379,7 +380,8 @@ class EmbyPlayerController extends ChangeNotifier {
     // 解析地址和拆除旧引擎并行：旧逻辑先等旧引擎停完（里面还有一次
     // 进度上报的网络请求）才开始问 PlaybackInfo，串行白等。
     // 解析不碰控制器状态，与拆除互不影响。
-    final resolutionFuture = isDirectUrl
+    final isLiveChannel = launch.isLive && item.isLiveChannel && !isDirectUrl;
+    final resolutionFuture = isDirectUrl || isLiveChannel
         ? null
         : EmbyStreamResolver.resolve(
             client: _client,
@@ -397,7 +399,44 @@ class EmbyPlayerController extends ChangeNotifier {
     if (_disposed || serial != _openSerial) return;
 
     var isHls = false;
-    if (isDirectUrl) {
+    if (isLiveChannel) {
+      // 直播换台：关上一路调谐器，开新频道流。
+      final previousLiveStreamId = _liveStreamId;
+      _liveStreamId = null;
+      if (previousLiveStreamId != null) {
+        unawaited(_client.closeLiveStream(previousLiveStreamId));
+      }
+      try {
+        final stream = await _client.openLiveStream(
+          userId: launch.server.userId,
+          channelId: item.id,
+        );
+        if (_disposed || serial != _openSerial) {
+          unawaited(_client.closeLiveStream(stream.liveStreamId));
+          return;
+        }
+        _liveStreamId = stream.liveStreamId;
+        _mediaSourceId = stream.mediaSourceId;
+        _url = stream.url;
+        _isHls = true;
+        isHls = true;
+        streamModeLabel = '直播';
+        chapters = const [];
+        embySubtitleTracks = const [];
+        embySubtitleStreams = const [];
+        importedSubtitleTracks = const [];
+        _introStart = null;
+        _introEnd = null;
+        _outroStart = null;
+      } catch (e) {
+        KazumiLogger().w('Emby live open failed', error: e);
+        if (_disposed || serial != _openSerial) return;
+        loading = false;
+        error = '直播打开失败，请检查直播源后重试';
+        _notify();
+        return;
+      }
+    } else if (isDirectUrl) {
       _url = direct;
       _isHls = direct.toLowerCase().contains('.m3u8');
       isHls = _isHls;
@@ -454,15 +493,14 @@ class EmbyPlayerController extends ChangeNotifier {
 
       // 外挂 / 内封字幕全部做成 URI 轨，选谁就把谁挂到引擎上。
       embySubtitleStreams = [
-        for (final s in source?.subtitleStreams ?? const <EmbyMediaStream>[])
-          s,
+        for (final s in source?.subtitleStreams ?? const <EmbyMediaStream>[]) s,
       ];
       embySubtitleTracks = _buildSubtitleTracks(item.id, embySubtitleStreams);
       importedSubtitleTracks = const [];
     }
 
     // 服务端记着上次看到哪，直接接着播。
-    final startAt = item.resumePosition?.inSeconds ?? 0;
+    final startAt = launch.isLive ? 0 : (item.resumePosition?.inSeconds ?? 0);
 
     final player = await playback.createVideoController(
       {
@@ -473,8 +511,7 @@ class EmbyPlayerController extends ChangeNotifier {
       false,
       canInstall: () => !_disposed && serial == _openSerial,
       offset: startAt,
-      videoSourceFormat:
-          isHls ? VideoSourceFormat.hls : VideoSourceFormat.auto,
+      videoSourceFormat: isHls ? VideoSourceFormat.hls : VideoSourceFormat.auto,
     );
     if (_disposed || serial != _openSerial) return;
     KazumiLogger().i(
@@ -527,15 +564,13 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// 预热下一集的 PlaybackInfo 进客户端缓存（60 秒 TTL）。
   void _prewarmNextEpisode() {
+    if (launch.isLive) return;
     if (!hasNext || _prewarmedNextForIndex == _index) return;
     final next = launch.episodes[_index + 1];
     final direct = next.directUrl;
     if (direct != null && direct.isNotEmpty) return;
     _prewarmedNextForIndex = _index;
-    _client.prefetchPlaybackInfo(
-      itemId: next.id,
-      userId: launch.server.userId,
-    );
+    _client.prefetchPlaybackInfo(itemId: next.id, userId: launch.server.userId);
   }
 
   /// 起播相关的 mpv 属性。引擎 open 之后写也生效（缓存策略类属性），
@@ -711,7 +746,8 @@ class EmbyPlayerController extends ChangeNotifier {
       case EmbyPlaybackMode.playlistLoop:
         if (hasNext) return _index + 1;
         // 顺序播到末尾：列表循环回头，其余停下。
-        return playbackMode == EmbyPlaybackMode.playlistLoop && launch.episodes.length > 1
+        return playbackMode == EmbyPlaybackMode.playlistLoop &&
+                launch.episodes.length > 1
             ? 0
             : null;
       case EmbyPlaybackMode.shuffle:
@@ -869,7 +905,9 @@ class EmbyPlayerController extends ChangeNotifier {
   }
 
   /// 字幕搜索：问服务端有哪些字幕可下（服务器上要配好 OpenSubtitles 之类的插件）。
-  Future<List<EmbyRemoteSubtitle>> searchRemoteSubtitles(String language) async {
+  Future<List<EmbyRemoteSubtitle>> searchRemoteSubtitles(
+    String language,
+  ) async {
     final item = current;
     if (item == null) return const [];
     return _client.searchRemoteSubtitles(
@@ -903,22 +941,21 @@ class EmbyPlayerController extends ChangeNotifier {
   List<SubtitleTrack> _buildSubtitleTracks(
     String itemId,
     List<EmbyMediaStream> streams,
-  ) =>
-      [
-        for (final s in streams)
-          SubtitleTrack.uri(
-            embySubtitleUrl(
-              serverUrl: launch.server.url,
-              itemId: itemId,
-              index: s.index,
-              mediaSourceId: _mediaSourceId,
-              codec: s.codec,
-              accessToken: launch.server.accessToken,
-            ),
-            title: s.label,
-            language: s.language.isEmpty ? null : s.language,
-          ),
-      ];
+  ) => [
+    for (final s in streams)
+      SubtitleTrack.uri(
+        embySubtitleUrl(
+          serverUrl: launch.server.url,
+          itemId: itemId,
+          index: s.index,
+          mediaSourceId: _mediaSourceId,
+          codec: s.codec,
+          accessToken: launch.server.accessToken,
+        ),
+        title: s.label,
+        language: s.language.isEmpty ? null : s.language,
+      ),
+  ];
 
   /// 副字幕：media_kit 一次只能渲染一路内封字幕，所以副轨只记下来，
   /// 供「双字幕」开关将来做叠加渲染时用，不直接塞给引擎。
@@ -984,12 +1021,16 @@ class EmbyPlayerController extends ChangeNotifier {
     if (platform is! NativePlayer) return;
     final s = subtitleSettings;
     unawaited(platform.setProperty('sub-delay', s.delay.toStringAsFixed(2)));
-    unawaited(platform.setProperty(
-      'sub-pos',
-      (100 - s.verticalOffset).clamp(0, 150).toStringAsFixed(1),
-    ));
+    unawaited(
+      platform.setProperty(
+        'sub-pos',
+        (100 - s.verticalOffset).clamp(0, 150).toStringAsFixed(1),
+      ),
+    );
     unawaited(platform.setProperty('sub-scale', s.scale.toStringAsFixed(2)));
-    unawaited(platform.setProperty('sub-opacity', s.opacity.toStringAsFixed(2)));
+    unawaited(
+      platform.setProperty('sub-opacity', s.opacity.toStringAsFixed(2)),
+    );
   }
 
   // ------------------------------------------------------------ 片头片尾
@@ -1172,11 +1213,13 @@ class EmbyPlayerController extends ChangeNotifier {
     if (playback.mediaPlayer != null) {
       // 进度上报是网络请求，不许挡下一集起播；发出去即可。
       if (reportItem != null && reportSourceId != null) {
-        unawaited(_client.reportPlaybackStopped(
-          itemId: reportItem.id,
-          mediaSourceId: reportSourceId,
-          positionTicks: reportTicks ?? 0,
-        ));
+        unawaited(
+          _client.reportPlaybackStopped(
+            itemId: reportItem.id,
+            mediaSourceId: reportSourceId,
+            positionTicks: reportTicks ?? 0,
+          ),
+        );
       } else {
         unawaited(_reportStopped());
       }
@@ -1206,6 +1249,11 @@ class EmbyPlayerController extends ChangeNotifier {
     _cancelSleepTimer();
     _cancelSubscriptions();
     unawaited(_reportStopped());
+    final liveStreamId = _liveStreamId;
+    _liveStreamId = null;
+    if (liveStreamId != null) {
+      unawaited(_client.closeLiveStream(liveStreamId));
+    }
     unawaited(playback.stop());
     super.dispose();
   }

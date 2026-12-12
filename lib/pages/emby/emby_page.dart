@@ -11,6 +11,8 @@ import 'package:XL/modules/emby/emby_urls.dart';
 import 'package:XL/pages/discover/discover_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
 import 'package:XL/pages/emby/emby_import_panel.dart';
+import 'package:XL/pages/emby/emby_audio_engine.dart';
+import 'package:XL/pages/emby/emby_media_dedicated.dart';
 import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_qr_scan_page.dart';
 import 'package:XL/pages/emby/emby_server_form_page.dart';
@@ -198,12 +200,10 @@ class _EmbyPageState extends State<EmbyPage> {
     // 直播频道：只有服务器真有直播库 / 频道时首页才出现直播区块。
     // 没开直播（无 Premiere / 无直播源）时接口回空，区块自然不显示。
     var liveChannels = <EmbyItem>[];
-    if (libraries.any((lib) => lib.isLiveTv)) {
-      try {
-        liveChannels = await client.fetchLiveChannels(userId: server.userId);
-      } catch (e) {
-        KazumiLogger().w('Emby home: failed to load live channels', error: e);
-      }
+    try {
+      liveChannels = await client.fetchLiveChannels(userId: server.userId);
+    } catch (e) {
+      KazumiLogger().w('Emby home: failed to load live channels', error: e);
     }
     try {
       latest = await client.fetchLatest(userId: server.userId);
@@ -504,6 +504,12 @@ class _EmbyPageState extends State<EmbyPage> {
           //   · `bottom: 2`：矫枉过正，整条沉到屏幕底，跟底栏完全重合、看不见。
           //
           // 现在 = 底栏上沿 + 6 的缝，落在「继续观看」下面那条空带上。
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: MediaQuery.paddingOf(context).bottom + 48,
+            child: const LuMiniPlayer(),
+          ),
           Positioned(
             left: 0,
             right: 0,
@@ -909,6 +915,18 @@ class _HomeBody extends StatelessWidget {
               ),
             ),
           ),
+          // 资源胶囊：服务器检索到直播/音乐/电台/有声才出现对应入口；
+          // 普通影视服务器整条不渲染，只显示首页。
+          SliverToBoxAdapter(
+            child: LuMediaCapsule(
+              server: server,
+              availability: LuMediaAvailability.detect(
+                libraries: data.libraries,
+                liveChannels: data.liveChannels,
+              ),
+              liveChannels: data.liveChannels,
+            ),
+          ),
           // 自动刮削进度：一条不打扰的小提示，跑完自己消失。
           SliverToBoxAdapter(
             child: ValueListenableBuilder<EmbyScrapeProgress?>(
@@ -982,7 +1000,10 @@ class _HomeBody extends StatelessWidget {
               count: '${data.liveChannels.length}',
               onMore: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => EmbyLiveTvPage(server: server),
+                  builder: (_) => LuLivePage(
+                    server: server,
+                    initialChannels: data.liveChannels,
+                  ),
                 ),
               ),
             ),
