@@ -7,25 +7,20 @@ import 'package:XL/bean/widget/state_presentation.dart';
 import 'package:XL/modules/my/watch_stats.dart';
 import 'package:XL/pages/my/profile_card.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
-import 'package:XL/request/config/api_endpoints.dart';
 import 'package:XL/services/lu_profile.dart';
 import 'package:XL/utils/immersive_theme.dart';
 import 'package:material_new_shapes/material_new_shapes.dart';
 
+/// 「我的」只保留内容类入口；设置类（外观/播放/弹幕/规则/同步/存储/
+/// 关于/代理）统一走 settings 入口进设置首页（番剧/Emby/全局三区），
+/// 不再在「我的」重复一份快捷行。
 enum MyDestination {
-  theme,
-  player,
   timeline,
-  danmaku,
-  rules,
   history,
   downloads,
-  sync,
-  storage,
-  about,
   emby,
-  proxy,
   report,
+  settings,
 }
 
 const _tileRadius = BorderRadius.all(Radius.circular(28));
@@ -108,49 +103,25 @@ class _PreviewSpaceLayout extends StatelessWidget {
               onTap: () => onOpen(MyDestination.downloads),
             ),
             PvRow(
-              icon: Icons.extension_rounded,
+              icon: Icons.bar_chart_rounded,
               iconColor: const Color(0xFFFF9F0A),
-              title: '规则与插件',
-              onTap: () => onOpen(MyDestination.rules),
+              title: '观看年报',
+              subtitle: '今年看了多少',
+              onTap: () => onOpen(MyDestination.report),
               showDivider: false,
             ),
             // 「Emby 媒体库」入口按用户要求去掉了：底栏有 Emby 页签，
             // 这里不必再留一个。
           ],
         ),
-        const PvGroupLabel('通用'),
         PvGroup(
           children: [
             PvRow(
-              icon: Icons.contrast_rounded,
-              iconColor: const Color(0xFF5E5CE6),
-              title: '外观',
-              onTap: () => onOpen(MyDestination.theme),
-            ),
-            PvRow(
-              icon: Icons.public_rounded,
-              iconColor: const Color(0xFF34C759),
-              title: '网络与代理',
-              onTap: () => onOpen(MyDestination.proxy),
-            ),
-            PvRow(
-              icon: Icons.play_circle_rounded,
-              iconColor: const Color(0xFFFF375F),
-              title: '番剧播放设置',
-              onTap: () => onOpen(MyDestination.player),
-            ),
-            PvRow(
-              icon: Icons.subtitles_rounded,
-              iconColor: const Color(0xFF30B0C7),
-              title: '弹幕设置',
-              onTap: () => onOpen(MyDestination.danmaku),
-            ),
-            PvRow(
-              icon: Icons.info_outline_rounded,
+              icon: Icons.settings_rounded,
               iconColor: const Color(0xFF8E8E93),
-              title: '关于',
-              value: ApiEndpoints.version,
-              onTap: () => onOpen(MyDestination.about),
+              title: '设置',
+              subtitle: '番剧 · Emby · 全局',
+              onTap: () => onOpen(MyDestination.settings),
               showDivider: false,
             ),
           ],
@@ -544,7 +515,7 @@ class _WideSpaceLayout extends StatelessWidget {
         ),
         const SizedBox(height: 28),
         _AdaptivePair(
-          first: _RulesTile(onTap: () => onOpen(MyDestination.rules)),
+          first: _TimelineTile(onTap: () => onOpen(MyDestination.timeline)),
           second: _AdaptivePair(
             first: _ToolTile(
               icon: Icons.history_rounded,
@@ -578,50 +549,15 @@ class _WideSpaceLayout extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         _AdaptivePair(
-          first: _TimelineTile(onTap: () => onOpen(MyDestination.timeline)),
+          first: _ToolTile(
+            icon: Icons.settings_rounded,
+            title: '设置',
+            caption: '番剧 · Emby · 全局',
+            color: colors.surfaceContainer,
+            foreground: colors.onSurface,
+            onTap: () => onOpen(MyDestination.settings),
+          ),
           second: const SizedBox.shrink(),
-        ),
-        const SizedBox(height: 12),
-        _AdaptivePair(
-          first: _PreferencesPanel(onOpen: onOpen),
-          second: _AdaptivePair(
-            first: _ToolTile(
-              icon: Icons.cloud_sync_rounded,
-              title: '同步备份',
-              caption: '跨设备同步数据',
-              color: colors.surfaceContainer,
-              foreground: colors.onSurface,
-              onTap: () => onOpen(MyDestination.sync),
-            ),
-            second: _ToolTile(
-              icon: Icons.cleaning_services_rounded,
-              title: '存储管理',
-              caption: '缓存与日志',
-              color: colors.surfaceContainer,
-              foreground: colors.onSurface,
-              onTap: () => onOpen(MyDestination.storage),
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Align(
-          alignment: Alignment.center,
-          child: _ExpressiveAction(
-            color: colors.surfaceContainerLow,
-            foreground: colors.onSurfaceVariant,
-            onTap: () => onOpen(MyDestination.about),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 20),
-                  SizedBox(width: 8),
-                  Flexible(child: Text('关于 LU')),
-                ],
-              ),
-            ),
-          ),
         ),
       ],
     );
@@ -813,62 +749,6 @@ class _SpaceHeading extends StatelessWidget {
   }
 }
 
-class _RulesTile extends StatelessWidget {
-  const _RulesTile({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return _ExpressiveAction(
-      color: colors.primary,
-      foreground: colors.onPrimary,
-      radius: const BorderRadius.only(
-        topLeft: Radius.circular(28),
-        topRight: Radius.circular(64),
-        bottomLeft: Radius.circular(28),
-        bottomRight: Radius.circular(28),
-      ),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('规则设置',
-                      style: text.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: colors.onPrimary)),
-                  const SizedBox(height: 6),
-                  Text('管理番剧来源',
-                      style:
-                          text.bodyMedium?.copyWith(color: colors.onPrimary)),
-                  const SizedBox(height: 20),
-                  _ArrowCue(
-                      color: colors.onPrimary, foreground: colors.primary),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            _ShapeIcon(
-              shape: _SpaceShape.clover,
-              icon: Icons.extension_rounded,
-              size: 80,
-              color: colors.primaryContainer,
-              foreground: colors.onPrimaryContainer,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _ToolTile extends StatelessWidget {
   const _ToolTile({
@@ -924,109 +804,7 @@ class _ToolTile extends StatelessWidget {
   }
 }
 
-class _PreferencesPanel extends StatelessWidget {
-  const _PreferencesPanel({required this.onOpen});
 
-  final ValueChanged<MyDestination> onOpen;
-
-  static const _entries = [
-    ('外观', Icons.palette_rounded, MyDestination.theme),
-    ('播放', Icons.play_circle_rounded, MyDestination.player),
-    ('弹幕', Icons.subtitles_rounded, MyDestination.danmaku),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: _tileRadius,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text('偏好设置',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700, color: colors.onSurface)),
-            ),
-            const SizedBox(height: 16),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < _entries.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 4),
-                    Expanded(child: _button(i)),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _button(int index) {
-    final (label, icon, destination) = _entries[index];
-    return _PreferenceAction(
-      icon: icon,
-      label: label,
-      first: index == 0,
-      last: index == _entries.length - 1,
-      onTap: () => onOpen(destination),
-    );
-  }
-}
-
-class _PreferenceAction extends StatelessWidget {
-  const _PreferenceAction({
-    required this.icon,
-    required this.label,
-    required this.first,
-    required this.last,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool first;
-  final bool last;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return _ExpressiveAction(
-      color: colors.secondaryContainer,
-      foreground: colors.onSecondaryContainer,
-      radius: BorderRadius.horizontal(
-        left: Radius.circular(first ? 24 : 8),
-        right: Radius.circular(last ? 24 : 8),
-      ),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 28),
-            const SizedBox(height: 10),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colors.onSecondaryContainer)),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class MySettingsButton extends StatelessWidget {
   const MySettingsButton({super.key, required this.onTap});
@@ -1054,23 +832,6 @@ class MySettingsButton extends StatelessWidget {
   }
 }
 
-class _ArrowCue extends StatelessWidget {
-  const _ArrowCue({required this.color, required this.foreground});
-
-  final Color color;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-        child: Container(
-          width: 52,
-          height: 32,
-          decoration: BoxDecoration(
-              color: color, borderRadius: BorderRadius.circular(20)),
-          child: Icon(Icons.arrow_forward_rounded, color: foreground, size: 20),
-        ),
-      );
-}
 
 enum _SpaceShape { sun, clover }
 

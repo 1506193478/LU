@@ -8,7 +8,8 @@ import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/logging/logger.dart';
 
-/// 「我的 → 资源模块 → 收藏」：服务端侧 `Filters=IsFavorite` 的条目。
+/// 「Emby 设置 → 资源模块 → Emby 收藏」：服务端侧 `Filters=IsFavorite`
+/// 的条目。与底栏「追番」（番剧收藏）数据不同，命名加 Emby 前缀区分。
 ///
 /// 以前这一行只弹一句「收藏暂未开放」。现在读的是 Emby 自己的收藏标记，
 /// 跟网页端 / 别的客户端完全同步——详情页那颗心点亮之后，这里就有一条。
@@ -122,7 +123,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: Text(
-          '收藏',
+          'Emby 收藏',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -157,7 +158,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '收藏没能拉下来',
+                'Emby 收藏没能拉下来',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -195,7 +196,7 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
                   size: 40, color: PvColors.chev(context)),
               const SizedBox(height: 12),
               Text(
-                '还没有收藏',
+                '还没有 Emby 收藏',
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,

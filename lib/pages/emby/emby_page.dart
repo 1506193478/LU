@@ -381,7 +381,6 @@ class _EmbyPageState extends State<EmbyPage> {
               child: _EmbySubDock(
                 index: _pane,
                 onChanged: _pickPane,
-                onManage: _openServers,
               ),
             ),
           ),
@@ -391,28 +390,27 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 }
 
-/// 二级导航胶囊：首页 / 资源库 / 搜索 / 设置 / 管理。
+/// Emby 区内二级分段导航：首页 / 资源库 / 搜索 / 设置。
 ///
-/// 前四项切页签，「管理」打开服务器管理页（不占页签）。选中指示器是
-/// 一块滑动的透镜：玻璃开时带高光渐变 + 背景模糊，关时是优化实色
-/// 胶囊；滑动走弹簧曲线，文字颜色同步渐变。整条材质跟随总开关。
+/// 与全局底栏刻意区分：更小、更扁、圆角更收（分段控件形态而非第二条
+/// 胶囊底栏），只管 Emby 模块内部切页。原「管理」动作项已移出——服务器
+/// 管理的正式入口在「设置」页签的服务器管理行与设置首页 Emby 枢纽，
+/// 资源库卡片长按保留上下文编辑。选中指示器是滑动透镜：玻璃开时带
+/// 高光渐变 + 背景模糊，关时是优化实色；滑动走弹簧曲线。
 class _EmbySubDock extends StatelessWidget {
   const _EmbySubDock({
     required this.index,
     required this.onChanged,
-    required this.onManage,
   });
 
   final int index;
   final ValueChanged<int> onChanged;
-  final VoidCallback onManage;
 
   static const _items = <(IconData, String)>[
     (Icons.home_rounded, '首页'),
     (Icons.dns_rounded, '资源库'),
     (Icons.search_rounded, '搜索'),
     (Icons.settings_rounded, '设置'),
-    (Icons.tune_rounded, '管理'),
   ];
 
   @override
@@ -420,21 +418,21 @@ class _EmbySubDock extends StatelessWidget {
     final dark = PvColors.isDark(context);
     final reduce = MediaQuery.disableAnimationsOf(context);
     final double maxWidth = MediaQuery.sizeOf(context).width - 24;
-    final double itemWidth = (maxWidth - 6) / _items.length > 66
-        ? 66
-        : (maxWidth - 6) / _items.length;
+    final double itemWidth = (maxWidth - 4) / _items.length > 60
+        ? 60
+        : (maxWidth - 4) / _items.length;
 
     return LuGlassBuilder(
       builder: (context, glass) {
         final Widget dock = Container(
-          padding: const EdgeInsets.all(3),
+          padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
             color: glass.enabled
                 ? (dark
                     ? Colors.black.withValues(alpha: 0.42)
                     : Colors.white.withValues(alpha: 0.58))
                 : (dark ? const Color(0xFF26262C) : Colors.white),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(15),
             border: Border.all(
               color: dark
                   ? Colors.white.withValues(alpha: 0.12)
@@ -443,15 +441,15 @@ class _EmbySubDock extends StatelessWidget {
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.4 : 0.14),
-                blurRadius: 22,
-                offset: const Offset(0, 8),
+                color: Colors.black.withValues(alpha: dark ? 0.32 : 0.10),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
           child: SizedBox(
             width: itemWidth * _items.length,
-            height: 34,
+            height: 30,
             child: Stack(
               children: [
                 // 滑动透镜指示器
@@ -481,7 +479,7 @@ class _EmbySubDock extends StatelessWidget {
                             )
                           : null,
                       color: glass.enabled ? null : PvColors.subCap(context),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: dark
                             ? Colors.white.withValues(alpha: 0.18)
@@ -508,8 +506,7 @@ class _EmbySubDock extends StatelessWidget {
                           icon: _items[i].$1,
                           label: _items[i].$2,
                           selected: i == index,
-                          onTap: () =>
-                              i == _items.length - 1 ? onManage() : onChanged(i),
+                          onTap: () => onChanged(i),
                         ),
                       ),
                   ],
@@ -520,7 +517,7 @@ class _EmbySubDock extends StatelessWidget {
         );
         if (!glass.enabled) return dock;
         return ClipRRect(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(15),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: dock,
@@ -565,13 +562,13 @@ class _SubDockButton extends StatelessWidget {
                   scale: selected ? 1.12 : 1,
                   duration: const Duration(milliseconds: 300),
                   curve: const Cubic(0.34, 1.42, 0.44, 1.0),
-                  child: Icon(icon, size: 14, color: ink),
+                  child: Icon(icon, size: 13, color: ink),
                 ),
                 const SizedBox(width: 4),
                 AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 220),
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     color: ink,
                   ),
@@ -734,7 +731,7 @@ class _HomeBody extends StatelessWidget {
                       embyPagePadding(context) - 6, 10, embyPagePadding(context), 0),
                   child: Row(
                     children: [
-                      _ServerChipWithDrop(server: server, onManage: onOpenServers),
+                      _ServerChipWithDrop(server: server),
                       const Spacer(),
                       _HeartButton(
                         onTap: () => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -857,11 +854,12 @@ class PvSliverHead extends SliverToBoxAdapter {
 }
 
 /// 服务器胶囊 + 页内下拉（预览稿 `.chip2` + `#chipDrop`）。
+/// 服务器 chip 下拉只做切换；管理入口收敛到 Emby 设置页签 /
+/// 设置首页 Emby 枢纽（资源库长按保留上下文编辑）。
 class _ServerChipWithDrop extends StatefulWidget {
-  const _ServerChipWithDrop({required this.server, required this.onManage});
+  const _ServerChipWithDrop({required this.server});
 
   final EmbyServer server;
-  final VoidCallback onManage;
 
   @override
   State<_ServerChipWithDrop> createState() => _ServerChipWithDropState();
@@ -900,8 +898,6 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
               await EmbyService.instance.setActive(server.id);
             },
           ),
-        const PvMenuItem.divider(),
-        PvMenuItem('管理服务器…', onTap: widget.onManage),
       ],
     );
   }

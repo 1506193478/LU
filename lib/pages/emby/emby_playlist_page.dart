@@ -8,7 +8,8 @@ import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/emby_watch_log.dart';
 
-/// 「我的 → 播放列表」：在 Emby 播放器里真正播过的影片记录。
+/// 「Emby 设置 → Emby 观看记录」：在 Emby 播放器里真正播过的影片记录。
+/// 原名「播放列表」与收藏易混，改名与数据来源一致。
 ///
 /// 数据来源是本地播放记录本（[EmbyWatchLog]），不是服务端的播放列表接口，
 /// 因为用户要的就是"播放过的影片记录"。
@@ -81,7 +82,7 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const Text(
-          '播放列表',
+          'Emby 观看记录',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
         centerTitle: true,

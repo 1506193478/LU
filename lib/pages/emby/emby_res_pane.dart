@@ -1697,8 +1697,9 @@ class _LibRow extends StatelessWidget {
 
 /// Emby「我的」页签。
 ///
-/// 按用户要求：删掉了「存储空间」和「观看记录」，「播放列表」接的是真实
-/// 播放记录（在 Emby 播放器里播过的影片），「投屏」调系统自带投屏。
+/// 「Emby 观看记录」接的是真实播放记录（在 Emby 播放器里播过的影片），
+/// 「Emby 收藏」是服务端收藏标记，两者与底栏「追番」番剧收藏互不相同；
+/// 「投屏」调系统自带投屏。
 class EmbyMinePane extends StatefulWidget {
   const EmbyMinePane({super.key, this.libraryCount = 0});
 
@@ -1817,7 +1818,8 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
               PvRow(
                 icon: Icons.playlist_play_rounded,
                 iconColor: const Color(0xFF5E5CE6),
-                title: '播放列表',
+                title: 'Emby 观看记录',
+                subtitle: '在 Emby 播放器里播过的影片',
                 value: _recordCount == 0 ? '暂无' : '$_recordCount 部',
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(
@@ -1829,7 +1831,8 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
               PvRow(
                 icon: Icons.favorite_rounded,
                 iconColor: const Color(0xFFFF375F),
-                title: '收藏',
+                title: 'Emby 收藏',
+                subtitle: '当前服务器上标记收藏的影片',
                 value: _favoriteCount == 0 ? null : '$_favoriteCount 部',
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(

@@ -4,7 +4,6 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/emby_detail_page.dart';
 import 'package:XL/pages/emby/emby_library_page.dart';
 import 'package:XL/pages/emby/emby_page.dart';
-import 'package:XL/pages/emby/emby_search_page.dart';
 import 'package:XL/pages/emby/emby_server_page.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_page.dart';
@@ -41,10 +40,6 @@ final embyModule = createModule(
           }
           return EmbyDetailPage(item: args);
         },
-      )
-      ..route(
-        '/search',
-        child: (context, state) => const EmbySearchPage(),
       )
       ..route(
         '/player',

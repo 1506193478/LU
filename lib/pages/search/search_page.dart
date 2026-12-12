@@ -17,12 +17,10 @@ import 'package:XL/bean/widget/state_presentation.dart';
 import 'package:XL/modules/bangumi/bangumi_item.dart';
 import 'package:XL/modules/download/download_module.dart';
 import 'package:XL/modules/emby/emby_models.dart';
-import 'package:XL/modules/emby/emby_urls.dart';
 import 'package:XL/modules/search/search_config.dart';
 import 'package:XL/pages/download/download_controller.dart';
 import 'package:XL/pages/emby/emby_detail_page.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
-import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/pages/search/aggregate_search_view.dart';
 import 'package:XL/pages/search/search_controller.dart';
@@ -59,10 +57,8 @@ class _SearchPageState extends State<SearchPage> {
   String? _submittedQuery;
   bool _managingHistory = false;
 
-  // ---------------------------------------------------------- 聚合搜索
-  // 搜索原来只搜插件源（番剧），Emby 库里的和已经下载的在搜索结果里完全
-  // 不存在 —— 一部番明明下过了，搜出来还是让你再挑一遍源。
-  final List<EmbyItem> _embyHits = <EmbyItem>[];
+  // 番剧模式只附带「已下载」命中（本地独有信息）；Emby 结果不再在这里
+  // 重复出现——搜当前服务器走 Emby 内搜索页签，跨服跨源走聚合模式。
   final List<DownloadRecord> _downloadHits = <DownloadRecord>[];
   int _othersToken = 0;
 
@@ -127,8 +123,7 @@ class _SearchPageState extends State<SearchPage> {
     // _writeInput 会触发 onChanged 并排一次联想请求，这里立刻取消掉。
     _controller.clearSuggestions();
     setState(() => _submittedQuery = query);
-    // 番剧源和「其他来源」并行发：Emby / 本地库都是本地或局域网请求，
-    // 不该让它们拖慢主列表。
+    // 已下载命中是纯本地过滤，并行发不拖慢主列表。
     _loadOtherSources(SearchParser(query).toFilterState().keyword);
     final request = _controller.searchBangumi(query, type: 'init');
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -154,17 +149,13 @@ class _SearchPageState extends State<SearchPage> {
     if (query != null) _controller.searchBangumi(query);
   }
 
-  /// 并行去 Emby 和本地已下载里找同一个关键词。
-  ///
-  /// 两路都做成「失败就当没有」，任何一路挂掉都不能影响搜索结果本身 ——
-  /// 这个功能是附加信息，不是主路径。
+  /// 在本地已下载里找同一个关键词（附加信息，失败就当没有）。
   Future<void> _loadOtherSources(String keyword) async {
     final String q = keyword.trim().toLowerCase();
     final int token = ++_othersToken;
     if (q.isEmpty) {
       if (!mounted) return;
       setState(() {
-        _embyHits.clear();
         _downloadHits.clear();
       });
       return;
@@ -186,29 +177,8 @@ class _SearchPageState extends State<SearchPage> {
       // 下载控制器没初始化也不影响搜索。
     }
 
-    // Emby 只搜当前服务器：跨服搜一遍要等好几秒，搜索结果里挂个一直转圈
-    // 的区块比没有更难受。
-    List<EmbyItem> emby = const <EmbyItem>[];
-    try {
-      final EmbyService service = EmbyService.instance;
-      final EmbyServer? active = service.activeServer;
-      if (active != null) {
-        emby = await service.clientFor(active).search(
-              userId: active.userId,
-              keyword: keyword.trim(),
-              limit: 20,
-              includeItemTypes: 'Movie,Series,BoxSet,Video',
-            );
-      }
-    } catch (_) {
-      emby = const <EmbyItem>[];
-    }
-
     if (!mounted || token != _othersToken) return;
     setState(() {
-      _embyHits
-        ..clear()
-        ..addAll(emby.where((EmbyItem item) => !item.isEpisode).take(12));
       _downloadHits
         ..clear()
         ..addAll(local.take(6));
@@ -316,8 +286,8 @@ class _SearchPageState extends State<SearchPage> {
         borderRadius: BorderRadius.circular(11),
       ),
       child: Row(children: [
-        segment('番剧', false),
-        segment('聚合 · 全部来源', true),
+        segment('番剧搜索', false),
+        segment('聚合搜索 · 全部来源', true),
       ]),
     );
   }
@@ -354,7 +324,6 @@ class _SearchPageState extends State<SearchPage> {
     setState(() {
       _submittedQuery = null;
       _managingHistory = false;
-      _embyHits.clear();
       _downloadHits.clear();
       _aggregateGroups.clear();
       _aggregateRunning = false;
@@ -576,15 +545,7 @@ class _SearchPageState extends State<SearchPage> {
     final summary = _filterSummary(submitted);
 
     return [
-      // 「其他来源」放在番剧源上面：已经下过的、Emby 里有的，往往比再去
-      // 挑一个插件源更快。没有命中就整块不出现。
-      if (_embyHits.isNotEmpty)
-        SliverToBoxAdapter(
-          child: _EmbyHitsSection(
-            items: _embyHits,
-            onTap: _openEmbyItem,
-          ),
-        ),
+      // 已下载命中放在番剧源上面：下过的不必再挑源。Emby 结果见聚合模式。
       if (_downloadHits.isNotEmpty)
         SliverToBoxAdapter(
           child: _DownloadHitsSection(
@@ -779,86 +740,6 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-/// 搜索结果里的「Emby 库」横向条。
-class _EmbyHitsSection extends StatelessWidget {
-  const _EmbyHitsSection({required this.items, required this.onTap});
-
-  final List<EmbyItem> items;
-  final ValueChanged<EmbyItem> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final EmbyServer? server = EmbyService.instance.activeServer;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        PvSectionHead('Emby 库', count: '${items.length}', topPadding: 4),
-        SizedBox(
-          height: 150,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (BuildContext context, int i) {
-              final EmbyItem item = items[i];
-              final String url = server == null
-                  ? ''
-                  : embyImageUrl(
-                      serverUrl: server.url,
-                      itemId: item.id,
-                      accessToken: server.accessToken,
-                      maxHeight: 400,
-                      tag: item.primaryImageTag,
-                    );
-              return GestureDetector(
-                onTap: () => onTap(item),
-                behavior: HitTestBehavior.opaque,
-                child: SizedBox(
-                  width: 88,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SizedBox(
-                          width: 88,
-                          height: 116,
-                          child: url.isEmpty
-                              ? Container(
-                                  color: PvColors.searchFill(context),
-                                  child: Icon(Icons.movie_outlined,
-                                      size: 22, color: PvColors.ink3(context)),
-                                )
-                              : EmbyImage(
-                                  url: url,
-                                  headers: embyAuthHeaders(server),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: PvColors.ink(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 4),
-      ],
-    );
-  }
-}
 
 /// 搜索结果里的「已下载」区块。
 class _DownloadHitsSection extends StatelessWidget {

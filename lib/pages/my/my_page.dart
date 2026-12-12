@@ -63,20 +63,15 @@ class _MyPageState extends State<MyPage> {
       );
       return;
     }
+    // 设置类入口已收敛：统一进设置首页（番剧/Emby/全局三区），
+    // 「我的」不再重复列外观/播放/弹幕/规则/同步/存储/关于/代理。
     context.pushNamed(switch (destination) {
-        MyDestination.theme => '/settings/theme',
-        MyDestination.player => '/settings/player',
-        MyDestination.danmaku => '/settings/danmaku/',
-        MyDestination.rules => '/settings/plugin/',
         MyDestination.history => '/settings/history/',
         MyDestination.downloads => '/settings/download/',
-        MyDestination.sync => '/settings/sync',
-        MyDestination.storage => '/settings/storage',
-        MyDestination.about => '/settings/about/',
         MyDestination.emby => '/tab/emby/',
-        MyDestination.proxy => '/settings/proxy/',
-        // 上面已经提前 return，这里只是让 switch 穷尽。
+        MyDestination.settings => '/settings/',
         MyDestination.timeline => '/tab/timeline/',
+        // 上面已经提前 return，这里只是让 switch 穷尽。
         MyDestination.report => '/my/',
       });
   }

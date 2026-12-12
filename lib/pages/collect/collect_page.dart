@@ -124,7 +124,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Tooltip(
-              message: '同步收藏',
+              message: '同步番剧收藏',
               child: StateActionButton.tonal(
                 text: '同步',
                 onPressed:
