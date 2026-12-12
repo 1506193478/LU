@@ -426,6 +426,28 @@ class SettingsKeys {
     false,
     group: SettingGroup.theme,
   );
+
+  /// 液态玻璃总开关。键名与提取指南一致；关闭时切到优化实色/毛玻璃
+  /// 材质（同布局），不回退旧 Pv 界面。
+  static const liquidGlassEnabled = SettingKey<bool>(
+    'liquid_glass_enabled',
+    true,
+    group: SettingGroup.theme,
+  );
+
+  /// 毛玻璃强度开关（frost 参数），键名与提取指南一致。
+  static const frostEnabled = SettingKey<bool>(
+    'frostEnabled',
+    false,
+    group: SettingGroup.theme,
+  );
+
+  /// 轮播图作毛玻璃背景，键名与提取指南一致。
+  static const frostedCarousel = SettingKey<bool>(
+    'frostedCarousel',
+    false,
+    group: SettingGroup.theme,
+  );
   static const exitBehavior = SettingKey<int>(
     _SettingBoxKey.exitBehavior,
     2,
@@ -755,6 +777,9 @@ class SettingsKeys {
     framelessWindow,
     useDynamicColor,
     uiAccentMigrated,
+    liquidGlassEnabled,
+    frostEnabled,
+    frostedCarousel,
     exitBehavior,
     playerDebugMode,
     syncPlayEndPoint,

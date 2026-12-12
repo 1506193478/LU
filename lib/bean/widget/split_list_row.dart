@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/utils/motion.dart';
 
-const double splitListOuterRadius = 16;
+const double splitListOuterRadius = 20;
 const double splitListInnerRadius = 4;
 const double splitListRowGap = 4;
 
@@ -27,6 +28,7 @@ class SplitListRow extends StatefulWidget {
     this.bottomRadius = splitListInnerRadius,
     this.pressedRadius = splitListOuterRadius,
     this.onTap,
+    this.surface = true,
   });
 
   final Widget child;
@@ -38,6 +40,9 @@ class SplitListRow extends StatefulWidget {
   /// （圆角突变在粘土材质上会显得像"跳了一下"）。
   final double pressedRadius;
   final VoidCallback? onTap;
+
+  /// 是否自带卡片底。分组内由分组卡统一画材质面，传 false 透出。
+  final bool surface;
 
   /// Forward a child InkWell's onHighlightChanged here.
   static ValueChanged<bool>? pressReporterOf(BuildContext context) {
@@ -84,9 +89,10 @@ class _SplitListRowState extends State<SplitListRow> {
       transform: Matrix4.translationValues(0, _pressed ? 1 : 0, 0),
       transformAlignment: Alignment.center,
       decoration: BoxDecoration(
+        // 未按下透明，透出分组卡的双材质面；按下压深 + 1px 下沉。
         color: _pressed
             ? PvColors.searchFill(context)
-            : PvColors.card(context),
+            : (widget.surface ? PvColors.card(context) : Colors.transparent),
         borderRadius: radius,
       ),
       child: Material(
@@ -130,15 +136,37 @@ class SplitListGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Pv 的分组是一张整卡 + 行间发丝线，不是「一块块粘土砖拼起来」：
-    // 砖块之间的 4px 缝在 Pv 上会读成碎裂，分隔要靠线而不是缝。
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: PvColors.card(context),
-        borderRadius: BorderRadius.circular(outerRadius),
-      ),
-      child: Column(
+    // 双材质分组卡：同圆角、同行高、同发丝线，只换材质。
+    // 玻璃开 = 半透明毛玻璃面 + 高光描边；关 = 优化实色面 + 描边 + 投影。
+    // 不把玻璃控件塞进 GlassContainer（包文档的反模式，会降折射并裁动画），
+    // 所以这里用材质色面承载，开关/底栏等控件各自用真玻璃。
+    return LuGlassBuilder(
+      builder: (context, state) {
+        final dark = PvColors.isDark(context);
+        final card = PvColors.card(context);
+        return Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: state.enabled
+                ? card.withValues(alpha: state.frostEnabled ? 0.78 : 0.88)
+                : card,
+            borderRadius: BorderRadius.circular(outerRadius),
+            border: Border.all(
+              color: state.enabled
+                  ? (dark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : Colors.white.withValues(alpha: 0.65))
+                  : PvColors.hair(context),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.24 : 0.06),
+                blurRadius: state.enabled ? 18 : 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (int i = 0; i < children.length; i++) ...[
@@ -152,11 +180,14 @@ class SplitListGroup extends StatelessWidget {
               topRadius: 0,
               bottomRadius: 0,
               pressedRadius: outerRadius,
+              surface: false,
               child: children[i],
             ),
           ],
-        ],
-      ),
+          ],
+          ),
+        );
+      },
     );
   }
 }

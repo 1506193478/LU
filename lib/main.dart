@@ -23,7 +23,9 @@ import 'package:XL/utils/window_corner.dart';
 import 'package:XL/services/platform/desktop_window_config.dart';
 import 'package:XL/services/platform/webview_feature_service.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/navigation.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -115,16 +117,29 @@ void main() async {
   }
   await MeteredNetworkService.refresh();
   ProxyManager.applyProxy();
+  // 液态玻璃：预热 shader + 读持久化开关。失败不挡启动——
+  // 玻璃组件会走包内的降级路径，关总开关则走优化实色材质。
+  LuLiquidGlass.loadFromStorage();
+  try {
+    await LiquidGlassWidgets.initialize();
+  } catch (e) {
+    debugPrint('Liquid glass initialization failed: $e');
+  }
   runApp(
-    ModularApp(
-      module: appModule,
-      navigatorKey: rootNavigatorKey,
-      navigatorObservers: [KazumiDialog.observer, rootRouteObserver],
-      defaultTransition: TransitionType.material,
-      provide: (scoped) {
-        scoped.addChangeNotifier<ThemeProvider>(ThemeProvider.new);
-      },
-      child: const AppWidget(),
+    LiquidGlassWidgets.wrap(
+      adaptiveQuality: true,
+      theme: const GlassThemeData.ios27(),
+      brightnessResolver: Theme.maybeBrightnessOf,
+      child: ModularApp(
+        module: appModule,
+        navigatorKey: rootNavigatorKey,
+        navigatorObservers: [KazumiDialog.observer, rootRouteObserver],
+        defaultTransition: TransitionType.material,
+        provide: (scoped) {
+          scoped.addChangeNotifier<ThemeProvider>(ThemeProvider.new);
+        },
+        child: const AppWidget(),
+      ),
     ),
   );
 }

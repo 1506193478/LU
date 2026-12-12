@@ -5,6 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/utils/motion.dart';
 
 BoxConstraints _adaptiveBottomSheetConstraints(
@@ -50,6 +53,28 @@ Future<T?> showAdaptiveBottomSheet<T>({
   bool useRootNavigator = false,
   RouteSettings? routeSettings,
 }) {
+  // 双材质弹层：液态玻璃开走 GlassModalSheet，关走下方优化实色弹层，
+  // 同高度约束、同抓手位置，只换材质。
+  if (LuLiquidGlass.enabled) {
+    return GlassModalSheet.show<T>(
+      context: context,
+      useRootNavigator: useRootNavigator,
+      routeSettings: routeSettings,
+      halfSize: maxHeightFactor,
+      fullSize: maxHeightFactor,
+      initialState: GlassSheetState.half,
+      settings: LuLiquidGlass.settings,
+      // 播放器弹层浮在视频 platform view 上，避免玻璃体采样不到背景变黑。
+      platformViewBackdrop: true,
+      topBorderRadius: 28,
+      horizontalMargin: 0,
+      bottomMargin: 0,
+      builder: (context) => Material(
+        type: MaterialType.transparency,
+        child: Builder(builder: builder),
+      ),
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
     // A single surface owns the handle and background to avoid a second cap.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/split_list_row.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 
@@ -471,7 +472,9 @@ class SettingsTile<T> extends StatelessWidget {
               ],
               if (_kind == _TileKind.toggle) ...[
                 const SizedBox(width: 12),
-                PvSwitch(
+                // 双材质开关：开 = GlassSwitch，关 = 优化实色开关，
+                // 同尺寸同位置，不回旧 Pv 开关。
+                LuAdaptiveSwitch(
                   value: initialValue ?? false,
                   onChanged: enabled ? (v) => onToggle?.call(v) : (_) {},
                 ),

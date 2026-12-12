@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_cloud_browse_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
 import 'package:XL/pages/emby/emby_favorites_page.dart';
@@ -1093,7 +1094,7 @@ class _PvSwitchRowState extends State<PvSwitchRow> {
       iconColor: widget.iconColor,
       title: widget.title,
       trailing: PvRowTrailing.widget,
-      trailingWidget: PvSwitch(value: value, onChanged: _toggle),
+      trailingWidget: LuAdaptiveSwitch(value: value, onChanged: _toggle),
       showDivider: false,
     );
   }

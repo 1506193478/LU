@@ -6,6 +6,7 @@ import 'package:XL/services/storage/storage.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
 import 'package:XL/bean/settings/theme_provider.dart';
 import 'package:XL/bean/settings/color_type.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/settings/settings_detail_scaffold.dart';
 import 'package:XL/bean/settings/settings_dropdown_tile.dart';
 import 'package:XL/bean/settings/settings_list.dart';
@@ -30,6 +31,9 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
   late bool showWindowButton;
   late bool framelessWindow;
   late bool useSystemFont;
+  late bool liquidGlassEnabled;
+  late bool frostEnabled;
+  late bool frostedCarousel;
   late final ThemeProvider themeProvider;
 
   @override
@@ -42,6 +46,9 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
     showWindowButton = GStorage.getSetting(SettingsKeys.showWindowButton);
     framelessWindow = GStorage.getSetting(SettingsKeys.framelessWindow);
     useSystemFont = GStorage.getSetting(SettingsKeys.useSystemFont);
+    liquidGlassEnabled = LuLiquidGlass.state.value.enabled;
+    frostEnabled = LuLiquidGlass.state.value.frostEnabled;
+    frostedCarousel = LuLiquidGlass.state.value.frostedCarousel;
     themeProvider = context.read<ThemeProvider>();
   }
 
@@ -220,6 +227,46 @@ class _ThemeSettingsPageState extends State<ThemeSettingsPage> {
               ),
             ],
             bottomInfo: Text('动态配色仅支持安卓12及以上和桌面平台'),
+          ),
+          SettingsSection(
+            title: Text('液态玻璃'),
+            tiles: [
+              SettingsTile.switchTile(
+                leading: Icons.blur_on_rounded,
+                onToggle: (value) async {
+                  liquidGlassEnabled = value ?? !liquidGlassEnabled;
+                  await LuLiquidGlass.setEnabled(liquidGlassEnabled);
+                  setState(() {});
+                },
+                title: Text('液态玻璃'),
+                description: Text('关闭后使用优化实色材质，布局不变'),
+                initialValue: liquidGlassEnabled,
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.grain_rounded,
+                enabled: liquidGlassEnabled,
+                onToggle: (value) async {
+                  frostEnabled = value ?? !frostEnabled;
+                  await LuLiquidGlass.setFrostEnabled(frostEnabled);
+                  setState(() {});
+                },
+                title: Text('毛玻璃'),
+                description: Text('增强玻璃的雾面与模糊'),
+                initialValue: frostEnabled,
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.image_rounded,
+                onToggle: (value) async {
+                  frostedCarousel = value ?? !frostedCarousel;
+                  await LuLiquidGlass.setFrostedCarousel(frostedCarousel);
+                  setState(() {});
+                },
+                title: Text('毛玻璃轮播背景'),
+                description: Text('取当前页图片作毛玻璃背景，无图页跟随首页轮播'),
+                initialValue: frostedCarousel,
+              ),
+            ],
+            bottomInfo: Text('低系统版本自动降级为当前最优玻璃效果'),
           ),
           SettingsSection(
             title: Text('显示'),

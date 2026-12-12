@@ -45,6 +45,9 @@ dependencies:
   audio_session: ^0.2.2
   dynamic_color: ^1.9.0
   flutter_displaymode: ^0.6.0
+  # 液态玻璃 / 毛玻璃组件库（与提取指南同版本，MIT）。
+  # 关闭总开关时走优化实色材质，不回退旧 Pv 界面。
+  liquid_glass_widgets: 1.22.0
 
   url_launcher: ^6.3.0
   window_manager: ^0.5.1

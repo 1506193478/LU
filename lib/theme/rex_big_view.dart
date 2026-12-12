@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/clay_neu.dart';
 import 'package:XL/theme/rex_design.dart';
 
@@ -156,6 +157,14 @@ class _RexBigViewCarouselState extends State<RexBigViewCarousel> {
                 ],
               ),
             ),
+          ),
+          // 毛玻璃轮播背景：开启时在图片底部叠渐进模糊，
+          // 玻璃/实色双材质同位置同高度，只换材质。
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: FrostedCarouselOverlay(),
           ),
           Align(
             alignment: Alignment.bottomCenter,

@@ -17,7 +17,7 @@ Pv iOS 白卡），每加一个页面都要重新选一次语言，同一页里�
 | **卡片** | `PvColors.card(context)` + 16 圆角 | 下载卡、历史卡、资源库卡 |
 | **文字** | `PvText.*`（pageTitle 34/w800、section 17/w700、rowTitle 15/w500） | 页内大标题、区块标题、行标题 |
 | **强调与主操作** | `PvColors.blue` / `red` / `green` / `amber*` | 主要按钮、状态点、删除 |
-| **底栏** | `KazumiTabBar`（玻璃胶囊，令牌已对齐 Pv `--dock`） | 全局唯一底栏 |
+| **底栏** | `KazumiTabBar`（双材质胶囊：液态玻璃 `GlassTabBar.bottom` / 优化实色） | 全局唯一底栏 |
 | **按下反馈** | 底色压深 + 1px 下沉，**不用渐变、不用高光边** | 所有可点行 |
 
 只有一种例外：**播放器全屏层继续用自己的深色皮肤**。浮在视频上的控件需要厚实、
@@ -69,7 +69,7 @@ Pv iOS 白卡），每加一个页面都要重新选一次语言，同一页里�
 设置页有二十多个二级页，全部经由 `bean/settings/settings_list.dart` 里的
 `SettingsList / SettingsSection / SettingsTile / SettingsSliderTile /
 SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 内边距 +
-50 行高 + `PvSwitch` + 蓝色对勾），**新加设置项不要自己画卡片**，否则又会
+50 行高 + 双材质开关 `LuAdaptiveSwitch` + 蓝色对勾），**新加设置项不要自己画卡片**，否则又会
 出现「一页里两套材质」。
 
 - 分组标题用 `SettingsSection(title:)`，它已经套好 11.5/w600 的灰标签。
@@ -83,3 +83,40 @@ SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 �
 视频是白卡：`showEmbyPlayerSheet` 会在横屏切到浅色令牌。字幕面板
 （`buildEmbySubtitlePanel`）在横屏下不画标题栏，直接从「主字幕」开始——这是
 唯一一处「长按/点按以外没有关闭按钮」的面板，靠点空白收起。
+
+
+## 八、液态玻璃双材质（liquid_glass_widgets 1.22.0）
+
+组件库用开源包 `liquid_glass_widgets 1.22.0`（MIT），入口在
+`lib/bean/settings/liquid_glass_controller.dart`（`LuLiquidGlass`），
+`main()` 里 `LiquidGlassWidgets.initialize()` 预热 shader，
+`LiquidGlassWidgets.wrap(adaptiveQuality: true, theme: GlassThemeData.ios27())`
+包住应用，低系统/低性能由包的自适应质量自动降级。
+
+三个持久化开关（外观设置 → 液态玻璃，键名与提取指南一致）：
+
+| 键 | 作用 |
+|---|---|
+| `liquid_glass_enabled` | 总开关：液态玻璃 / 优化实色材质 |
+| `frostEnabled` | 毛玻璃强度（frost 14 / blur 10，关则 frost 0 / blur 5） |
+| `frostedCarousel` | 轮播图作毛玻璃背景（`ProgressiveBlur(maxSigma: 18)`） |
+
+**总开关关闭不回退旧 Pv 界面。** 两种模式共用同一套布局、间距、圆角
+（分组卡 20、底栏胶囊、弹层顶圆角 28）和字号，切换的只是材质：
+
+| 表面 | 液态玻璃开 | 关（优化实色/毛玻璃） |
+|---|---|---|
+| 底栏 | `GlassTabBar.bottom` 真折射 + 果冻指示器 | 实色胶囊 + 发丝描边 + 双层投影 + 选中胶囊 + 按压缩放 |
+| 开关 | `GlassSwitch` | 同尺寸实色开关（绿轨 + 白钮 + 投影 + 弹簧滑动） |
+| 分组卡 | 半透明毛玻璃面 + 高光描边 | 实色卡 + 发丝描边 + 柔和投影 |
+| 弹层 | `GlassModalSheet` | 优化实色弹层（同高度约束、同抓手） |
+| 轮播背景 | `ProgressiveBlur` 渐进模糊 | 同位置 BackdropFilter 毛玻璃 + 渐变 |
+
+硬规矩补充：
+
+1. 玻璃控件不要塞进 `GlassContainer`（包文档反模式：降折射、裁果冻动画）；
+   分组卡只用材质色面承载，控件各自用真玻璃。
+2. 新表面先想双材质：同一布局写两种材质，不允许只给玻璃模式做、
+   关掉就变回旧样子。
+3. 播放器全屏层仍是深色例外；浮在视频上的弹层开
+   `platformViewBackdrop`，避免玻璃采样不到背景变黑。
