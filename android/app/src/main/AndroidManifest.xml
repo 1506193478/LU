@@ -44,6 +44,7 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="kazumi" android:host="bangumi"/>
                 <data android:scheme="kazumi" android:host="search"/>
+                <data android:scheme="kazumi" android:host="auth"/>
             </intent-filter>
         </activity>
         <!-- flutter_local_notifications 排期通知接收器 -->

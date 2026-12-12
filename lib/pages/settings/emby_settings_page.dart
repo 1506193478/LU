@@ -75,6 +75,15 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 description: const Text('在 Emby 页签的「资源库」里管理来源'),
                 onPressed: (_) => context.navigate('/tab/emby/'),
               ),
+              SettingsTile(
+                leading: Icons.open_in_browser_rounded,
+                title: const Text('浏览器授权登录'),
+                description: const Text(
+                    'Plex / Jellyfin Quick Connect / 阿里·百度·OneDrive·Dropbox '
+                    '在资源库「添加来源」里点选，应用内打开官网授权后自动返回；'
+                    'Emby 保持手动登录'),
+                onPressed: (_) => context.navigate('/tab/emby/'),
+              ),
             ],
           ),
           SettingsSection(

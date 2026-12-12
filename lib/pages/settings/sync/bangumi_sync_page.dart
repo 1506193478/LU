@@ -7,6 +7,7 @@ import 'package:XL/bean/widget/state_presentation.dart';
 import 'package:XL/bean/widget/tonal_card.dart';
 import 'package:XL/modules/bangumi/sync_priority.dart';
 import 'package:XL/pages/settings/sync/sync_settings_widgets.dart';
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:XL/services/sync/bangumi_sync_service.dart';
 
@@ -21,6 +22,8 @@ class BangumiSyncPage extends StatefulWidget {
 
 class _BangumiSyncPageState extends State<BangumiSyncPage> {
   final _tokenController = TextEditingController();
+  final _clientIdController = TextEditingController();
+  final _clientSecretController = TextEditingController();
   final _bangumi = BangumiSyncService();
   bool _passwordVisible = false;
   _BangumiAction? _action;
@@ -37,11 +40,16 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
     super.initState();
     _tokenController.text =
         GStorage.getSetting(SettingsKeys.bangumiAccessToken);
+    _clientIdController.text = ProviderAuthConfig.clientId('bangumi');
+    _clientSecretController.text =
+        ProviderAuthConfig.clientSecret('bangumi');
   }
 
   @override
   void dispose() {
     _tokenController.dispose();
+    _clientIdController.dispose();
+    _clientSecretController.dispose();
     super.dispose();
   }
 
@@ -105,6 +113,47 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
     if (!opened && mounted) {
       setState(() => _tokenError = '无法打开浏览器，请稍后重试');
     }
+  }
+
+  /// 浏览器 OAuth 登录 Bangumi（番剧设置内）：打开 bgm.tv 官方授权页，
+  /// 回调 kazumi://auth/bangumi 返回后换 token 并验证保存。
+  /// 需 Clara 注册应用填 client_id/secret（见 docs/provider-auth.md）。
+  Future<void> _browserLogin() async {
+    if (_busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _action = _BangumiAction.verify;
+      _tokenError = null;
+      _tokenStatus = '正在打开 Bangumi 授权页…';
+    });
+    try {
+      await ProviderAuthConfig.saveClientId(
+          'bangumi', _clientIdController.text);
+      await ProviderAuthConfig.saveClientSecret(
+          'bangumi', _clientSecretController.text);
+      final token = await ProviderAuth.bangumiBrowserLogin();
+      await _bangumi.saveToken(token);
+      if (mounted) {
+        _tokenController.text =
+            GStorage.getSetting(SettingsKeys.bangumiAccessToken);
+        _tokenStatus = '已连接 ${_bangumi.username}';
+      }
+    } catch (e) {
+      if (mounted) _tokenError = e.toString();
+    } finally {
+      if (mounted) setState(() => _action = null);
+    }
+  }
+
+  Future<void> _logout() async {
+    if (_busy) return;
+    await ProviderAuth.bangumiLogout();
+    if (!mounted) return;
+    setState(() {
+      _tokenController.clear();
+      _tokenStatus = '已退出登录';
+      _tokenError = null;
+    });
   }
 
   Future<void> _sync() async {
@@ -311,9 +360,45 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
               ? _bangumi.username
               : configured
                   ? '已保存授权信息'
-                  : '使用 Access Token 授权'),
+                  : '浏览器授权或 Access Token'),
           children: [
             const SizedBox(height: 12),
+            StateActionButton(
+              onPressed: _busy ? null : _browserLogin,
+              text: '浏览器授权登录 Bangumi',
+              icon: Icons.open_in_browser_rounded,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '点击后在应用内打开 bgm.tv 官方网站登录授权，授权后自动返回。'
+              '需先注册 Bangumi 应用并填入下方 client_id / secret，'
+              '回调地址填 kazumi://auth/bangumi（见 docs/provider-auth.md）。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _clientIdController,
+              enabled: !_busy,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Bangumi client_id',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _clientSecretController,
+              enabled: !_busy,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Bangumi client_secret（只存本机安全存储）',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
             TextField(
               controller: _tokenController,
               enabled: !_busy,
@@ -349,6 +434,12 @@ class _BangumiSyncPageState extends State<BangumiSyncPage> {
               spacing: 12,
               runSpacing: 8,
               children: [
+                if (configured)
+                  TextButton.icon(
+                    onPressed: _busy ? null : _logout,
+                    icon: const Icon(Icons.logout_rounded, size: 18),
+                    label: const Text('退出登录'),
+                  ),
                 TextButton.icon(
                   onPressed: _busy ? null : _getToken,
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),

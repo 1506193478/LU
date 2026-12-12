@@ -301,11 +301,23 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   // ------------------------------------------------------------ 添加来源
 
   Future<void> _openAddMenu() async {
+    // Batch F：除 Emby（手动登录）外，能浏览器授权的都从这里进——
+    // Plex PIN、Jellyfin Quick Connect、网盘 OAuth；123 账号密码、
+    // 115 扫码保持官方接口；飞牛/WebDAV/SMB/FTP 凭据表单。
     const entries = <(String, String, IconData)>[
+      ('Emby', 'emby', Icons.play_circle_outline_rounded),
+      ('Jellyfin', 'jellyfin', Icons.play_circle_outline_rounded),
+      ('Plex（浏览器授权）', 'plex', Icons.open_in_browser_rounded),
+      ('飞牛影视', 'feiniu', Icons.movie_outlined),
+      ('阿里网盘', 'aliyun', Icons.cloud_outlined),
+      ('百度网盘', 'baidu', Icons.cloud_outlined),
+      ('OneDrive', 'onedrive', Icons.cloud_outlined),
+      ('Dropbox', 'dropbox', Icons.cloud_outlined),
+      ('123云盘', '123', Icons.cloud_outlined),
+      ('115网盘', '115', Icons.cloud_outlined),
       ('WebDAV', 'webdav', Icons.cloud_outlined),
       ('SMB', 'smb', Icons.folder_shared_outlined),
       ('FTP', 'ftp', Icons.swap_vert_rounded),
-      ('Emby', 'emby', Icons.play_circle_outline_rounded),
     ];
     await showPvMenu<Object>(
       context: context,

@@ -6,6 +6,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
 import 'package:XL/navigation.dart';
 import 'package:XL/request/apis/bangumi_api.dart';
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:XL/utils/async_session.dart';
 import 'package:XL/utils/device.dart';
@@ -38,6 +39,12 @@ class AppDeepLinks {
   }
 
   void _receive(Uri uri) {
+    // 服务商浏览器授权回调 kazumi://auth/<provider>：交给等待中的
+    // OAuth 流程，不走页面导航。没有等待流程时忽略（过期回调）。
+    if (ProviderAuth.isAuthCallback(uri)) {
+      ProviderAuth.handleCallbackUri(uri);
+      return;
+    }
     final link = KazumiDeepLink.parse(uri);
     if (link == null) return;
     final session = _sessions.begin();

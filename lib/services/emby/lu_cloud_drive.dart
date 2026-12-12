@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/storage/secret_store.dart';
 import 'package:XL/services/storage/settings_keys.dart';
 import 'package:XL/services/storage/storage.dart';
@@ -12,9 +13,11 @@ import 'package:XL/services/storage/storage.dart';
 ///   * 123 云盘：账号密码换 token（`/b/api/user/sign_in`），再列目录 / 取直链
 ///   * 115 网盘：扫码登录（`qrcodeapi.115.com` → `passportapi.115.com`），
 ///     之后用 `webapi.115.com/files` 列目录、`files/download` 取直链
-///   * 阿里 / 百度 / OneDrive / Dropbox：粘贴各家控制台签发的 access token，
-///     直接用 OpenAPI 列目录（这些家的 OAuth 必须带自家注册的 client_id，
-///     没法内置，所以做成"粘贴令牌"这一步，等价于 OAuth 的最后一步）
+///   * 阿里 / 百度 / OneDrive / Dropbox：浏览器 OAuth 授权（Batch F，
+///     见 services/auth/provider_auth.dart），点添加在应用内浏览器打开
+///     官方授权页、回调 kazumi://auth/<type> 返回；需 Clara 注册的
+///     client_id（阿里/OneDrive/Dropbox 走 PKCE 无 secret，百度需
+///     secret）。粘贴令牌保留为高级兜底。
 ///   * 光鸭云盘：没有公开接口，先只存账号，取目录会给出明确提示
 ///
 /// 拿到的直链直接丢给 LU 的播放器（media_kit），不落地、不转码。
@@ -34,11 +37,12 @@ class LuCloudDrive {
 
   static bool isCloudType(String type) => cloudTypes.contains(type);
 
-  /// 授权方式：`password` 账号密码、`qrcode` 扫码、`token` 粘贴令牌、`none` 暂不支持。
+  /// 授权方式：`password` 账号密码、`qrcode` 扫码、`oauth` 浏览器授权
+  /// （粘贴令牌为高级兜底）、`none` 暂不支持。
   static String authMode(String type) => switch (type) {
         '123' => 'password',
         '115' => 'qrcode',
-        'aliyun' || 'baidu' || 'onedrive' || 'dropbox' => 'token',
+        'aliyun' || 'baidu' || 'onedrive' || 'dropbox' => 'oauth',
         _ => 'none',
       };
 
@@ -746,6 +750,8 @@ class LuCloudApi {
     LuCloudAccount a, {
     String parentId = '',
   }) async {
+    // OAuth 账号 token 快过期时先刷新（刷不动保持原样，报错会提示重授权）。
+    a = await ProviderAuth.cloudRefreshIfNeeded(a);
     try {
       switch (a.type) {
         case '123':
@@ -771,6 +777,7 @@ class LuCloudApi {
   }
 
   static Future<String?> playUrl(LuCloudAccount a, LuCloudFile f) async {
+    a = await ProviderAuth.cloudRefreshIfNeeded(a);
     try {
       switch (a.type) {
         case '123':

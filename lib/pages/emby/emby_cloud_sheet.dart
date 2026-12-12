@@ -5,14 +5,17 @@ import 'package:flutter/material.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/emby/lu_cloud_drive.dart';
 
 /// 网盘授权卡片（底部弹出，跟服务器表单同一套壳）。
 ///
-/// 三种授权形态：
+/// 授权形态：
 ///   * 账号密码（123 云盘）—— 直接换 token
 ///   * 扫码（115 网盘）—— 显示官方二维码，2 秒轮询一次
-///   * 粘贴令牌（阿里 / 百度 / OneDrive / Dropbox / 光鸭）—— 存下来直接调 OpenAPI
+///   * 浏览器 OAuth（阿里 / 百度 / OneDrive / Dropbox）—— 点按钮在
+///     应用内浏览器打开官方授权页，授权后自动返回登录成功；粘贴令牌
+///     保留为高级兜底。光鸭无公开接口，只存账号。
 Future<void> showLuCloudSheet(
   BuildContext context, {
   required String type,
@@ -47,6 +50,9 @@ class _CloudSheetState extends State<_CloudSheet> {
   late final TextEditingController _user;
   late final TextEditingController _password;
   late final TextEditingController _token;
+  late final TextEditingController _clientId;
+  late final TextEditingController _clientSecret;
+  bool _showAdvanced = false;
 
   bool _obscure = true;
   bool _busy = false;
@@ -71,6 +77,10 @@ class _CloudSheetState extends State<_CloudSheet> {
     _user = TextEditingController(text: e?.user ?? '');
     _password = TextEditingController();
     _token = TextEditingController(text: e?.token ?? '');
+    _clientId =
+        TextEditingController(text: ProviderAuthConfig.clientId(_type));
+    _clientSecret =
+        TextEditingController(text: ProviderAuthConfig.clientSecret(_type));
     if (_mode == 'qrcode' && e == null) _startQr();
   }
 
@@ -81,6 +91,8 @@ class _CloudSheetState extends State<_CloudSheet> {
     _user.dispose();
     _password.dispose();
     _token.dispose();
+    _clientId.dispose();
+    _clientSecret.dispose();
     super.dispose();
   }
 
@@ -177,9 +189,9 @@ class _CloudSheetState extends State<_CloudSheet> {
             token: scanned.token,
             addedAt: widget.existing?.addedAt ?? scanned.addedAt,
           );
-        case 'token':
+        case 'token' || 'oauth':
           if (_token.text.trim().isEmpty) {
-            throw LuCloudException('请粘贴访问令牌');
+            throw LuCloudException('请先点「浏览器授权登录」，或在高级里粘贴访问令牌');
           }
           account = LuCloudAccount(
             id: widget.existing?.id ?? LuCloudDrive.accountId(_type),
@@ -216,6 +228,56 @@ class _CloudSheetState extends State<_CloudSheet> {
         _message = e is LuCloudException ? e.message : '保存失败：$e';
       });
     }
+  }
+
+  /// 浏览器 OAuth 登录：先把 client_id/secret 存好（secret 进安全存储），
+  /// 再打开官方授权页；成功后账号已落盘，直接关卡片。
+  Future<void> _oauthLogin() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _failed = false;
+      _message = '正在打开${LuCloudDrive.labelOf(_type)}授权页…';
+    });
+    try {
+      await ProviderAuthConfig.saveClientId(_type, _clientId.text);
+      await ProviderAuthConfig.saveClientSecret(_type, _clientSecret.text);
+      final account = await ProviderAuth.cloudBrowserLogin(
+        _type,
+        label: _label.text.trim(),
+        existing: widget.existing,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _message =
+            '登录成功${account.user.isEmpty ? '' : ' · ${account.user}'}';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = true;
+        _message = e.toString();
+      });
+    }
+  }
+
+  /// 退出登录：删账号并清安全存储里的 token/refresh（LuCloudStore.remove）。
+  Future<void> _logout() async {
+    final e = widget.existing;
+    if (e == null) return;
+    setState(() => _busy = true);
+    await LuCloudStore.instance.remove(e.id);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _message = '已退出登录';
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) Navigator.of(context).maybePop();
   }
 
   @override
@@ -329,13 +391,7 @@ class _CloudSheetState extends State<_CloudSheet> {
                   _Hint(dark: dark, text: '登录后拿到的令牌只存在本机，不会上传'),
                 ],
                 if (_mode == 'qrcode') _buildQr(dark),
-                if (_mode == 'token') ...[
-                  _GroupLabel(dark: dark, text: '授权令牌'),
-                  _Group(dark: dark, children: [
-                    _TokenField(dark: dark, controller: _token),
-                  ]),
-                  _Hint(dark: dark, text: LuCloudDrive.tokenHint(_type)),
-                ],
+                if (_mode == 'oauth') ..._buildOAuth(dark),
                 if (_mode == 'none') _Hint(dark: dark, text: '这家没有公开接口，暂时只能保存账号信息。'),
                 if (_message.isNotEmpty)
                   Padding(
@@ -356,6 +412,88 @@ class _CloudSheetState extends State<_CloudSheet> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildOAuth(bool dark) {
+    final e = widget.existing;
+    final needSecret = ProviderAuthConfig.secretRequired.contains(_type);
+    return [
+      _GroupLabel(dark: dark, text: '浏览器授权'),
+      if (e != null && e.token.isNotEmpty)
+        _Hint(
+          dark: dark,
+          text: '已登录${e.user.isEmpty ? '' : ' · ${e.user}'}，可重新授权或退出登录',
+        ),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 50,
+        child: FilledButton.icon(
+          onPressed: _busy ? null : _oauthLogin,
+          icon: const Icon(Icons.open_in_browser_rounded, size: 19),
+          label: Text(e == null ? '浏览器授权登录' : '重新浏览器授权'),
+        ),
+      ),
+      _Hint(
+        dark: dark,
+        text: '点击后在应用内打开${LuCloudDrive.labelOf(_type)}官方网站登录授权，'
+            '授权后自动返回并登录成功。令牌只存在本机安全存储。',
+      ),
+      if (e != null) ...[
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 44,
+          child: OutlinedButton.icon(
+            onPressed: _busy ? null : _logout,
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('退出登录'),
+          ),
+        ),
+      ],
+      _GroupLabel(dark: dark, text: '开发者应用配置'),
+      _Group(dark: dark, children: [
+        _LabeledInput(
+          dark: dark,
+          label: '应用ID',
+          hint: '注册应用后填入',
+          controller: _clientId,
+        ),
+        _LabeledInput(
+          dark: dark,
+          label: '密钥',
+          hint: needSecret ? '必填（官方要求）' : '可选（PKCE 可不填）',
+          controller: _clientSecret,
+          obscure: true,
+        ),
+      ]),
+      _Hint(
+        dark: dark,
+        text: needSecret
+            ? '这家官方 OAuth 必须带 client_secret，secret 只存本机安全存储；'
+                '注册时回调地址填 kazumi://auth/$_type（见 docs/provider-auth.md）。'
+            : '这家支持 PKCE 公共客户端，只填 client_id 即可；注册时回调地址填 '
+                'kazumi://auth/$_type（见 docs/provider-auth.md）。',
+      ),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _showAdvanced = !_showAdvanced),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
+          child: Text(
+            _showAdvanced ? '收起高级：粘贴令牌' : '高级：粘贴令牌（兜底）',
+            style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF007AFF)),
+          ),
+        ),
+      ),
+      if (_showAdvanced) ...[
+        _Group(dark: dark, children: [
+          _TokenField(dark: dark, controller: _token),
+        ]),
+        _Hint(dark: dark, text: LuCloudDrive.tokenHint(_type)),
+      ],
+    ];
   }
 
   Widget _buildQr(bool dark) {

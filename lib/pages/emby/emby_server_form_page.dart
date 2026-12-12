@@ -10,6 +10,8 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/services/auth/plex_jellyfin_auth.dart';
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
 import 'package:XL/services/storage/storage.dart';
 
@@ -23,6 +25,9 @@ import 'package:XL/services/storage/storage.dart';
 ///   FTP：主机 + 路径 + 端口 21
 ///
 /// Emby / Jellyfin 点保存会真的去 `AuthenticateByName`，登不上就不入库。
+/// Batch F：Plex 点「浏览器授权登录」走官方 PIN 流程选服务器入库；
+/// Jellyfin 可走 Quick Connect（应用内浏览器打开服务器 Web 输码）；
+/// 飞牛/WebDAV/SMB/FTP 没有 OAuth 网站，保持凭据表单；Emby 不动。
 Future<LuVaultServer?> showEmbyServerSheet(
   BuildContext context, {
   required String type,
@@ -73,6 +78,8 @@ class _ServerSheetState extends State<_ServerSheet> {
   bool _advanced = false;
   bool _preview = true;
   bool _busy = false;
+  bool _authCancelled = false;
+  String _quickConnectCode = '';
   String _message = '';
   bool _failed = false;
 
@@ -84,16 +91,21 @@ class _ServerSheetState extends State<_ServerSheet> {
     'jellyfin': 8096,
     'smb': 445,
     'ftp': 21,
+    'plex': 32400,
+    'feiniu': 5666,
   };
 
   String get _type => widget.type;
 
   /// 有「路径 / https / 备用线路 / 高级设置」的只有这几类。
   bool get _hasPath => _type != 'smb';
-  bool get _hasHttps => _type == 'emby' || _type == 'jellyfin' || _type == 'webdav';
-  bool get _hasAdvanced => _type == 'emby' || _type == 'jellyfin';
+  bool get _hasHttps =>
+      _type == 'emby' || _type == 'jellyfin' || _type == 'feiniu' || _type == 'webdav';
+  bool get _hasAdvanced =>
+      _type == 'emby' || _type == 'jellyfin' || _type == 'feiniu';
   bool get _hasPreview => _type == 'webdav';
-  bool get _isEmbyLike => _type == 'emby' || _type == 'jellyfin';
+  bool get _isEmbyLike =>
+      _type == 'emby' || _type == 'jellyfin' || _type == 'feiniu';
 
   String get _title => LuVaultServer(id: '', type: _type).typeLabel;
 
@@ -220,6 +232,24 @@ class _ServerSheetState extends State<_ServerSheet> {
       }
     }
 
+    if (_type == 'webdav') {
+      try {
+        await LuWebDavClient(
+          baseUrl: server.baseUrl,
+          user: server.user,
+          password: server.password,
+        ).list('/');
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _failed = true;
+          _message = 'WebDAV 连接校验失败：${e.toString().split('\n').first}';
+        });
+        return;
+      }
+    }
+
     await LuMediaVault.instance.saveServer(server);
 
     if (!mounted) return;
@@ -230,6 +260,151 @@ class _ServerSheetState extends State<_ServerSheet> {
     });
     await Future<void>.delayed(const Duration(milliseconds: 260));
     if (mounted) Navigator.of(context).maybePop(server);
+  }
+
+  /// Plex 浏览器授权：官方 PIN 流程 → 选服务器 → 入库并关卡片。
+  Future<void> _plexBrowserLogin() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _authCancelled = false;
+      _failed = false;
+      _message = '正在打开 Plex 登录页…';
+    });
+    try {
+      final login = await PlexAuth.browserLogin(
+        onStatus: (status) {
+          if (mounted) setState(() => _message = status);
+        },
+        isCancelled: () => _authCancelled,
+      );
+      if (!mounted) return;
+      if (login.servers.isEmpty) {
+        throw ProviderAuthException(
+            'Plex 登录成功（${login.username}），但账号下没有可用的 Plex Media Server');
+      }
+      PlexServerChoice? choice = login.servers.first;
+      if (login.servers.length > 1) {
+        choice = await showModalBottomSheet<PlexServerChoice>(
+          context: context,
+          builder: (sheetContext) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ListTile(title: Text('选择 Plex 服务器')),
+                for (final server in login.servers)
+                  ListTile(
+                    leading: const Icon(Icons.dns_rounded),
+                    title: Text(server.name),
+                    subtitle: Text(
+                        '${server.owned ? '我的服务器' : '共享服务器'} · ${server.bestConnection}'),
+                    onTap: () => Navigator.of(sheetContext).pop(server),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }
+      if (choice == null) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _message = '已取消选择服务器';
+          });
+        }
+        return;
+      }
+      final saved = await PlexAuth.saveServer(login, choice);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = false;
+        _message = 'Plex 登录成功 · ${choice.name}';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (mounted) Navigator.of(context).maybePop(saved);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = true;
+        _message = e.toString();
+      });
+    }
+  }
+
+  /// Jellyfin Quick Connect：需要先填主机地址；码显示在卡片上，
+  /// 同时应用内浏览器打开服务器 Web 端输码授权。
+  Future<void> _jellyfinQuickConnect() async {
+    FocusScope.of(context).unfocus();
+    final host = _host.text.trim();
+    if (host.isEmpty) {
+      setState(() {
+        _failed = true;
+        _message = '请先填 Jellyfin 服务器主机地址，再用 Quick Connect';
+      });
+      return;
+    }
+    final baseUrl = buildBaseUrl(
+      host: host,
+      path: _path.text.trim(),
+      port: int.tryParse(_port.text.trim()) ?? 0,
+      https: _https,
+    );
+    setState(() {
+      _busy = true;
+      _authCancelled = false;
+      _failed = false;
+      _quickConnectCode = '';
+      _message = '正在发起 Quick Connect…';
+    });
+    try {
+      final id = widget.existing?.id ??
+          'vault-${DateTime.now().millisecondsSinceEpoch}';
+      final server = await JellyfinQuickConnect.browserLogin(
+        serverUrl: baseUrl,
+        serverId: id,
+        displayName: _name.text.trim().isEmpty ? 'Jellyfin' : _name.text.trim(),
+        onCode: (code) {
+          if (mounted) {
+            setState(() {
+              _quickConnectCode = code;
+              _message = '在打开的 Jellyfin 页面登录后，'
+                  '到「设置 → Quick Connect」输入这个码：$code';
+            });
+          }
+        },
+        isCancelled: () => _authCancelled,
+      );
+      await LuMediaVault.instance.saveServer(LuVaultServer(
+        id: id,
+        type: 'jellyfin',
+        name: server.name,
+        note: _note.text.trim(),
+        host: host,
+        path: _path.text.trim(),
+        port: int.tryParse(_port.text.trim()) ?? 0,
+        https: _https,
+        user: server.userName,
+        addedAt: DateTime.now().millisecondsSinceEpoch,
+        backupLines: _lines,
+      ));
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = false;
+        _message = 'Jellyfin 登录成功 · ${server.userName}';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = true;
+        _message = e.toString();
+      });
+    }
   }
 
   @override
@@ -275,6 +450,64 @@ class _ServerSheetState extends State<_ServerSheet> {
                     controller: _note,
                   ),
                 ]),
+                if (_type == 'plex') ...[
+                  SheetGroupLabel(dark: dark, text: '浏览器授权'),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : _plexBrowserLogin,
+                      icon: const Icon(Icons.open_in_browser_rounded,
+                          size: 19),
+                      label: const Text('浏览器授权登录 Plex'),
+                    ),
+                  ),
+                  SheetHint(
+                    dark: dark,
+                    text: '点击后在应用内打开 Plex 官方登录页，授权后自动返回，'
+                        '再选择要添加的服务器。无需填主机和密码。',
+                  ),
+                  if (_busy)
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _authCancelled = true),
+                      child: const Text('取消授权'),
+                    ),
+                ],
+                if (_type == 'jellyfin') ...[
+                  SheetGroupLabel(dark: dark, text: '浏览器授权'),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : _jellyfinQuickConnect,
+                      icon: const Icon(Icons.open_in_browser_rounded,
+                          size: 19),
+                      label: const Text('Quick Connect 浏览器授权'),
+                    ),
+                  ),
+                  SheetHint(
+                    dark: dark,
+                    text: _quickConnectCode.isEmpty
+                        ? '先填下方服务器地址，点按钮后在应用内打开服务器 Web 端，'
+                            '登录后输入显示的 6 位码即可；也可继续用账号密码保存。'
+                        : 'Quick Connect 码：$_quickConnectCode'
+                            '（在打开的页面「设置 → Quick Connect」输入）',
+                  ),
+                  if (_busy)
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _authCancelled = true),
+                      child: const Text('取消授权'),
+                    ),
+                ],
+                if (_type == 'feiniu' ||
+                    _type == 'webdav' ||
+                    _type == 'smb' ||
+                    _type == 'ftp')
+                  SheetHint(
+                    dark: dark,
+                    text: '这类服务没有 OAuth 授权网站，使用下方账号密码连接；'
+                        '保存时会校验连通性（Emby/Jellyfin 类）或保存配置。',
+                  ),
                 SheetGroupLabel(dark: dark, text: '服务器地址'),
                 SheetGroup(dark: dark, children: [
                   SheetFieldRow(

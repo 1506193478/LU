@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:XL/modules/collect/collect_sync_merger.dart';
+import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:XL/modules/bangumi/sync_priority.dart';
@@ -67,6 +68,8 @@ class BangumiSyncService extends ChangeNotifier {
     _lastError = null;
     notifyListeners();
     try {
+      // 浏览器 OAuth 登录的 token 快过期时先用 refresh_token 续期。
+      await ProviderAuth.bangumiRefreshIfNeeded();
       final token = _configuredToken;
       final name = await _validateToken(token);
       _verifiedToken = token;
