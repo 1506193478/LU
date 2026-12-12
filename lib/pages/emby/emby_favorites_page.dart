@@ -3,6 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
@@ -103,7 +104,11 @@ class _EmbyFavoritesPageState extends State<EmbyFavoritesPage> {
   }
 
   Future<void> _open(EmbyItem item) async {
-    await context.pushNamed('/emby/detail', arguments: item);
+    // 直播 / 音乐 / 有声书收藏走专用页，其余走影视详情。
+    if (!await openEmbyMediaItem(context, item)) {
+      if (!mounted) return;
+      await context.pushNamed('/emby/detail', arguments: item);
+    }
     // 详情页里可能把心点掉了，回来重新拉一次，别让已经取消的还留在这儿。
     if (mounted) await _load();
   }

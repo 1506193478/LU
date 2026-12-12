@@ -4,6 +4,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:XL/bean/widget/error_widget.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/theme/rex_design.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
@@ -75,6 +76,8 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
   }
 
   Future<void> _reload() async {
+    // 专用页（直播 / 音乐 / 有声书）自己拉数据，这里别白发一次影视请求。
+    if (widget.library.isMediaKindLibrary) return;
     final int seq = ++_requestSeq;
     setState(() {
       _loading = true;
@@ -134,6 +137,11 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     return service.clientFor(server).fetchItemsPage(
           userId: server.userId,
           parentId: widget.library.id,
+          includeItemTypes: widget.library.isPlaylists
+              ? 'Playlist'
+              : widget.library.collectionType == 'boxsets'
+                  ? 'BoxSet'
+                  : 'Series,Movie,Video',
           startIndex: startIndex,
           limit: _pageSize,
           sortBy: _sort.sortBy,
@@ -152,6 +160,14 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    // 直播 / 音乐 / 有声书 / 书籍库有专用页，别再用影视海报墙硬套
+    // （以前这里写死 Series,Movie，这几类库点进来永远是空的）。
+    final library = widget.library;
+    if (library.isLiveTv) return EmbyLiveTvPage(library: library);
+    if (library.isMusic) return EmbyMusicPage(library: library);
+    if (library.isAudiobooks || library.isBooks) {
+      return EmbyAudiobooksPage(library: library);
+    }
     final RexPalette p = RexPalette.of(context);
     return EmbyPageShell(
       title: widget.library.name,
@@ -268,7 +284,12 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
               tag: item.primaryImageTag,
             ),
             headers: embyAuthHeaders(server),
-            onTap: () => context.pushNamed('/emby/detail', arguments: item),
+            onTap: () async {
+              if (!await openEmbyMediaItem(context, item, server: server) &&
+                  context.mounted) {
+                await context.pushNamed('/emby/detail', arguments: item);
+              }
+            },
           );
         },
       ),

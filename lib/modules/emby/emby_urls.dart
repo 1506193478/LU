@@ -69,6 +69,26 @@ String embyBackdropUrl({
   ]);
 }
 
+/// 标题 Logo 图（透明底片名字体图）。详情页 / 首页 hero 当标题用。
+///
+/// 按宽度限尺寸：Logo 是横图，`maxHeight` 会把宽图压得太小。
+/// `tag` 同样要带，命中服务端缓存。
+String embyLogoUrl({
+  required String serverUrl,
+  required String itemId,
+  String? accessToken,
+  int maxWidth = 900,
+  String? tag,
+}) {
+  final base = '$serverUrl/Items/$itemId/Images/Logo';
+  return _withQuery(base, [
+    'maxWidth=$maxWidth',
+    'quality=90',
+    if (tag != null && tag.isNotEmpty) 'tag=$tag',
+    _tokenParam(accessToken),
+  ]);
+}
+
 /// 外挂字幕（含内封轨道的「流式」地址）。
 ///
 /// Emby 的写法是 `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.{ext}`，
@@ -142,4 +162,62 @@ String embyHlsStreamUrl({
     ],
     _tokenParam(accessToken),
   ]);
+}
+
+/// 音频直连地址（歌曲 / 有声书）。
+///
+/// 音频条目不能走 `/Videos/{id}/stream`：Emby/Jellyfin 把音频放在
+/// `/Audio/{id}/stream` 下，喂给影视地址会 404。`static=true` 是原文件
+/// 直出，mpv 自己解（flac / m4b / mp3 都没问题），不让服务端转码。
+String embyAudioStreamUrl({
+  required String serverUrl,
+  required String itemId,
+  String? accessToken,
+  String? mediaSourceId,
+}) {
+  final base = '$serverUrl/Audio/$itemId/stream';
+  return _withQuery(base, [
+    'static=true',
+    _mediaSourceParam(mediaSourceId),
+    _tokenParam(accessToken),
+  ]);
+}
+
+/// 直播 HLS 地址。`liveStreamId` 来自 PlaybackInfo（AutoOpenLiveStream），
+/// 不带它服务端不知道该把哪路调谐器输出推过来，通常直接 400。
+String embyLiveHlsUrl({
+  required String serverUrl,
+  required String itemId,
+  String? accessToken,
+  String? mediaSourceId,
+  String? liveStreamId,
+}) {
+  final base = '$serverUrl/Videos/$itemId/master.m3u8';
+  return _withQuery(base, [
+    _mediaSourceParam(mediaSourceId),
+    if (liveStreamId != null && liveStreamId.isNotEmpty)
+      'LiveStreamId=$liveStreamId',
+    _tokenParam(accessToken),
+  ]);
+}
+
+/// 把 PlaybackInfo 给的相对地址（TranscodingUrl / DirectStreamUrl）
+/// 补成完整地址，并补上 api_key（相对地址里通常已经带了，重复带无害，
+/// 但已带就不重复加）。
+String embyAbsoluteUrl({
+  required String serverUrl,
+  required String relativeOrAbsolute,
+  String? accessToken,
+}) {
+  var url = relativeOrAbsolute.trim();
+  if (url.isEmpty) return '';
+  if (!url.contains('://')) {
+    url = url.startsWith('/') ? '$serverUrl$url' : '$serverUrl/$url';
+  }
+  if (accessToken != null &&
+      accessToken.isNotEmpty &&
+      !url.contains('api_key=')) {
+    url = _withQuery(url, [_tokenParam(accessToken)]);
+  }
+  return url;
 }

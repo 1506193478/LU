@@ -658,6 +658,17 @@ class SettingsKeys {
     false,
     group: SettingGroup.misc,
   );
+
+  /// TMDB API 凭据（发现页用）：v3 API Key 或 v4 Read Access Token
+  /// 都可，客户端按形态自动选 `api_key` 参数 / Bearer 头。
+  /// 入口在 Emby 设置枢纽「发现与 TMDB」区；凭据本身走安全存储
+  /// （见 SecretStore.secretSettingNames），分组放 misc 是为了
+  /// 「重置 Emby 设置」不顺手把发现页的钥匙清掉。
+  static const tmdbApiKey = SettingKey<String>(
+    'tmdbApiKey',
+    '',
+    group: SettingGroup.misc,
+  );
   static const bangumiSyncEnable = SettingKey<bool>(
     _SettingBoxKey.bangumiSyncEnable,
     false,
@@ -852,6 +863,7 @@ class SettingsKeys {
     downloadDirectoryBookmark,
     shortcutDialogShown,
     onboardingCompleted,
+    tmdbApiKey,
     bangumiSyncEnable,
     bangumiAccessToken,
     bangumiSyncPriority,
@@ -875,6 +887,8 @@ class SettingsKeys {
     embyStreamBitrate,
     embySubtitleLanguage,
     embySubtitleDisabledIds,
+    embyAutoScrape,
+    embyAutoScrapeLog,
   ];
 
   /// Emby / Jellyfin 服务器列表，整份 JSON 数组存在这里。
@@ -938,6 +952,25 @@ class SettingsKeys {
   /// 用户往往只想关掉这一集的字幕。
   static const embySubtitleDisabledIds = SettingKey<String>(
     _SettingBoxKey.embySubtitleDisabledIds,
+    '',
+    group: SettingGroup.emby,
+  );
+
+  /// 进入 Emby 首页时自动补全缺失的海报 / Logo / 简介（自动刮削）。
+  ///
+  /// 默认开：只有服务器管理员账号才会真的触发刷新，且单次有上限、
+  /// 同一条目一天最多刷一次（见 `EmbyAutoScrape`），不会把服务端
+  /// 打满。非管理员账号自动跳过，这个开关对他们没有实际效果。
+  static const embyAutoScrape = SettingKey<bool>(
+    _SettingBoxKey.embyAutoScrape,
+    true,
+    group: SettingGroup.emby,
+  );
+
+  /// 自动刮削的去重记录：JSON，`服务器id:条目id -> yyyy-MM-dd`。
+  /// 同一条目一天最多触发一次刷新，避免每次进首页都重复刮。
+  static const embyAutoScrapeLog = SettingKey<String>(
+    _SettingBoxKey.embyAutoScrapeLog,
     '',
     group: SettingGroup.emby,
   );
@@ -1056,5 +1089,7 @@ class _SettingBoxKey {
       embyStreamMode = 'embyStreamMode',
       embyStreamBitrate = 'embyStreamBitrate',
       embySubtitleLanguage = 'embySubtitleLanguage',
-      embySubtitleDisabledIds = 'embySubtitleDisabledIds';
+      embySubtitleDisabledIds = 'embySubtitleDisabledIds',
+      embyAutoScrape = 'embyAutoScrape',
+      embyAutoScrapeLog = 'embyAutoScrapeLog';
 }

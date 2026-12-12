@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
@@ -145,13 +146,33 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     final service = EmbyService.instance;
     final lists = await Future.wait(targets.map((s) async {
       try {
-        return await service.clientFor(s).search(
-              userId: s.userId,
-              keyword: keyword,
-              includeItemTypes: includeEpisodes
-                  ? 'Movie,Series,BoxSet,Video,Episode'
-                  : 'Movie,Series,BoxSet,Video',
-            );
+        final client = service.clientFor(s);
+        final items = await client.search(
+          userId: s.userId,
+          keyword: keyword,
+          includeItemTypes: includeEpisodes
+              ? 'Movie,Series,BoxSet,Video,Episode,TvChannel,MusicAlbum,'
+                  'MusicArtist,Audio,AudioBook,Playlist'
+              : 'Movie,Series,BoxSet,Video,TvChannel,MusicAlbum,'
+                  'MusicArtist,Audio,AudioBook,Playlist',
+        );
+        // Items 搜索在不少服务端上搜不到直播频道（频道不在媒体库树里），
+        // 单独拉频道表按名字过滤补上。没开直播时这里回空，不报错。
+        var channels = <EmbyItem>[];
+        try {
+          final all = await client.fetchLiveChannels(userId: s.userId);
+          final needle = keyword.toLowerCase();
+          channels = [
+            for (final channel in all)
+              if (channel.name.toLowerCase().contains(needle)) channel,
+          ];
+        } catch (_) {}
+        final seen = {for (final item in items) item.id};
+        return [
+          ...items,
+          for (final channel in channels)
+            if (!seen.contains(channel.id)) channel,
+        ];
       } catch (_) {
         // 某台挂了不影响别的。
         return <EmbyItem>[];
@@ -430,6 +451,10 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
               await EmbyService.instance.setActive(server.id);
             }
             if (!mounted) return;
+            if (await openEmbyMediaItem(context, item, server: server)) {
+              return;
+            }
+            if (!mounted) return;
             if (item.isEpisode) {
               widget.onPlay(item);
             } else {
@@ -491,6 +516,9 @@ class _ResultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final sub = <String>[
       _typeName(item.type),
+      if (item.cardSubtitle.isNotEmpty &&
+          (item.isLiveChannel || item.isAudioPlayable || item.isMusicAlbum))
+        item.cardSubtitle,
       if (item.productionYear != null) '${item.productionYear}',
       if (item.isEpisode && item.indexNumber != null) '第 ${item.indexNumber} 集',
       if (item.isSeries && item.childCount != null) '${item.childCount} 集',
@@ -564,5 +592,11 @@ String _typeName(String type) => switch (type) {
       'Series' => '剧集',
       'Episode' => '单集',
       'BoxSet' => '合集',
+      'TvChannel' => '直播频道',
+      'MusicAlbum' => '专辑',
+      'MusicArtist' => '歌手',
+      'Audio' => '歌曲',
+      'AudioBook' => '有声书',
+      'Playlist' => '歌单',
       _ => '媒体',
     };

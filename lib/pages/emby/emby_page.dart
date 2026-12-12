@@ -9,12 +9,14 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:XL/bean/widget/clay_neu.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_res_pane.dart';
 import 'package:XL/pages/emby/emby_search_pane.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
+import 'package:XL/services/emby/emby_auto_scrape.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/services/logging/logger.dart';
@@ -171,6 +173,32 @@ class _EmbyPageState extends State<EmbyPage> {
     } catch (e) {
       KazumiLogger().w('Emby home: failed to load resume', error: e);
     }
+    // 有声书 / 歌曲的续播是 Audio 类型，默认的 Video 续播捞不到。
+    try {
+      final audioResume = await client.fetchResume(
+        userId: server.userId,
+        limit: 6,
+        mediaTypes: 'Audio',
+      );
+      final seen = {for (final item in resume) item.id};
+      resume = [
+        ...resume,
+        for (final item in audioResume)
+          if (!seen.contains(item.id)) item,
+      ];
+    } catch (e) {
+      KazumiLogger().w('Emby home: failed to load audio resume', error: e);
+    }
+    // 直播频道：只有服务器真有直播库 / 频道时首页才出现直播区块。
+    // 没开直播（无 Premiere / 无直播源）时接口回空，区块自然不显示。
+    var liveChannels = <EmbyItem>[];
+    if (libraries.any((lib) => lib.isLiveTv)) {
+      try {
+        liveChannels = await client.fetchLiveChannels(userId: server.userId);
+      } catch (e) {
+        KazumiLogger().w('Emby home: failed to load live channels', error: e);
+      }
+    }
     try {
       latest = await client.fetchLatest(userId: server.userId);
     } catch (e) {
@@ -213,6 +241,44 @@ class _EmbyPageState extends State<EmbyPage> {
     ];
     rails.addAll((await Future.wait(railFutures)).whereType<_LibRail>());
 
+    // 音乐 / 有声书库各一条最新滑轨（以前直接被过滤掉，首页看不见）。
+    // 只在服务器有这类库且真有内容时才出现。
+    final mediaRails = <_LibRail>[];
+    final mediaLibs = libraries
+        .where((lib) => lib.isMusic || lib.isAudiobooks || lib.isBooks)
+        .take(3);
+    final mediaFutures = <Future<_LibRail?>>[
+      for (final lib in mediaLibs)
+        () async {
+          try {
+            final items = await client.fetchLatest(
+              userId: server.userId,
+              parentId: lib.id,
+              limit: 12,
+              includeItemTypes:
+                  lib.isMusic ? 'MusicAlbum,Audio' : 'AudioBook,Book',
+            );
+            if (items.isEmpty) return null;
+            var count = 0;
+            try {
+              count = await client.fetchLibraryCount(
+                userId: server.userId,
+                parentId: lib.id,
+                includeItemTypes:
+                    lib.isMusic ? 'MusicAlbum' : 'AudioBook,Book',
+              );
+            } catch (_) {}
+            return _LibRail(library: lib, items: items, count: count);
+          } catch (e) {
+            KazumiLogger().w('Emby home: failed to load media rail ${lib.name}',
+                error: e);
+            return null;
+          }
+        }(),
+    ];
+    mediaRails
+        .addAll((await Future.wait(mediaFutures)).whereType<_LibRail>());
+
     // 统计条：电影 / 节目 / 集数。拿不到就整条不显示。
     try {
       counts = await client.fetchItemCounts(userId: server.userId);
@@ -227,8 +293,24 @@ class _EmbyPageState extends State<EmbyPage> {
       latest: latest,
       rails: rails,
       counts: counts,
+      liveChannels: liveChannels,
+      mediaRails: mediaRails,
     );
     _writeSnapshot(data);
+    // 自动刮削：首页数据里缺海报 / Logo / 简介的条目，后台让服务端
+    // 补齐（管理员才触发、节流 + 每日去重都在 EmbyAutoScrape 里）。
+    // 不 await，不挡首页；进度走 progress 提示条。
+    unawaited(
+      EmbyAutoScrape.instance.maybeRun(
+        server: server,
+        client: client,
+        items: [
+          ...resume,
+          ...latest,
+          for (final rail in rails) ...rail.items,
+        ],
+      ),
+    );
     return data;
   }
 
@@ -275,6 +357,12 @@ class _EmbyPageState extends State<EmbyPage> {
   Future<void> _play(EmbyItem item) async {
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
+    // 直播 / 歌曲 / 有声书 / 专辑等走专用页，不进影视播放器。
+    if (await openEmbyMediaItem(context, item, server: server)) {
+      if (mounted) _onRevisionChanged();
+      return;
+    }
+    if (!mounted) return;
     if (item.isSeries) {
       _openDetail(item);
       return;
@@ -607,6 +695,8 @@ class _HomeData {
     required this.latest,
     this.rails = const [],
     this.counts,
+    this.liveChannels = const [],
+    this.mediaRails = const [],
   });
 
   final EmbyServer? server;
@@ -615,6 +705,12 @@ class _HomeData {
   final List<EmbyItem> latest;
   final List<_LibRail> rails;
   final EmbyItemCounts? counts;
+
+  /// 直播频道（服务器没开直播时为空，首页不显示直播区块）。
+  final List<EmbyItem> liveChannels;
+
+  /// 音乐 / 有声书库的最新滑轨。
+  final List<_LibRail> mediaRails;
 }
 
 /// 每个内容库一条滑轨的数据。
@@ -747,6 +843,36 @@ class _HomeBody extends StatelessWidget {
               ),
             ),
           ),
+          // 自动刮削进度：一条不打扰的小提示，跑完自己消失。
+          SliverToBoxAdapter(
+            child: ValueListenableBuilder<EmbyScrapeProgress?>(
+              valueListenable: EmbyAutoScrape.instance.progress,
+              builder: (context, progress, _) {
+                if (progress == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      embyPagePadding(context), 10, embyPagePadding(context), 0),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '正在补全海报与简介… ${progress.done}/${progress.total}',
+                        style: TextStyle(
+                          color: PvColors.ink3(context),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
           if (data.resume.isNotEmpty) ...[
             PvSliverHead(
               title: '继续观看',
@@ -773,6 +899,34 @@ class _HomeBody extends StatelessWidget {
                 items: rail.items,
                 onTap: (item) =>
                     item.isSeries ? onOpenDetail(item) : onPlay(item),
+              ),
+            ),
+          ],
+          if (data.liveChannels.isNotEmpty) ...[
+            PvSliverHead(
+              title: '直播',
+              count: '${data.liveChannels.length}',
+              onMore: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => EmbyLiveTvPage(server: server),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _LiveRail(server: server, channels: data.liveChannels),
+            ),
+          ],
+          for (final rail in data.mediaRails) ...[
+            PvSliverHead(
+              title: rail.library.name,
+              count: rail.count > 0 ? _formatCount(rail.count) : null,
+              onMore: () => onOpenLibrary(rail.library),
+            ),
+            SliverToBoxAdapter(
+              child: _PosterRail(
+                server: server,
+                items: rail.items,
+                onTap: (item) => onPlay(item),
               ),
             ),
           ],
@@ -818,12 +972,25 @@ class _HomeBody extends StatelessWidget {
                 ),
           headers: embyAuthHeaders(server),
           title: item.name,
+          logoUrl: item.hasLogo
+              ? embyLogoUrl(
+                  serverUrl: server.url,
+                  itemId: item.logoItemId,
+                  accessToken: server.accessToken,
+                  tag: item.effectiveLogoTag,
+                )
+              : null,
           score: item.communityRating?.toStringAsFixed(1),
           year: item.productionYear?.toString(),
           badge: (item.officialRating ?? '').isEmpty ? null : item.officialRating,
           genres: item.genres.isEmpty ? null : item.genres.take(2).join(' / '),
           desc: (item.overview ?? '').trim().isEmpty ? null : item.overview!.trim(),
-          onTap: () => item.isEpisode ? onPlay(item) : onOpenDetail(item),
+          onTap: () => item.isEpisode ||
+                  item.isAudioPlayable ||
+                  item.isLiveChannel ||
+                  item.isAudioContainer
+              ? onPlay(item)
+              : onOpenDetail(item),
         ),
     ];
   }
@@ -1048,7 +1215,13 @@ class _ResumeRail extends StatelessWidget {
               title: item.isEpisode
                   ? (item.seriesName?.isNotEmpty == true ? item.seriesName! : item.name)
                   : item.name,
-              subtitle: item.isEpisode ? item.cardSubtitle : '继续观看',
+              subtitle: item.isEpisode
+                  ? item.cardSubtitle
+                  : item.isAudioBook
+                      ? '继续听'
+                      : item.isSong
+                          ? '继续播放'
+                          : '继续观看',
               timeLabel: _timeLabel(item),
               progress: item.watchedRatio,
               onTap: () => onPlay(item),
@@ -1136,6 +1309,14 @@ class _MediaFolderRail extends StatelessWidget {
         return Icons.live_tv_outlined;
       case 'music':
         return Icons.music_note_outlined;
+      case 'livetv':
+        return Icons.live_tv_outlined;
+      case 'audiobooks':
+        return Icons.headphones_outlined;
+      case 'books':
+        return Icons.menu_book_outlined;
+      case 'playlists':
+        return Icons.queue_music_outlined;
       case 'boxsets':
         return Icons.collections_bookmark_outlined;
       default:
@@ -1180,6 +1361,127 @@ class _PosterRail extends StatelessWidget {
           onTap: () => onTap(item),
         );
       },
+    );
+  }
+}
+
+/// 首页直播横滑：台标 + 频道名 + 当前节目，点开直接播。
+class _LiveRail extends StatelessWidget {
+  const _LiveRail({required this.server, required this.channels});
+
+  final EmbyServer server;
+  final List<EmbyItem> channels;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = PvColors.isDark(context);
+    return SizedBox(
+      height: 118,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: channels.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final channel = channels[index];
+          final program = channel.currentProgram;
+          return SizedBox(
+            width: 150,
+            child: GestureDetector(
+              onTap: () => playLiveChannel(context, server, channel),
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xFF232227) : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: dark
+                      ? null
+                      : const [
+                          BoxShadow(color: Color(0x0D000000), blurRadius: 3),
+                        ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 44,
+                            height: 32,
+                            child: EmbyImage(
+                              url: embyImageUrl(
+                                serverUrl: server.url,
+                                itemId: channel.id,
+                                accessToken: server.accessToken,
+                                maxHeight: 160,
+                                tag: channel.primaryImageTag,
+                              ),
+                              headers: embyAuthHeaders(server),
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.live_tv_rounded,
+                            size: 15, color: Color(0xFFFF3B30)),
+                        const SizedBox(width: 3),
+                        const Text(
+                          'LIVE',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFFF3B30),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      channel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      program == null || program.name.isEmpty
+                          ? '直播频道'
+                          : program.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.5)
+                            : const Color(0xFF8A8A90),
+                      ),
+                    ),
+                    if (program != null && program.progress > 0) ...[
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: program.progress,
+                          minHeight: 3,
+                          backgroundColor: dark
+                              ? Colors.white12
+                              : const Color(0xFFF0F0F3),
+                          color: const Color(0xFFFF3B30),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

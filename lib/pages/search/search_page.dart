@@ -20,6 +20,7 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/search/search_config.dart';
 import 'package:XL/pages/download/download_controller.dart';
 import 'package:XL/pages/emby/emby_detail_page.dart';
+import 'package:XL/pages/emby/emby_media_pages.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/pages/search/aggregate_search_view.dart';
@@ -139,6 +140,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _openEmbyItem(EmbyItem item) async {
+    // 直播 / 音乐 / 有声书走专用页，影视走详情页。
+    if (await openEmbyMediaItem(context, item)) return;
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EmbyDetailPage(item: item)),
     );

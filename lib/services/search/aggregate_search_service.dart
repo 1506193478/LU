@@ -105,14 +105,45 @@ class AggregateSearchService {
   }
 
   static Future<List<EmbyItem>> _defaultEmby(
-      EmbyServer server, String keyword) {
-    return EmbyService.instance.clientFor(server).search(
-          userId: server.userId,
-          keyword: keyword,
-          limit: 20,
-          includeItemTypes: 'Movie,Series,BoxSet,Video',
-        );
+      EmbyServer server, String keyword) async {
+    final client = EmbyService.instance.clientFor(server);
+    final items = await client.search(
+      userId: server.userId,
+      keyword: keyword,
+      limit: 20,
+      includeItemTypes:
+          'Movie,Series,BoxSet,Video,TvChannel,MusicAlbum,MusicArtist,'
+          'Audio,AudioBook,Playlist',
+    );
+    // Items 搜索常搜不到直播频道，单独拉频道表按名字补。没开直播回空。
+    try {
+      final channels = await client.fetchLiveChannels(userId: server.userId);
+      final needle = keyword.trim().toLowerCase();
+      final seen = {for (final item in items) item.id};
+      return [
+        ...items,
+        for (final channel in channels)
+          if (!seen.contains(channel.id) &&
+              channel.name.toLowerCase().contains(needle))
+            channel,
+      ];
+    } catch (_) {
+      return items;
+    }
   }
+
+  static String _embyTypeLabel(EmbyItem item) => switch (item.type) {
+        'Movie' => '电影',
+        'Series' => '剧集',
+        'BoxSet' => '合集',
+        'TvChannel' => '直播频道',
+        'MusicAlbum' => '专辑',
+        'MusicArtist' => '歌手',
+        'Audio' => '歌曲',
+        'AudioBook' => '有声书',
+        'Playlist' => '歌单',
+        _ => item.type,
+      };
 
   /// 取消进行中的规则源搜索（页面离开/新搜索时）。
   void cancel() {
@@ -222,8 +253,13 @@ class AggregateSearchService {
                 AggregateHit(
                   title: item.name,
                   subtitle: [
+                    _embyTypeLabel(item),
+                    if (item.cardSubtitle.isNotEmpty &&
+                        (item.isLiveChannel ||
+                            item.isAudioPlayable ||
+                            item.isMusicAlbum))
+                      item.cardSubtitle,
                     if (item.productionYear != null) '${item.productionYear}',
-                    item.type,
                   ].join(' · '),
                   imageUrl: embyImageUrl(
                     serverUrl: server.url,

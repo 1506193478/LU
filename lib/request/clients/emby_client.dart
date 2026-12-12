@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -383,7 +384,7 @@ class EmbyClient {
         includeItemTypes: includeItemTypes,
         startIndex: startIndex,
         limit: limit,
-        fields: 'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks',
+        fields: 'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks,ProviderIds,Genres,UserData,ChildCount,RecursiveItemCount',
       ),
     );
   }
@@ -425,7 +426,8 @@ class EmbyClient {
         'UserId': userId,
         'Filters': 'IsFavorite',
         'Recursive': 'true',
-        'IncludeItemTypes': 'Movie,Series,BoxSet,Video',
+        'IncludeItemTypes':
+            'Movie,Series,BoxSet,Video,TvChannel,MusicAlbum,Audio,AudioBook,Playlist',
         'Fields': _itemFields,
         'SortBy': 'DateCreated',
         'SortOrder': 'Descending',
@@ -493,11 +495,12 @@ class EmbyClient {
     List<String> genres = const [],
     int? year,
     bool? isPlayed,
+    Map<String, dynamic> extraQuery = const {},
   }) async {
     final body = await _getJson(
       '/Users/$userId/Items',
       query: {
-        'ParentId': parentId,
+        if (parentId.isNotEmpty) 'ParentId': parentId,
         'IncludeItemTypes': includeItemTypes,
         'Recursive': 'true',
         'Fields': fields,
@@ -510,6 +513,7 @@ class EmbyClient {
         if (year != null) 'Years': '$year',
         if (isPlayed != null) 'Filters': isPlayed ? 'IsPlayed' : 'IsUnplayed',
         'EnableImageTypes': 'Primary',
+        ...extraQuery,
       },
     );
     return _pageOf(body);
@@ -527,7 +531,8 @@ class EmbyClient {
       '/Shows/$seriesId/Episodes',
       query: {
         'UserId': userId,
-        'Fields': 'Overview,ImageTags,RunTimeTicks,ProductionYear',
+        'Fields': 'Overview,ImageTags,RunTimeTicks,ProductionYear,PremiereDate,'
+            'MediaSources,MediaStreams',
         if (seasonId != null && seasonId.isNotEmpty) 'SeasonId': seasonId,
       },
     );
@@ -550,6 +555,17 @@ class EmbyClient {
         itemId: itemId,
         accessToken: accessToken,
         maxHeight: maxHeight,
+        tag: tag,
+      );
+
+  /// 标题 Logo 图地址（透明底）。没有 Logo tag 时调用方别调这个，
+  /// 直接退回排版文字，免得白发一个 404。
+  String logoUrl(String itemId, {int maxWidth = 900, String? tag}) =>
+      embyLogoUrl(
+        serverUrl: serverUrl,
+        itemId: itemId,
+        accessToken: accessToken,
+        maxWidth: maxWidth,
         tag: tag,
       );
 
@@ -581,19 +597,111 @@ class EmbyClient {
 
   // ------------------------------------------------------------ 播放信息
 
+  /// PlaybackInfo 短缓存：详情页选中集时已经预取过一次（媒体信息胶囊），
+  /// 点播放时播放器再问一遍就是白等一个 RTT——秒播的第一刀砍这里。
+  ///
+  /// key 是 `userId:itemId`（客户端本身按服务器复用，见 EmbyService），
+  /// TTL 60 秒：够覆盖「看详情 → 点播放」「片尾预热下一集 → 自动连播」，
+  /// 又不至于把过期的媒体源/字幕列表喂给很久以后的一次播放。
+  static const Duration _playbackInfoTtl = Duration(seconds: 60);
+  final Map<String, ({EmbyMediaSource source, DateTime at})>
+      _playbackInfoCache = {};
+  final Map<String, Future<EmbyMediaSource?>> _playbackInfoInFlight = {};
+
+  String _playbackInfoKey(String itemId, String userId) => '$userId:$itemId';
+
+  /// 预取 PlaybackInfo（详情页选中集 / 播放器预热下一集时调用）。
+  ///
+  /// 失败静默：预取只是让真正的起播少等一个 RTT，失败时起播自己会再问。
+  void prefetchPlaybackInfo({required String itemId, required String userId}) {
+    if (itemId.isEmpty) return;
+    unawaited(fetchPlaybackInfo(itemId: itemId, userId: userId));
+  }
+
+  /// 让某个条目的缓存失效。下次播放重新问服务端（媒体源/字幕可能变了）。
+  void invalidatePlaybackInfo(String itemId, {String? userId}) {
+    if (userId != null) {
+      _playbackInfoCache.remove(_playbackInfoKey(itemId, userId));
+      return;
+    }
+    _playbackInfoCache.removeWhere((key, _) => key.endsWith(':$itemId'));
+  }
+
   /// 问服务端「这一条到底怎么播」。
   ///
   /// 这是唯一能拿到**真实媒体源 id** 的接口。之前手拼地址时把条目 id 当媒体源
   /// id 用，Emby 4.9+ 直接 400，整块播放功能不可用。所有起播都必须先走这里。
+  ///
+  /// [consume] 为 true 时（真正的起播路径），命中缓存后立刻把这条缓存
+  /// 摘掉：这次播放用的是预取结果，下次再播同一集重新问，避免拿着
+  /// 几分钟前的媒体源信息起播。[forceRefresh] 跳过缓存直接问服务端。
   Future<EmbyMediaSource?> fetchPlaybackInfo({
     required String itemId,
     required String userId,
+    bool autoOpenLiveStream = false,
+    bool consume = false,
+    bool forceRefresh = false,
+  }) {
+    // 直播流是一次性的（LiveStreamId 用完要关），不能走缓存/预取复用。
+    if (autoOpenLiveStream) {
+      return _fetchPlaybackInfoUncached(
+          itemId: itemId, userId: userId, autoOpenLiveStream: true);
+    }
+    final key = _playbackInfoKey(itemId, userId);
+    if (!forceRefresh) {
+      final cached = _playbackInfoCache[key];
+      if (cached != null &&
+          DateTime.now().difference(cached.at) < _playbackInfoTtl) {
+        if (consume) _playbackInfoCache.remove(key);
+        KazumiLogger().d(
+            'Emby: playback info cache hit item=$itemId consume=$consume');
+        return Future.value(cached.source);
+      }
+      final inFlight = _playbackInfoInFlight[key];
+      if (inFlight != null) {
+        // 预取还在路上就点了播放：等同一份请求，别再发第二个。
+        return inFlight.then((source) {
+          if (consume) _playbackInfoCache.remove(key);
+          return source;
+        });
+      }
+    }
+    final future = _fetchPlaybackInfoUncached(itemId: itemId, userId: userId)
+        .then((source) {
+      if (source != null) {
+        _playbackInfoCache[key] = (source: source, at: DateTime.now());
+      }
+      return source;
+    });
+    _playbackInfoInFlight[key] = future;
+    unawaited(future.whenComplete(() {
+      if (identical(_playbackInfoInFlight[key], future)) {
+        _playbackInfoInFlight.remove(key);
+      }
+    }));
+    return future;
+  }
+
+  Future<EmbyMediaSource?> _fetchPlaybackInfoUncached({
+    required String itemId,
+    required String userId,
+    bool autoOpenLiveStream = false,
   }) async {
     try {
       final body = await _postJson(
         '/Items/$itemId/PlaybackInfo',
         query: {'UserId': userId},
-        data: {'UserId': userId, 'AutoOpenLiveStream': false},
+        data: {
+          'UserId': userId,
+          'AutoOpenLiveStream': autoOpenLiveStream,
+          // 把 mpv 的解码能力如实报给服务端：不报的话服务端按最保守的
+          // 默认 profile 判断，SupportsDirectPlay 常为 false，甚至主动
+          // 建议转码。mpv 几乎什么容器/编码都能解，声明宽一点，
+          // 直连优先才落得下去。服务端不认这个 profile 时请求会失败，
+          // 调用方有不带 MediaSourceId 的兜底地址，不会黑屏。
+          'DeviceProfile': _mpvDeviceProfile,
+          'MaxStreamingBitrate': 1000000000,
+        },
       );
       final sources = body['MediaSources'];
       if (sources is! List || sources.isEmpty) return null;
@@ -607,6 +715,43 @@ class EmbyClient {
       return null;
     }
   }
+
+  /// mpv 的直连能力声明（Emby/Jellyfin 的 DeviceProfile 形状）。
+  static const Map<String, dynamic> _mpvDeviceProfile = {
+    'Name': 'LU (mpv)',
+    'MaxStreamingBitrate': 1000000000,
+    'DirectPlayProfiles': [
+      {
+        'Container':
+            'mkv,mp4,m4v,mov,avi,wmv,flv,ts,m2ts,mts,webm,mpg,mpeg,rmvb,rm,vob,ogv,3gp',
+        'Type': 'Video',
+        'VideoCodec':
+            'h264,hevc,vp9,vp8,av1,mpeg4,mpeg2video,vc1,wmv3,rv40,theora,mjpeg',
+        'AudioCodec':
+            'aac,mp3,flac,ac3,eac3,dts,truehd,opus,vorbis,pcm,alac,mp2,wma',
+      },
+      {
+        'Container': 'mp3,flac,aac,m4a,ogg,opus,wav,wma,ape',
+        'Type': 'Audio',
+      },
+    ],
+    'TranscodingProfiles': [
+      {
+        'Container': 'ts',
+        'Type': 'Video',
+        'VideoCodec': 'h264',
+        'AudioCodec': 'aac,mp3',
+        'Protocol': 'hls',
+        'Context': 'Streaming',
+      },
+    ],
+    'SubtitleProfiles': [
+      {'Format': 'srt', 'Method': 'External'},
+      {'Format': 'ass', 'Method': 'External'},
+      {'Format': 'ssa', 'Method': 'External'},
+      {'Format': 'vtt', 'Method': 'External'},
+    ],
+  };
 
   /// 条目详情里的媒体源。
   ///
@@ -635,6 +780,70 @@ class EmbyClient {
       KazumiLogger().w('Emby: item media source failed', error: e);
       return null;
     }
+  }
+
+  /// 条目详情（完整字段：演职员、媒体源、Logo、预告）。
+  ///
+  /// 列表接口只回海报墙需要的字段，详情页靠这个补齐。走
+  /// `/Users/{userId}/Items/{itemId}` 而不是 `/Items/{itemId}`，
+  /// 前者才带 UserData（已看 / 收藏 / 续播位置）。
+  /// 失败返回 null，调用方退回列表里那份条目，不让详情页打不开。
+  Future<EmbyItem?> fetchItemDetail({
+    required String itemId,
+    required String userId,
+  }) async {
+    try {
+      final body = await _getJson(
+        '/Users/$userId/Items/$itemId',
+        query: {
+          'Fields': '$_detailFields,Album,AlbumArtist,ParentId,Chapters',
+          'EnableImageTypes': 'Primary,Backdrop,Logo',
+        },
+      );
+      if (body.isEmpty) return null;
+      final item = EmbyItem.fromJson(body);
+      return item.id.isEmpty ? null : item;
+    } catch (e) {
+      KazumiLogger().w('Emby: item detail failed', error: e);
+      return null;
+    }
+  }
+
+  /// 当前账号是不是服务器管理员（`Policy.IsAdministrator`）。
+  ///
+  /// 自动刮削（触发服务端刷新元数据）只有管理员能做；非管理员调
+  /// Refresh 会被服务端 403。返回 null = 没问出来（网络 / 反代问题），
+  /// 调用方按「不是管理员」处理，宁可不刷也不能乱刷。
+  Future<bool?> fetchIsAdministrator({required String userId}) async {
+    try {
+      final body = await _getJson('/Users/$userId');
+      final policy = body['Policy'];
+      if (policy is Map) return policy['IsAdministrator'] == true;
+      return null;
+    } catch (e) {
+      KazumiLogger().w('Emby: failed to read user policy', error: e);
+      return null;
+    }
+  }
+
+  /// 让服务端重新刮削这一条的元数据 + 图片（自动刮削用，管理员权限）。
+  ///
+  /// `FullRefresh` 是「重新识别」档：会重新匹配 TMDB 等数据源补齐
+  /// 海报 / Logo / 简介。`ReplaceAllMetadata/Images=false` 明确写上，
+  /// 保证用户手动改过的标题、换过的海报不会被覆盖——只补缺的。
+  /// 失败抛 [EmbyApiException]，节流 / 去重在调用方
+  /// （`EmbyAutoScrape`）做，这里只管发请求。
+  Future<void> refreshItemMetadata({required String itemId}) async {
+    await _postJson(
+      '/Items/$itemId/Refresh',
+      query: {
+        'Recursive': 'false',
+        'MetadataRefreshMode': 'FullRefresh',
+        'ImageRefreshMode': 'Default',
+        'ReplaceAllMetadata': 'false',
+        'ReplaceAllImages': 'false',
+      },
+    );
   }
 
   /// 问服务端有哪些外挂字幕可下（走服务器上配好的 OpenSubtitles 插件）。
@@ -730,17 +939,20 @@ class EmbyClient {
   Future<List<EmbyItem>> fetchResume({
     required String userId,
     int limit = 12,
+    String mediaTypes = 'Video',
   }) async {
     final body = await _getJson(
       '/Users/$userId/Items/Resume',
       query: {
         'UserId': userId,
         'Limit': '$limit',
-        'MediaTypes': 'Video',
+        'MediaTypes': mediaTypes,
         'Recursive': 'true',
         'Fields': _itemFields,
         'ImageTypeLimit': '1',
-        'EnableImageTypes': 'Primary,Backdrop',
+        // Logo 必须带：hero 要用它当标题，自动刮削也靠它判断缺不缺图
+        // （不带的话服务端不回 Logo tag，会误判成「缺 Logo」去刷）。
+        'EnableImageTypes': 'Primary,Backdrop,Logo',
       },
     );
     return _itemsOf(body);
@@ -751,6 +963,7 @@ class EmbyClient {
     required String userId,
     String? parentId,
     int limit = 16,
+    String? includeItemTypes,
   }) async {
     final body = await _getJsonList(
       '/Users/$userId/Items/Latest',
@@ -758,8 +971,10 @@ class EmbyClient {
         'UserId': userId,
         'Limit': '$limit',
         if (parentId != null && parentId.isNotEmpty) 'ParentId': parentId,
+        if (includeItemTypes != null && includeItemTypes.isNotEmpty)
+          'IncludeItemTypes': includeItemTypes,
         'Fields': _itemFields,
-        'EnableImageTypes': 'Primary,Backdrop',
+        'EnableImageTypes': 'Primary,Backdrop,Logo',
       },
     );
     return _itemsOf(body);
@@ -815,13 +1030,14 @@ class EmbyClient {
   Future<int> fetchLibraryCount({
     required String userId,
     required String parentId,
+    String includeItemTypes = 'Series,Movie,Episode',
   }) async {
     final body = await _getJson(
       '/Users/$userId/Items',
       query: {
         'ParentId': parentId,
         'Recursive': 'true',
-        'IncludeItemTypes': 'Series,Movie,Episode',
+        'IncludeItemTypes': includeItemTypes,
         'Limit': '0',
         'EnableTotalRecordCount': 'true',
       },
@@ -845,7 +1061,8 @@ class EmbyClient {
     required String userId,
     required String keyword,
     int limit = 60,
-    String includeItemTypes = 'Movie,Series,BoxSet',
+    String includeItemTypes =
+        'Movie,Series,BoxSet,Video,TvChannel,MusicAlbum,MusicArtist,Audio,AudioBook,Playlist',
   }) async {
     final body = await _getJson(
       '/Users/$userId/Items',
@@ -854,7 +1071,7 @@ class EmbyClient {
         'SearchTerm': keyword,
         'Recursive': 'true',
         'IncludeItemTypes': includeItemTypes,
-        'Fields': _itemFields,
+        'Fields': _audioItemFields,
         'Limit': '$limit',
         'EnableImageTypes': 'Primary',
       },
@@ -923,7 +1140,242 @@ class EmbyClient {
   static const String _itemFields =
       'ProductionYear,CommunityRating,Overview,ImageTags,BackdropImageTags,'
       'RunTimeTicks,UserData,Genres,OfficialRating,SeriesName,ChildCount,'
-      'RecursiveItemCount,ParentIndexNumber,IndexNumber';
+      'RecursiveItemCount,ParentIndexNumber,IndexNumber,PremiereDate,ProviderIds';
+
+  /// 详情页要的字段：比列表多演职员、媒体源（徽标）和预告外链。
+  static const String _detailFields =
+      '$_itemFields,People,MediaSources,MediaStreams,RemoteTrailers';
+
+  /// 音频条目多要专辑 / 艺人 / 父级，列表副标题才有东西可写。
+  static const String _audioItemFields =
+      '$_itemFields,Album,AlbumArtist,ParentId';
+
+  // ------------------------------------------------------------ 直播 / 音乐 / 有声书
+
+  /// 直播频道列表（含当前节目）。
+  ///
+  /// 服务器没开直播、没加直播源、或账号没直播权限时，这里通常回空列表
+  /// （个别服务端回 404），调用方按「无直播」处理，别把整页打成错误态。
+  /// 直播本身需要 Emby Premiere + 已配置的直播源（M3U / 调谐器）。
+  Future<List<EmbyItem>> fetchLiveChannels({required String userId}) async {
+    final body = await _getJson(
+      '/LiveTv/Channels',
+      query: {
+        'UserId': userId,
+        'EnableImageTypes': 'Primary,Thumb',
+        'ImageTypeLimit': '1',
+        'AddCurrentProgram': 'true',
+        'EnableUserData': 'true',
+        'Fields': 'Overview',
+      },
+    );
+    return _itemsOf(body);
+  }
+
+  /// 节目单：某段时间窗内指定频道的节目（算「正在播 / 下一档」用）。
+  Future<List<EmbyProgram>> fetchPrograms({
+    required String userId,
+    required List<String> channelIds,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    if (channelIds.isEmpty) return const [];
+    final body = await _getJson(
+      '/LiveTv/Programs',
+      query: {
+        'UserId': userId,
+        'ChannelIds': channelIds.join(','),
+        'MinStartDate': from.toUtc().toIso8601String(),
+        'MaxStartDate': to.toUtc().toIso8601String(),
+        'EnableUserData': 'false',
+        'ImageTypeLimit': '0',
+        'SortBy': 'StartDate',
+        'SortOrder': 'Ascending',
+      },
+    );
+    final items = body['Items'];
+    if (items is! List) return const [];
+    return [
+      for (final item in items)
+        if (item is Map)
+          EmbyProgram.fromJson(Map<String, dynamic>.from(item)),
+    ].where((program) => program.id.isNotEmpty).toList();
+  }
+
+  /// 打开一路直播流，返回可直接喂给播放器的 HLS 地址。
+  ///
+  /// 必须先 PlaybackInfo 带 `AutoOpenLiveStream=true`，服务端才会打开
+  /// 调谐器并给出 LiveStreamId；直接拼 `/Videos/{频道id}/master.m3u8`
+  /// 在多数服务端上是 400。地址优先用服务端给的 TranscodingUrl。
+  /// 播完调用方要 [closeLiveStream]，否则调谐器一直被占着。
+  Future<({String url, String? mediaSourceId, String? liveStreamId})>
+      openLiveStream({
+    required String userId,
+    required String channelId,
+  }) async {
+    final source = await fetchPlaybackInfo(
+      itemId: channelId,
+      userId: userId,
+      autoOpenLiveStream: true,
+    );
+    final transcoding = source?.transcodingUrl?.trim() ?? '';
+    final url = transcoding.isNotEmpty
+        ? embyAbsoluteUrl(
+            serverUrl: serverUrl,
+            relativeOrAbsolute: transcoding,
+            accessToken: accessToken,
+          )
+        : embyLiveHlsUrl(
+            serverUrl: serverUrl,
+            itemId: channelId,
+            accessToken: accessToken,
+            mediaSourceId: source?.id,
+            liveStreamId: source?.liveStreamId,
+          );
+    return (
+      url: url,
+      mediaSourceId: source?.id,
+      liveStreamId: source?.liveStreamId,
+    );
+  }
+
+  /// 关闭直播流，释放调谐器。失败不该打断退出流程，吞掉只记日志。
+  Future<void> closeLiveStream(String? liveStreamId) async {
+    if (liveStreamId == null || liveStreamId.isEmpty) return;
+    await _postJson(
+      '/LiveStreams/Close',
+      query: {'LiveStreamId': liveStreamId},
+      ignoreErrors: true,
+    );
+  }
+
+  /// 按类型取某个库（或全库）条目，内部自动分页。
+  ///
+  /// [parentId] 传空 = 跨库（歌单常常不在音乐库下面，要跨库取）。
+  Future<List<EmbyItem>> fetchTypedItems({
+    required String userId,
+    String parentId = '',
+    required String includeItemTypes,
+    String sortBy = 'SortName',
+    String sortOrder = 'Ascending',
+    Map<String, dynamic> extraQuery = const {},
+  }) {
+    return _fetchAllPages(
+      (startIndex, limit) => _fetchItemsPageRaw(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: includeItemTypes,
+        startIndex: startIndex,
+        limit: limit,
+        fields: _audioItemFields,
+        sortBy: sortBy,
+        sortOrder: sortOrder,
+        extraQuery: extraQuery,
+      ),
+    );
+  }
+
+  Future<List<EmbyItem>> fetchMusicAlbums({
+    required String userId,
+    required String parentId,
+  }) =>
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: 'MusicAlbum',
+      );
+
+  Future<List<EmbyItem>> fetchMusicArtists({
+    required String userId,
+    required String parentId,
+  }) =>
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: 'MusicArtist',
+      );
+
+  /// 歌曲全量可能上万首，这里只取前 [limit] 首（按名称），
+  /// 页面上会注明；找歌走搜索或专辑 / 歌手进。
+  Future<List<EmbyItem>> fetchSongs({
+    required String userId,
+    required String parentId,
+    int limit = 500,
+  }) async {
+    final page = await _fetchItemsPageRaw(
+      userId: userId,
+      parentId: parentId,
+      includeItemTypes: 'Audio',
+      startIndex: 0,
+      limit: limit,
+      fields: _audioItemFields,
+    );
+    return page.items;
+  }
+
+  /// 歌单跨库取：歌单在 Emby 里是独立集合，不挂在音乐库下面。
+  Future<List<EmbyItem>> fetchPlaylists({required String userId}) =>
+      fetchTypedItems(userId: userId, includeItemTypes: 'Playlist');
+
+  Future<List<EmbyItem>> fetchAudiobooks({
+    required String userId,
+    required String parentId,
+    bool includeBooks = false,
+  }) =>
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: includeBooks ? 'AudioBook,Book' : 'AudioBook',
+      );
+
+  /// 专辑里的歌 / 有声书的分段文件。按碟号 + 曲号排。
+  Future<List<EmbyItem>> fetchAudioChildren({
+    required String userId,
+    required String parentId,
+  }) =>
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: 'Audio,AudioBook',
+        sortBy: 'ParentIndexNumber,IndexNumber,SortName',
+      );
+
+  /// 某个歌手的专辑。ParentId 对歌手不生效，要用 ArtistIds 过滤。
+  Future<List<EmbyItem>> fetchArtistAlbums({
+    required String userId,
+    required String artistId,
+  }) =>
+      fetchTypedItems(
+        userId: userId,
+        includeItemTypes: 'MusicAlbum',
+        extraQuery: {'ArtistIds': artistId},
+      );
+
+  /// 歌单里的条目（`/Playlists/{id}/Items`，顺序是歌单顺序，别重排）。
+  Future<List<EmbyItem>> fetchPlaylistItems({
+    required String userId,
+    required String playlistId,
+  }) async {
+    final body = await _getJson(
+      '/Playlists/$playlistId/Items',
+      query: {
+        'UserId': userId,
+        'Fields': _audioItemFields,
+        'EnableImageTypes': 'Primary',
+      },
+    );
+    return _itemsOf(body);
+  }
+
+
+  /// 音频直连地址（歌曲 / 有声书），见 embyAudioStreamUrl。
+  String audioStreamUrl(String itemId, {String? mediaSourceId}) =>
+      embyAudioStreamUrl(
+        serverUrl: serverUrl,
+        itemId: itemId,
+        accessToken: accessToken,
+        mediaSourceId: mediaSourceId,
+      );
 
   // ------------------------------------------------------------ 播放上报
 

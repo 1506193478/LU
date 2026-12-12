@@ -10,6 +10,7 @@ class EmbyPlaybackLaunch {
     required this.title,
     required this.episodes,
     this.initialIndex = 0,
+    this.isLive = false,
   });
 
   final EmbyServer server;
@@ -22,4 +23,10 @@ class EmbyPlaybackLaunch {
 
   /// 从第几条起播，0 起算。
   final int initialIndex;
+
+  /// 直播频道：无续播、不应 seek、进度条应隐藏或只显示当前节目进度。
+  ///
+  /// 播放器已消费：seek 条禁用、快进快退与手势 seek 不生效；
+  /// 退出时由调用方关直播流（见 EmbyClient.closeLiveStream）。
+  final bool isLive;
 }
