@@ -21,6 +21,11 @@ enum MyDestination {
   emby,
   report,
   settings,
+  // TASK D：发现 / 想看票根 / 更新日历 / 观看统计。
+  discover,
+  watchlist,
+  calendar,
+  stats,
 }
 
 const _tileRadius = BorderRadius.all(Radius.circular(28));
@@ -103,7 +108,35 @@ class _PreviewSpaceLayout extends StatelessWidget {
               onTap: () => onOpen(MyDestination.downloads),
             ),
             PvRow(
+              icon: Icons.explore_rounded,
+              iconColor: const Color(0xFF7A5EA8),
+              title: '发现',
+              subtitle: 'TMDB 趋势与推荐',
+              onTap: () => onOpen(MyDestination.discover),
+            ),
+            PvRow(
+              icon: Icons.confirmation_number_outlined,
+              iconColor: const Color(0xFFFF6482),
+              title: '想看票根',
+              subtitle: '一张票收好想看的',
+              onTap: () => onOpen(MyDestination.watchlist),
+            ),
+            PvRow(
+              icon: Icons.calendar_month_outlined,
+              iconColor: const Color(0xFF30B0C7),
+              title: '更新日历',
+              subtitle: '本周哪天更新',
+              onTap: () => onOpen(MyDestination.calendar),
+            ),
+            PvRow(
               icon: Icons.bar_chart_rounded,
+              iconColor: const Color(0xFFFF9F0A),
+              title: '观看统计',
+              subtitle: '今日 / 7 天 / 本週',
+              onTap: () => onOpen(MyDestination.stats),
+            ),
+            PvRow(
+              icon: Icons.insights_rounded,
               iconColor: const Color(0xFFFF9F0A),
               title: '观看年报',
               subtitle: '今年看了多少',
@@ -557,7 +590,33 @@ class _WideSpaceLayout extends StatelessWidget {
             foreground: colors.onSurface,
             onTap: () => onOpen(MyDestination.settings),
           ),
-          second: const SizedBox.shrink(),
+          second: _ToolTile(
+            icon: Icons.explore_rounded,
+            title: '发现',
+            caption: 'TMDB 趋势与推荐',
+            color: colors.secondaryContainer,
+            foreground: colors.onSecondaryContainer,
+            onTap: () => onOpen(MyDestination.discover),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _AdaptivePair(
+          first: _ToolTile(
+            icon: Icons.confirmation_number_outlined,
+            title: '想看票根',
+            caption: '一张票收好想看的',
+            color: colors.tertiaryContainer,
+            foreground: colors.onTertiaryContainer,
+            onTap: () => onOpen(MyDestination.watchlist),
+          ),
+          second: _ToolTile(
+            icon: Icons.calendar_month_outlined,
+            title: '更新日历',
+            caption: '本周哪天更新',
+            color: colors.surfaceContainer,
+            foreground: colors.onSurface,
+            onTap: () => onOpen(MyDestination.calendar),
+          ),
         ),
       ],
     );

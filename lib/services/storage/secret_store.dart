@@ -23,6 +23,7 @@ class SecretStore {
     SettingsKeys.webDavPassword.name,
     SettingsKeys.bangumiAccessToken.name,
     SettingsKeys.proxyUrl.name,
+    SettingsKeys.tmdbApiKey.name,
   };
 
   static bool isSecretSetting(String name) =>

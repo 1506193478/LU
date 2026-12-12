@@ -71,6 +71,10 @@ class _MyPageState extends State<MyPage> {
         MyDestination.emby => '/tab/emby/',
         MyDestination.settings => '/settings/',
         MyDestination.timeline => '/tab/timeline/',
+        MyDestination.discover => '/emby/discover',
+        MyDestination.watchlist => '/emby/watchlist',
+        MyDestination.calendar => '/emby/calendar',
+        MyDestination.stats => '/emby/stats',
         // 上面已经提前 return，这里只是让 switch 穷尽。
         MyDestination.report => '/my/',
       });

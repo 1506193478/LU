@@ -7,6 +7,11 @@ import 'package:XL/pages/emby/emby_page.dart';
 import 'package:XL/pages/emby/emby_server_page.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_page.dart';
+import 'package:XL/pages/discover/discover_page.dart';
+import 'package:XL/pages/discover/episode_calendar_page.dart';
+import 'package:XL/pages/discover/watch_stats_page.dart';
+import 'package:XL/pages/discover/watchlist_page.dart';
+import 'package:XL/pages/onboarding/rediscover_lu_page.dart';
 import 'package:XL/pages/route_error_page.dart';
 
 /// Emby 媒体库。
@@ -54,6 +59,28 @@ final embyModule = createModule(
       ..route(
         '/servers',
         child: (context, state) => const EmbyServerPage(),
+      )
+      // —— TASK D：TMDB 发现 / 想看票根 / 更新日历 / 观看统计 /
+      // 重新认识 LU。入口在「我的」与 Emby 设置枢纽，不动 Emby 首页。
+      ..route(
+        '/discover',
+        child: (context, state) => const DiscoverPage(),
+      )
+      ..route(
+        '/watchlist',
+        child: (context, state) => const WatchlistPage(),
+      )
+      ..route(
+        '/calendar',
+        child: (context, state) => const EpisodeCalendarPage(),
+      )
+      ..route(
+        '/stats',
+        child: (context, state) => const WatchStatsPage(),
+      )
+      ..route(
+        '/rediscover',
+        child: (context, state) => const RediscoverLuPage(),
       )
       ..route(
         '/servers/edit',
