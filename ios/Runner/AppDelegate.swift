@@ -3,6 +3,7 @@ import Flutter
 import AVKit
 import AVFoundation
 import app_links
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -13,6 +14,11 @@ import app_links
     ) -> Bool {
         // Unclaimed URLs make Flutter replay launch callbacks to legacy plugins,
         // registering flutter_foreground_task's background task twice.
+        // 追番更新本地通知：前台展示与点击回调需要 delegate。
+        if #available(iOS 10.0, *) {
+            UNUserNotificationCenter.current().delegate =
+                self as? UNUserNotificationCenterDelegate
+        }
         AppLinks.shared.urlHandledCallBack = { url in
             url.scheme?.lowercased() == "kazumi"
         }

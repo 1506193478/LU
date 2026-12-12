@@ -71,6 +71,17 @@ const List<_SettingsGroup> _settingsGroups = [
     ],
   ),
   _SettingsGroup(
+    title: '番剧',
+    categories: [
+      _SettingsCategory(
+        label: '追番更新提醒',
+        description: '放送日本地通知提醒',
+        icon: Icons.notifications_active_rounded,
+        path: '/settings/anime-reminders',
+      ),
+    ],
+  ),
+  _SettingsGroup(
     title: '应用',
     categories: [
       _SettingsCategory(
@@ -107,6 +118,12 @@ const List<_SettingsGroup> _settingsGroups = [
         description: '应用与规则更新',
         icon: Icons.update_rounded,
         path: '/settings/update',
+      ),
+      _SettingsCategory(
+        label: '备份与迁移',
+        description: '导出/导入全量配置包',
+        icon: Icons.backup_rounded,
+        path: '/settings/backup',
       ),
       _SettingsCategory(
         label: '存储与日志',

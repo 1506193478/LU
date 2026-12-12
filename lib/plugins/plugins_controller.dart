@@ -246,6 +246,19 @@ abstract class _PluginsController with Store {
     );
   }
 
+  /// 备份「替换导入」用：整表换成导入的规则并持久化。
+  Future<void> replaceAllPlugins(Iterable<Plugin> plugins) {
+    final next = List<Plugin>.of(plugins);
+    return _mutateAndPersist(
+      () {
+        pluginList
+          ..clear()
+          ..addAll(next);
+      },
+      errorMessage: 'Plugin: failed to persist replaced rules',
+    );
+  }
+
   Future<void> onReorder(int oldIndex, int newIndex) {
     final previous = List<Plugin>.from(pluginList);
     final plugin = pluginList.removeAt(oldIndex);

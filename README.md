@@ -91,6 +91,55 @@ iOS 画中画走原生桥（`ios/Runner/AppDelegate.swift` 的
   账号。网盘侧没有搜索接口，所以搜索页只搜媒体库，不提供网盘搜索入口。
 - Bangumi 同步、WebDAV 同步等账号都在各自设置页填写，互不混用。
 
+## 追番提醒、聚合搜索与备份迁移
+
+- **追番更新提醒**（设置 → 番剧 → 追番更新提醒）：纯本地通知，无推送
+  服务器。按 Bangumi 本周放送日历 + 追番（在看/想看），在放送日的
+  设定时刻每周提醒一次；开启时才申请系统通知权限，点通知进番剧详情。
+  最多排 60 部（iOS 待发通知上限 64 条）。
+- **全局聚合搜索**（搜索页顶部「聚合 · 全部来源」分段）：一次搜
+  Bangumi + 全部已配置 Emby 服务器 + 全部规则源，按来源分组展示；
+  单组失败只在该组提示，不影响其它组。Emby 同时最多查 3 台服务器，
+  规则源沿用既有限并发（5）；点 Emby 结果会切到该服务器再打开详情，
+  点规则源结果跳回番剧模式搜同名、在详情页选源播放。
+- **备份与迁移**（设置 → 其他 → 备份与迁移）：导出/导入全量配置包
+  （JSON 文件）：全部设置、服务器与云盘账号、追番、历史、搜索历史、
+  弹幕屏蔽词、规则源。默认**不含凭据**；可选含凭据并用口令加密整包
+  （PBKDF2-HMAC-SHA256 + HMAC 流加密 + Encrypt-then-MAC，格式带版本）。
+  导入先预览，再选合并（同条目取较新）或替换（整表以备份为准，
+  下载与缓存不动）。设备绑定项（下载目录、头像路径、同步设备 id）
+  不进包。
+
+## CI
+
+`.github/workflows/ci.yml`：push/PR 到 main 且涉及 `lib/**`、`test/**`、
+pubspec 时跑 `flutter analyze --no-fatal-infos` + `flutter test`
+（Flutter 钉 3.47.8 与 pubspec 一致，缓存 pub 包）。info 级 lint
+不拦截（历史存量较多，先保住 error/warning 门禁的信号价值，逐步清零
+后可去掉该参数）。`ios.yml`（手动出 IPA）与 `ios-capacitor.yml`
+不受影响。
+
+## git fork 依赖说明
+
+以下 6 个依赖走 Predidit 维护的 git fork 并钉死 commit（`pubspec.yaml`
+的 `ref`），不用 pub.dev 版本：fork 里有本项目需要的修复/适配，
+且钉 ref 保证解析结果可复现。升级时逐个核对 fork 与上游的差异再改 ref，
+不要直接换回 pub 版本。
+
+| 包 | fork 仓库 | 钉住的 ref | 用途 |
+|---|---|---|---|
+| `media_kit` | Predidit/media-kit（`media_kit/`） | `83b7ca63772856e1ea0158916177e136f7b7b0be` | mpv 播放内核（番剧/Emby 播放器） |
+| `media_kit_video` | Predidit/media-kit（`media_kit_video/`） | `83b7ca63772856e1ea0158916177e136f7b7b0be` | media_kit 的视频渲染层 |
+| `audio_service_mpris` | Predidit/audio-service-mpris | `d30b53fb7dbdd8f10ceda7447fe0a0218711a220` | Linux MPRIS 媒体控制（audio_service 平台实现） |
+| `audio_service_win` | Predidit/audio_service_win | `8ad650c6eb487208b9861d44755c8e58db061c88` | Windows 媒体控制（audio_service 平台实现） |
+| `webview_windows` | Predidit/flutter-webview-windows | `2b3306d2bfb9f22cbb328743b60e547cf50f0c3c` | Windows WebView（规则源验证/登录） |
+| `desktop_webview_window` | Predidit/linux_webview_window | `b429f8ba6b8a99cd0f7eb5fe8d1621f325635c3d` | Linux WebView 窗口（规则源验证/登录） |
+
+上游分别为 media-kit/media-kit、ryanheise/audio_service 生态及各
+WebView 包的原仓库；fork 差异以各 fork 仓库的提交历史为准。
+`pubspec.lock` 已提交进仓库；改动 pubspec 后需在有 Flutter 的环境
+跑一次 `flutter pub get` 重新生成 lock 并一并提交。
+
 ## 许可证
 
 见 `LICENSE`；第三方组件许可证见 `licenses/`。

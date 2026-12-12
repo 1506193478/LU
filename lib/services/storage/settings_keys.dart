@@ -714,6 +714,33 @@ class SettingsKeys {
     group: SettingGroup.player,
   );
 
+  /// 追番更新提醒（番剧侧设置，勿与 Emby 设置混放）。
+  /// 打开时才申请系统通知权限；排期见 AnimeReminderService。
+  static const animeUpdateReminderEnabled = SettingKey<bool>(
+    'animeUpdateReminderEnabled',
+    false,
+    group: SettingGroup.collect,
+  );
+
+  /// 提醒时刻（本地时间，时/分分开存方便设置页时间选择器回填）。
+  static const animeUpdateReminderHour = SettingKey<int>(
+    'animeUpdateReminderHour',
+    20,
+    group: SettingGroup.collect,
+  );
+  static const animeUpdateReminderMinute = SettingKey<int>(
+    'animeUpdateReminderMinute',
+    0,
+    group: SettingGroup.collect,
+  );
+
+  /// 已排期通知 id 列表（JSON 数组，内部状态，备份时排除）。
+  static const animeUpdateReminderScheduledIds = SettingKey<String>(
+    'animeUpdateReminderScheduledIds',
+    '[]',
+    group: SettingGroup.collect,
+  );
+
   static final List<SettingKey<Object?>> all = [
     hAenable,
     hardwareDecoder,
@@ -836,6 +863,10 @@ class SettingsKeys {
     playerControllerLayerDisappearTime,
     defaultVolume,
     playerMuted,
+    animeUpdateReminderEnabled,
+    animeUpdateReminderHour,
+    animeUpdateReminderMinute,
+    animeUpdateReminderScheduledIds,
     embyServers,
     embyActiveServerId,
     embyDeviceId,

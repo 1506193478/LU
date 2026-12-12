@@ -514,6 +514,51 @@ class GStorage {
     await _setting.flush();
   }
 
+  // ---------------------------------------------------------- 备份迁移用
+  // 配置备份需要整盒快照（含未注册进 SettingsKeys 的键，如资源库
+  // 服务器列表）。只暴露原始读写，脱敏/排除规则在备份服务里做。
+
+  /// 设置盒全部键值的快照（凭据类键不在盒里，见 SecretStore）。
+  static Map<String, Object?> rawSettingsSnapshot() => {
+        for (final key in _setting.keys) key.toString(): _setting.get(key),
+      };
+
+  /// 按原始键名写设置。凭据类键走安全存储，与 [putSetting] 一致。
+  static Future<void> putRawSetting(String name, Object? value) async {
+    if (value == null) {
+      await deleteRawSetting(name);
+      return;
+    }
+    if (SecretStore.isSecretSetting(name) && value is String) {
+      SecretStore.cacheValue(name, value);
+      if (await SecretStore.write(name, value)) {
+        await _setting.delete(name);
+      } else {
+        await _setting.put(name, value);
+      }
+      return;
+    }
+    await _setting.put(name, value);
+  }
+
+  static Future<void> deleteRawSetting(String name) async {
+    await _setting.delete(name);
+    if (SecretStore.isSecretSetting(name)) {
+      await SecretStore.delete(name);
+    }
+  }
+
+  /// 备份「替换导入」用：删掉除 [keep] 谓词保留外的全部设置键。
+  static Future<void> clearRawSettingsExcept(
+      bool Function(String name) keep) async {
+    final doomed = [
+      for (final key in _setting.keys)
+        if (!keep(key.toString())) key,
+    ];
+    await _setting.deleteAll(doomed);
+    await _setting.flush();
+  }
+
   static Future<void> resetPlayerSettings() async {
     await resetSettings(SettingsKeys.byGroup(SettingGroup.player));
   }

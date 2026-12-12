@@ -362,6 +362,12 @@ class LuMediaVault {
       ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
   }
 
+  /// 备份导入后强制重读（设置盒被外部改写时内存缓存已过期）。
+  void reload() {
+    _loaded = false;
+    _ensureLoaded();
+  }
+
   List<LuVaultServer> get servers {
     _ensureLoaded();
     return List.unmodifiable(_servers);

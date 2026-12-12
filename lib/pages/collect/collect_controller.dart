@@ -11,6 +11,7 @@ import 'package:XL/services/sync/webdav.dart';
 import 'package:XL/repositories/collect_crud_repository.dart';
 import 'package:mobx/mobx.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/notifications/anime_reminder_service.dart';
 
 part 'collect_controller.g.dart';
 
@@ -66,6 +67,7 @@ abstract class _CollectController with Store {
       type: type,
     );
     loadCollectibles();
+    AnimeReminderService.instance.scheduleRefreshDebounced();
   }
 
   @action
@@ -102,6 +104,7 @@ abstract class _CollectController with Store {
       type: 5,
     );
     loadCollectibles();
+    AnimeReminderService.instance.scheduleRefreshDebounced();
   }
 
   Future<_BangumiDeleteSyncAction?> _resolveBangumiDeleteSyncAction(

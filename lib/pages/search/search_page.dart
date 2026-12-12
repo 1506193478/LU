@@ -24,7 +24,10 @@ import 'package:XL/pages/emby/emby_detail_page.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/pages/search/aggregate_search_view.dart';
 import 'package:XL/pages/search/search_controller.dart';
+import 'package:XL/plugins/plugins_controller.dart';
+import 'package:XL/services/search/aggregate_search_service.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:XL/utils/constants.dart';
 import 'package:XL/utils/date_time.dart';
@@ -63,6 +66,14 @@ class _SearchPageState extends State<SearchPage> {
   final List<DownloadRecord> _downloadHits = <DownloadRecord>[];
   int _othersToken = 0;
 
+  // ---------------------------------------------------------- 全局聚合
+  // 「聚合」模式：Bangumi + 全部 Emby 服务器 + 全部规则源分组搜索，
+  // 与原番剧搜索共用同一个搜索框，分段切换，不另开页面。
+  bool _aggregateMode = false;
+  AggregateSearchService? _aggregateService;
+  final Map<String, AggregateGroup> _aggregateGroups = {};
+  bool _aggregateRunning = false;
+
   SearchPageController get _controller => widget.controller;
   bool get _hasSearched => _submittedQuery != null;
 
@@ -88,6 +99,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _aggregateService?.cancel();
     _inputFocus.removeListener(_syncFocus);
     _controller.clearSuggestions();
     _input.dispose();
@@ -104,6 +116,10 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _submit(String value) async {
+    if (_aggregateMode) {
+      await _submitAggregate(value);
+      return;
+    }
     final filters = SearchParser(value).toFilterState();
     final query = SearchParser.fromFilterState(filters);
     _inputFocus.unfocus();
@@ -199,6 +215,113 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
+  Future<void> _submitAggregate(String value) async {
+    final keyword = SearchParser(value).toFilterState().keyword.trim();
+    if (keyword.isEmpty) return;
+    _inputFocus.unfocus();
+    _writeInput(keyword);
+    _controller.clearSuggestions();
+    setState(() {
+      _submittedQuery = keyword;
+      _aggregateGroups.clear();
+      _aggregateRunning = true;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _aggregateService ??= AggregateSearchService(
+      pluginsController: inject<PluginsController>(),
+    );
+    await _aggregateService!.search(
+      keyword,
+      onGroup: (group) {
+        if (!mounted) return;
+        setState(() => _aggregateGroups[group.key] = group);
+      },
+    );
+    if (mounted) setState(() => _aggregateRunning = false);
+  }
+
+  List<AggregateGroup> get _orderedAggregateGroups {
+    int rank(AggregateGroup group) => switch (group.kind) {
+          AggregateSourceKind.bangumi => 0,
+          AggregateSourceKind.emby => 1,
+          AggregateSourceKind.plugin =>
+            group.key == 'plugin:pending' ? 3 : 2,
+        };
+    final groups = _aggregateGroups.values.toList()
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank != 0 ? byRank : a.label.compareTo(b.label);
+      });
+    return groups;
+  }
+
+  Future<void> _openAggregateHit(AggregateHit hit) async {
+    if (hit.bangumiItem != null) {
+      await context.pushNamed('/info/', arguments: hit.bangumiItem);
+      return;
+    }
+    if (hit.embyItem != null && hit.embyServer != null) {
+      // 详情页只认当前服务器：点哪台的结果就切到哪台再打开。
+      if (EmbyService.instance.activeServer?.id != hit.embyServer!.id) {
+        await EmbyService.instance.setActive(hit.embyServer!.id);
+      }
+      if (mounted) await _openEmbyItem(hit.embyItem!);
+      return;
+    }
+    // 规则源结果没有 Bangumi 条目上下文，跳回番剧模式搜同名，
+    // 在详情页选源播放（与源站检索的既有路径一致）。
+    setState(() => _aggregateMode = false);
+    await _submit(hit.title);
+  }
+
+  Widget _modeSegment() {
+    Widget segment(String label, bool aggregate) {
+      final selected = _aggregateMode == aggregate;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (_aggregateMode == aggregate) return;
+            setState(() => _aggregateMode = aggregate);
+            final query = _submittedQuery;
+            if (query != null && query.isNotEmpty) _submit(query);
+          },
+          child: Container(
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected
+                  ? PvColors.card(context)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: PvColors.ink(context),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: PvColors.searchFill(context),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(children: [
+        segment('番剧', false),
+        segment('聚合 · 全部来源', true),
+      ]),
+    );
+  }
+
   Future<void> _showFilters() async {
     _inputFocus.unfocus();
     final result = await showAdaptiveBottomSheet<_SearchFilterResult>(
@@ -233,7 +356,10 @@ class _SearchPageState extends State<SearchPage> {
       _managingHistory = false;
       _embyHits.clear();
       _downloadHits.clear();
+      _aggregateGroups.clear();
+      _aggregateRunning = false;
     });
+    _aggregateService?.cancel();
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
@@ -339,6 +465,7 @@ class _SearchPageState extends State<SearchPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _searchField(),
+              _modeSegment(),
               _suggestionPanel(),
             ]),
       );
@@ -623,7 +750,24 @@ class _SearchPageState extends State<SearchPage> {
                           builder: (_) => scrollView([
                                 if (!pinSearch)
                                   SliverToBoxAdapter(child: _header()),
-                                ..._resultSlivers(width),
+                                if (_aggregateMode)
+                                  SliverToBoxAdapter(
+                                    child: _aggregateRunning &&
+                                            _aggregateGroups.isEmpty
+                                        ? const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                                vertical: 48),
+                                            child: Center(
+                                                child:
+                                                    CircularProgressIndicator()),
+                                          )
+                                        : AggregateSearchView(
+                                            groups: _orderedAggregateGroups,
+                                            onTapHit: _openAggregateHit,
+                                          ),
+                                  )
+                                else
+                                  ..._resultSlivers(width),
                               ]))
                       : scrollView([
                           SliverToBoxAdapter(child: _header()),

@@ -28,6 +28,7 @@ import 'package:XL/services/platform/webview_feature_service.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/navigation.dart';
+import 'package:XL/services/notifications/anime_reminder_service.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// 全局异常兜底：框架异常、平台异常、未捕获的异步异常统一记日志，
@@ -188,4 +189,6 @@ Future<void> _bootstrap() async {
       ),
     ),
   );
+  // 追番更新提醒：已开启才初始化并刷新排期，不在启动时申请权限。
+  unawaited(AnimeReminderService.instance.initIfEnabled());
 }
