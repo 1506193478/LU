@@ -29,33 +29,38 @@ class _SettingsGroup {
   final List<_SettingsCategory> categories;
 }
 
+/// 设置首页按模块分离（Batch E）：番剧 / Emby / 全局。
+///
+/// 归属判定按「设置项实际被哪个模块读取」，不是按名字猜：
+/// - 番剧：番剧播放器、弹幕（Emby 播放器不读弹幕键）、规则源、番剧下载、
+///   追番提醒、Bangumi/WebDAV 同步（同步的是追番/历史/弹幕屏蔽词）。
+/// - Emby：服务器、媒体库、转码串流、资源库/云盘，只经 Emby 设置枢纽页
+///   一个入口进，不在番剧/全局区出现。
+/// - 全局：外观（含液态玻璃）、界面、网络（代理/不安全证书两边都用；
+///   页内的番剧访问加速已单独标注）、更新、备份、存储、关于。
+/// 持久化键一律不变，只动 UI 分组与入口。
 const List<_SettingsGroup> _settingsGroups = [
   _SettingsGroup(
-    title: '播放',
+    title: '番剧',
     categories: [
       _SettingsCategory(
-        label: '播放设置',
-        description: '解码、渲染与播放行为',
+        label: '番剧播放设置',
+        description: '番剧播放器的解码、渲染与播放行为',
         icon: Icons.display_settings_rounded,
         path: '/settings/player',
       ),
       _SettingsCategory(
         label: '弹幕设置',
-        description: '弹幕来源与显示效果',
+        description: '番剧弹幕来源与显示效果',
         icon: Icons.subtitles_rounded,
         path: '/settings/danmaku',
       ),
       _SettingsCategory(
         label: '操作设置',
-        description: '播放器按键映射',
+        description: '番剧播放器按键映射',
         icon: Icons.keyboard_rounded,
         path: '/settings/keyboard',
       ),
-    ],
-  ),
-  _SettingsGroup(
-    title: '资源',
-    categories: [
       _SettingsCategory(
         label: '规则管理',
         description: '番剧资源规则',
@@ -64,58 +69,59 @@ const List<_SettingsGroup> _settingsGroups = [
       ),
       _SettingsCategory(
         label: '下载设置',
-        description: '并发数与弹幕缓存',
+        description: '番剧下载并发数与弹幕缓存',
         icon: Icons.downloading_rounded,
         path: '/settings/download-settings',
       ),
-    ],
-  ),
-  _SettingsGroup(
-    title: '番剧',
-    categories: [
       _SettingsCategory(
         label: '追番更新提醒',
         description: '放送日本地通知提醒',
         icon: Icons.notifications_active_rounded,
         path: '/settings/anime-reminders',
       ),
+      _SettingsCategory(
+        label: '同步设置',
+        description: 'Bangumi 追番同步与 WebDAV 多设备同步',
+        icon: Icons.cloud_rounded,
+        path: '/settings/sync',
+      ),
     ],
   ),
   _SettingsGroup(
-    title: '应用',
+    title: 'Emby',
+    categories: [
+      _SettingsCategory(
+        label: 'Emby 设置',
+        description: '服务器、媒体库、转码串流与资源库',
+        icon: Icons.dns_rounded,
+        path: '/settings/emby',
+      ),
+    ],
+  ),
+  _SettingsGroup(
+    title: '全局',
     categories: [
       _SettingsCategory(
         label: '外观设置',
-        description: '主题、配色与字体',
+        description: '主题、配色、字体与液态玻璃',
         icon: Icons.palette_rounded,
         path: '/settings/theme',
       ),
       _SettingsCategory(
         label: '界面设置',
-        description: '启动、窗口行为与展示信息',
+        description: '启动、窗口行为与番剧展示信息',
         icon: Icons.pages_rounded,
         path: '/settings/interface',
       ),
       _SettingsCategory(
-        label: '同步设置',
-        description: '追番状态与多设备同步',
-        icon: Icons.cloud_rounded,
-        path: '/settings/sync',
-      ),
-      _SettingsCategory(
         label: '网络设置',
-        description: '访问加速与代理',
+        description: '代理、不安全证书与番剧访问加速',
         icon: Icons.language_rounded,
         path: '/settings/proxy',
       ),
-    ],
-  ),
-  _SettingsGroup(
-    title: '其他',
-    categories: [
       _SettingsCategory(
         label: '更新设置',
-        description: '应用与规则更新',
+        description: '应用与番剧规则更新',
         icon: Icons.update_rounded,
         path: '/settings/update',
       ),

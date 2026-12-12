@@ -1770,7 +1770,7 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: pvSubDockClearance),
         children: [
-          const PvPageHead(title: '我的'),
+          const PvPageHead(title: 'Emby 设置'),
           const SizedBox(height: 14),
           PvGroup(
             children: [
@@ -1798,7 +1798,7 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
               PvRow(
                 icon: Icons.grid_view_rounded,
                 iconColor: const Color(0xFFFF9F0A),
-                title: '媒体库管理',
+                title: '服务器管理',
                 value: '${widget.libraryCount} 个库',
                 onTap: () => context.pushNamed('/emby/servers'),
               ),
@@ -1825,13 +1825,17 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   ));
                   if (mounted) _loadFavorites();
                 },
+                showDivider: false,
               ),
-              PvRow(
-                icon: Icons.download_rounded,
-                iconColor: const Color(0xFF64D2FF),
-                title: '离线下载',
-                onTap: () => context.pushNamed('/settings/download/'),
-              ),
+            ],
+          ),
+          const PvGroupLabel('播放器'),
+          PvGroup(
+            children: [
+              // 设置分离（Batch E）：这里只留 Emby 自己的播放项。
+              // 原来的「渲染后端/硬件解码/播放缓存」是写死的假数值、点进去
+              // 是番剧播放设置；双字幕/字幕翻译/弹幕等 pv.* 开关全仓无读取方，
+              // 弹幕更是番剧专属——一并撤下（已存的值仍留在设置盒里不动）。
               PvRow(
                 icon: Icons.swap_vert_rounded,
                 iconColor: const Color(0xFF8E8E93),
@@ -1845,75 +1849,6 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   ));
                   if (mounted) setState(() {});
                 },
-                showDivider: false,
-              ),
-            ],
-          ),
-          const PvGroupLabel('播放器'),
-          PvGroup(
-            children: [
-              PvRow(
-                icon: Icons.monitor_rounded,
-                iconColor: const Color(0xFF5856D6),
-                title: '渲染后端',
-                value: 'GPU · mpv',
-                onTap: () => context.pushNamed('/settings/player'),
-              ),
-              PvRow(
-                icon: Icons.memory_rounded,
-                iconColor: const Color(0xFF34C759),
-                title: '硬件解码',
-                value: '自动',
-                onTap: () => context.pushNamed('/settings/player'),
-              ),
-              PvRow(
-                icon: Icons.timelapse_rounded,
-                iconColor: const Color(0xFFFF9F0A),
-                title: '播放缓存',
-                value: '30 秒',
-                onTap: () => context.pushNamed('/settings/player'),
-              ),
-              PvSwitchRow(
-                icon: Icons.subtitles_rounded,
-                iconColor: const Color(0xFF5E5CE6),
-                title: '双字幕',
-                prefKey: 'pv.doubleSubtitle',
-                defaultValue: true,
-              ),
-              PvSwitchRow(
-                icon: Icons.translate_rounded,
-                iconColor: const Color(0xFFFF375F),
-                title: '字幕翻译',
-                prefKey: 'pv.subtitleTranslate',
-                defaultValue: false,
-              ),
-              PvSwitchRow(
-                icon: Icons.emoji_emotions_outlined,
-                iconColor: const Color(0xFF30B0C7),
-                title: '弹幕',
-                prefKey: 'pv.danmaku',
-                defaultValue: true,
-              ),
-              PvSwitchRow(
-                icon: Icons.skip_next_rounded,
-                iconColor: const Color(0xFF8E8E93),
-                title: '片头片尾跳过',
-                prefKey: 'pv.introOutroSkip',
-                defaultValue: true,
-              ),
-              PvSwitchRow(
-                icon: Icons.screen_lock_portrait_rounded,
-                iconColor: const Color(0xFFFF9F0A),
-                title: '上滑锁定屏幕',
-                prefKey: 'pv.swipeLock',
-                defaultValue: true,
-              ),
-              PvSwitchRow(
-                icon: Icons.desktop_access_disabled_rounded,
-                iconColor: const Color(0xFF34C759),
-                title: '关屏后返回首页',
-                prefKey: 'pv.backOnScreenOff',
-                defaultValue: false,
               ),
               PvRow(
                 icon: Icons.cast_rounded,
@@ -1927,66 +1862,6 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 「我的」页签里的开关行：状态持久化到设置盒。
-class PvSwitchRow extends StatefulWidget {
-  const PvSwitchRow({
-    super.key,
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.prefKey,
-    required this.defaultValue,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String prefKey;
-  final bool defaultValue;
-
-  @override
-  State<PvSwitchRow> createState() => _PvSwitchRowState();
-}
-
-class _PvSwitchRowState extends State<PvSwitchRow> {
-  bool? _value;
-
-  @override
-  void initState() {
-    super.initState();
-    _value = GStorage.getSetting(SettingKey<bool>(
-      widget.prefKey,
-      widget.defaultValue,
-      group: SettingGroup.player,
-    ));
-  }
-
-  Future<void> _toggle(bool next) async {
-    setState(() => _value = next);
-    await GStorage.putSetting(
-      SettingKey<bool>(
-        widget.prefKey,
-        widget.defaultValue,
-        group: SettingGroup.player,
-      ),
-      next,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final value = _value ?? widget.defaultValue;
-    return PvRow(
-      icon: widget.icon,
-      iconColor: widget.iconColor,
-      title: widget.title,
-      trailing: PvRowTrailing.widget,
-      trailingWidget: LuAdaptiveSwitch(value: value, onChanged: _toggle),
-      showDivider: false,
     );
   }
 }

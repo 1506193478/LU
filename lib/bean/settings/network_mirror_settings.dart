@@ -19,7 +19,7 @@ class NetworkMirrorSettings extends StatefulWidget {
 class _NetworkMirrorSettingsState extends State<NetworkMirrorSettings> {
   @override
   Widget build(BuildContext context) => SettingsSection(
-    title: const Text('访问加速'),
+    title: const Text('番剧访问加速'),
     margin: widget.margin,
     tiles: [
       _tile(

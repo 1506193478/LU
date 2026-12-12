@@ -9,6 +9,7 @@ import 'package:XL/pages/settings/danmaku/danmaku_module.dart';
 import 'package:XL/pages/settings/decoder_settings.dart';
 import 'package:XL/pages/settings/displaymode_settings.dart';
 import 'package:XL/pages/settings/download_settings.dart';
+import 'package:XL/pages/settings/emby_settings_page.dart';
 import 'package:XL/pages/settings/anime_reminder_settings.dart';
 import 'package:XL/pages/settings/backup_settings.dart';
 import 'package:XL/pages/settings/interface_settings.dart';
@@ -93,6 +94,7 @@ final settingsModule = createModule(
             '/backup',
             child: (context, state) => const BackupSettingsPage(),
           )
+          ..route('/emby', child: (context, state) => const EmbySettingsPage())
           ..route(
             '/download-settings',
             child: (context, state) => const DownloadSettingsPage(),

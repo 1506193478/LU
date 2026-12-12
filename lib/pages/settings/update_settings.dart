@@ -35,7 +35,7 @@ class _UpdateSettingsPageState extends State<UpdateSettingsPage> {
                 ),
                 SettingsTile.switchTile(
                   leading: Icons.extension_rounded,
-                  title: const Text('规则更新'),
+                  title: const Text('番剧规则更新'),
                   initialValue: _pluginUpdate,
                   onToggle: (value) {
                     setState(() => _pluginUpdate = value ?? !_pluginUpdate);

@@ -84,7 +84,7 @@ class _InterfaceSettingsPageState extends State<InterfaceSettingsPage> {
               onChanged: updateDefaultPage,
             ),
           ]),
-          SettingsSection(title: Text('展示信息'), tiles: [
+          SettingsSection(title: Text('番剧展示'), tiles: [
             SettingsDropdownTile<CollectLayout>(
               leading: Icons.view_agenda_rounded,
               title: const Text('追番默认布局'),

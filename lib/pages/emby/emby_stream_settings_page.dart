@@ -112,7 +112,7 @@ class _EmbyStreamSettingsPageState extends State<EmbyStreamSettingsPage> {
               icon: Icons.dns_rounded,
               iconColor: const Color(0xFF34C759),
               title: server?.name ?? '还没有服务器',
-              subtitle: server == null ? '先去「媒体库管理」连一台' : server.url,
+              subtitle: server == null ? '先去「服务器管理」连一台' : server.url,
               trailing: PvRowTrailing.none,
             ),
             PvRow(

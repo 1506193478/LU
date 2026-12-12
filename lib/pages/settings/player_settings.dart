@@ -253,7 +253,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   @override
   Widget build(BuildContext context) {
     return SettingsDetailScaffold(
-      title: const Text('播放设置'),
+      title: const Text('番剧播放设置'),
       body: SettingsList(
         sections: [
           SettingsSection(

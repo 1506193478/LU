@@ -136,7 +136,7 @@ class _PreviewSpaceLayout extends StatelessWidget {
             PvRow(
               icon: Icons.play_circle_rounded,
               iconColor: const Color(0xFFFF375F),
-              title: '播放设置',
+              title: '番剧播放设置',
               onTap: () => onOpen(MyDestination.player),
             ),
             PvRow(
