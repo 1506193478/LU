@@ -659,13 +659,38 @@ class SettingsKeys {
     group: SettingGroup.misc,
   );
 
-  /// TMDB API 凭据（发现页用）：v3 API Key 或 v4 Read Access Token
-  /// 都可，客户端按形态自动选 `api_key` 参数 / Bearer 头。
+  /// TMDB 自定义 API 凭据（发现页用）：v3 API Key 或 v4 Read
+  /// Access Token 都可，客户端按形态自动选 `api_key` 参数 /
+  /// Bearer 头。留空使用应用内置 Key（界面不展示内置值）。
   /// 入口在 Emby 设置枢纽「发现与 TMDB」区；凭据本身走安全存储
   /// （见 SecretStore.secretSettingNames），分组放 misc 是为了
   /// 「重置 Emby 设置」不顺手把发现页的钥匙清掉。
   static const tmdbApiKey = SettingKey<String>(
     'tmdbApiKey',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  /// TMDB 自定义接口地址，留空用内置
+  /// https://api.themoviedb.org/3。
+  static const tmdbApiBaseUrl = SettingKey<String>(
+    'tmdbApiBaseUrl',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  /// TMDB 自定义 API 代理地址，留空用内置 https://api.tmdb.org，
+  /// 填 `-` 关闭代理直连接口地址。
+  static const tmdbApiProxyUrl = SettingKey<String>(
+    'tmdbApiProxyUrl',
+    '',
+    group: SettingGroup.misc,
+  );
+
+  /// TMDB 自定义图片代理地址，留空用内置
+  /// https://images.tmdb.org/t/p。
+  static const tmdbImageProxyUrl = SettingKey<String>(
+    'tmdbImageProxyUrl',
     '',
     group: SettingGroup.misc,
   );
@@ -864,6 +889,9 @@ class SettingsKeys {
     shortcutDialogShown,
     onboardingCompleted,
     tmdbApiKey,
+    tmdbApiBaseUrl,
+    tmdbApiProxyUrl,
+    tmdbImageProxyUrl,
     bangumiSyncEnable,
     bangumiAccessToken,
     bangumiSyncPriority,

@@ -5,6 +5,8 @@
 /// 相对路径（`/abc.jpg`），拼 URL 走 [tmdbImageUrl]。
 library;
 
+import 'package:XL/modules/tmdb/tmdb_config.dart';
+
 enum TmdbMediaType {
   movie('movie', '电影'),
   tv('tv', '剧集');
@@ -22,12 +24,11 @@ enum TmdbMediaType {
       };
 }
 
-/// TMDB 图片 CDN。海报 w342、背景 w780、头像 w185、logo w500
-/// 是清晰度与流量之间比较稳的一档。
-String? tmdbImageUrl(String? path, {String size = 'w342'}) {
-  if (path == null || path.isEmpty) return null;
-  return 'https://image.tmdb.org/t/p/$size$path';
-}
+/// TMDB 图片 URL。海报 w342、背景 w780、头像 w185、logo w500
+/// 是清晰度与流量之间比较稳的一档。域名走当前图片代理配置
+/// （内置 https://images.tmdb.org/t/p，设置里可自定义）。
+String? tmdbImageUrl(String? path, {String size = 'w342'}) =>
+    TmdbConfig.current.imageUrl(path, size: size);
 
 int? _intOrNull(Object? v) => v is num ? v.toInt() : int.tryParse('$v');
 double? _doubleOrNull(Object? v) =>

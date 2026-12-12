@@ -145,3 +145,21 @@ Permissions 勾 `account_info.read`、`files.metadata.read`、
   粘贴令牌兜底，或后续加 https 中转页再跳回 App。
 - 桌面端没有应用内浏览器且 scheme 注册不一，浏览器授权以
   iOS/Android 为准。
+
+## TMDB（发现页）
+
+TMDB 已内置连接配置，开箱即用，无需注册填 Key：
+
+- 接口地址（内置）：`https://api.themoviedb.org/3`
+- API 代理地址（内置）：`https://api.tmdb.org`，请求实际走
+  「代理地址 + 接口路径」即 `https://api.tmdb.org/3/...`
+- 图片代理地址（内置）：`https://images.tmdb.org/t/p`，海报/
+  背景/logo/头像按「图片代理/尺寸/路径」拼接
+- API Key：应用内置默认值，界面不展示（设置里 Key 框留空
+  即表示正在用内置）
+
+四项都可在 Emby 设置枢纽「发现与 TMDB → TMDB 连接设置」里
+自定义：填写覆盖内置，清空恢复内置；API 代理填 `-` 关闭代理
+直连接口地址。自定义 Key（v3 Key 或 v4 Read Access Token 均可）
+存安全存储，旧版本填过的 Key 自动成为自定义覆盖。设置弹窗内
+有「测试连接」，用当前填写的配置探活且不回显凭据。

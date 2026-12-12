@@ -89,7 +89,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     children: [
                       Text(
                         error is TmdbNotConfiguredException
-                            ? '尚未配置 TMDB API Key'
+                            ? 'TMDB 连接不可用，可在连接设置里检查'
                             : '详情加载失败',
                         style: PvText.section(context),
                       ),

@@ -18,7 +18,7 @@ void main() {
       });
       expect(item.title, '黑客帝国');
       expect(item.year, 1999);
-      expect(item.posterUrl, 'https://image.tmdb.org/t/p/w342/poster.jpg');
+      expect(item.posterUrl, 'https://images.tmdb.org/t/p/w342/poster.jpg');
       expect(item.key, 'movie:603');
     });
 

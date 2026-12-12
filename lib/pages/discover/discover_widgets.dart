@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/modules/tmdb/tmdb_config.dart';
 import 'package:XL/modules/tmdb/tmdb_models.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/request/clients/tmdb_client.dart';
@@ -127,11 +128,15 @@ class DiscoverPoster extends StatelessWidget {
         ),
       ),
     );
-    if (url == null || url!.isEmpty) return placeholder;
+    // 已存下来的 TMDB 图片完整 URL（票根等）按当前图片代理改写；
+    // Emby/Bangumi 图片原样。先同步一次当前配置再改写。
+    TmdbClient.instance.config;
+    final resolvedUrl = TmdbConfig.current.rewriteImageUrl(url);
+    if (resolvedUrl == null || resolvedUrl.isEmpty) return placeholder;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: CachedNetworkImage(
-        imageUrl: url!,
+        imageUrl: resolvedUrl,
         width: width,
         height: height,
         fit: BoxFit.cover,
@@ -235,66 +240,215 @@ class TmdbPosterCard extends StatelessWidget {
   }
 }
 
-/// 填 TMDB 凭据的弹层。发现页配置引导与 Emby 设置枢纽共用。
-/// 返回 true 表示已保存。
+/// TMDB 连接设置弹层。发现页与 Emby 设置枢纽共用，返回 true
+/// 表示已保存。四项都可自定义、留空用内置；内置 Key 不展示，
+/// Key 框留空即表示正在用内置。
 Future<bool> showTmdbApiKeyDialog(BuildContext context) async {
-  final controller =
-      TextEditingController(text: TmdbClient.instance.apiKey);
+  final client = TmdbClient.instance;
+  final current = client.config;
+  final keyController = TextEditingController(text: current.customApiKey);
+  final apiBaseController = TextEditingController(
+    text: current.customApiBaseUrl,
+  );
+  final apiProxyController = TextEditingController(
+    text: current.customApiProxyUrl,
+  );
+  final imageProxyController = TextEditingController(
+    text: current.customImageProxyUrl,
+  );
+  String? errorText;
+  String? testResult;
+  var testing = false;
+
+  TmdbConfig draft() => TmdbConfig(
+    customApiKey: keyController.text,
+    customApiBaseUrl: apiBaseController.text,
+    customApiProxyUrl: apiProxyController.text,
+    customImageProxyUrl: imageProxyController.text,
+  );
+
+  String? validate() {
+    if (!TmdbConfig.isValidCustomUrl(apiBaseController.text)) {
+      return '接口地址无效，需以 http:// 或 https:// 开头';
+    }
+    if (!TmdbConfig.isValidCustomUrl(
+      apiProxyController.text,
+      allowDisable: true,
+    )) {
+      return 'API 代理地址无效，需以 http:// 或 https:// 开头（填 - 关闭代理）';
+    }
+    if (!TmdbConfig.isValidCustomUrl(imageProxyController.text)) {
+      return '图片代理地址无效，需以 http:// 或 https:// 开头';
+    }
+    return null;
+  }
+
   final saved = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('TMDB API Key'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '发现页的数据来自 TMDB，需要你自己的免费凭据。'
-            '在 themoviedb.org 注册后，到「设置 → API」复制 '
-            'API Key（v3）或 Read Access Token（v4）填进来，两种都行。'
-            '凭据只存在这台设备的钥匙串里。',
-            style: TextStyle(fontSize: 13, height: 1.5),
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) => AlertDialog(
+        title: const Text('TMDB 连接设置'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '已内置接口、代理与 API Key，开箱即用。下面四项都可'
+                '自定义，留空即用内置值；填写后覆盖内置，清空恢复。',
+                style: TextStyle(fontSize: 13, height: 1.5),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: keyController,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'API Key / Read Access Token',
+                  hintText: '内置 Key 已启用，留空使用内置；填写则覆盖',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: apiBaseController,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '接口地址',
+                  hintText: TmdbConfig.defaultApiBaseUrl,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: apiProxyController,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'API 代理地址',
+                  hintText: TmdbConfig.defaultApiProxyUrl,
+                  helperText: '请求走「代理地址 + 接口路径」；填 - 关闭代理直连',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: imageProxyController,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '图片代理地址',
+                  hintText: TmdbConfig.defaultImageProxyUrl,
+                  helperText: '海报/背景/logo 等图片走此地址拼接尺寸与路径',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (errorText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorText!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(dialogContext).colorScheme.error,
+                  ),
+                ),
+              ],
+              if (testResult != null) ...[
+                const SizedBox(height: 10),
+                Text(testResult!, style: const TextStyle(fontSize: 13)),
+              ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 4,
+                children: [
+                  TextButton.icon(
+                    onPressed: testing
+                        ? null
+                        : () async {
+                            final invalid = validate();
+                            if (invalid != null) {
+                              setState(() {
+                                errorText = invalid;
+                                testResult = null;
+                              });
+                              return;
+                            }
+                            setState(() {
+                              testing = true;
+                              errorText = null;
+                              testResult = null;
+                            });
+                            final failure = await client.testConnection(
+                              draft(),
+                            );
+                            if (dialogContext.mounted) {
+                              setState(() {
+                                testing = false;
+                                testResult = failure == null
+                                    ? '连接成功，当前配置可用'
+                                    : '连接失败：$failure';
+                              });
+                            }
+                          },
+                    icon: testing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.network_check_rounded, size: 16),
+                    label: const Text('测试连接'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => launchUrl(
+                      Uri.parse('https://www.themoviedb.org/settings/api'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: const Text('去 TMDB 申请自己的 Key（免费）'),
+                  ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: controller,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: const InputDecoration(
-              labelText: 'API Key / Read Access Token',
-              border: OutlineInputBorder(),
-            ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
           ),
-          const SizedBox(height: 6),
-          TextButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse('https://www.themoviedb.org/settings/api'),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-            label: const Text('去 TMDB 申请（免费）'),
+          FilledButton(
+            onPressed: () async {
+              final invalid = validate();
+              if (invalid != null) {
+                setState(() => errorText = invalid);
+                return;
+              }
+              await client.saveConfig(
+                apiKey: keyController.text,
+                apiBaseUrl: apiBaseController.text,
+                apiProxyUrl: apiProxyController.text,
+                imageProxyUrl: imageProxyController.text,
+              );
+              if (dialogContext.mounted) {
+                Navigator.of(dialogContext).pop(true);
+              }
+            },
+            child: const Text('保存'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () async {
-            await TmdbClient.instance.saveApiKey(controller.text);
-            if (dialogContext.mounted) {
-              Navigator.of(dialogContext).pop(true);
-            }
-          },
-          child: const Text('保存'),
-        ),
-      ],
     ),
   );
-  controller.dispose();
+  keyController.dispose();
+  apiBaseController.dispose();
+  apiProxyController.dispose();
+  imageProxyController.dispose();
   return saved ?? false;
 }
 
@@ -313,11 +467,14 @@ class TmdbSetupPrompt extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.explore_rounded,
-                size: 34, color: Color(0xFF3A5680)),
+            const Icon(
+              Icons.explore_rounded,
+              size: 34,
+              color: Color(0xFF3A5680),
+            ),
             const SizedBox(height: 12),
             Text(
-              '先连接 TMDB',
+              'TMDB 连接设置',
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w800,
@@ -326,9 +483,10 @@ class TmdbSetupPrompt extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '趋势、热门、筛选和剧集更新日历都来自 TMDB。'
-              '填一次你自己的免费 API Key 就能用；'
-              '已经在你 Emby 库里的片子会直接标上「已在库」，点开就能播。',
+              '趋势、热门、筛选和剧集更新日历都来自 TMDB，已内置'
+              '接口、代理与 API Key。如果加载不出来，可在连接设置里'
+              '换自己的 Key 或代理地址；已经在你 Emby 库里的片子会'
+              '直接标上「已在库」，点开就能播。',
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.55,
@@ -341,7 +499,7 @@ class TmdbSetupPrompt extends StatelessWidget {
                 if (await showTmdbApiKeyDialog(context)) onConfigured();
               },
               icon: const Icon(Icons.key_rounded, size: 18),
-              label: const Text('填写 API Key'),
+              label: const Text('TMDB 连接设置'),
             ),
           ],
         ),
@@ -369,14 +527,16 @@ class DiscoverInlineError extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(Icons.cloud_off_rounded,
-                size: 20, color: PvColors.ink3(context)),
+            Icon(
+              Icons.cloud_off_rounded,
+              size: 20,
+              color: PvColors.ink3(context),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 message,
-                style: TextStyle(
-                    fontSize: 13, color: PvColors.ink2(context)),
+                style: TextStyle(fontSize: 13, color: PvColors.ink2(context)),
               ),
             ),
             TextButton(onPressed: onRetry, child: const Text('重试')),

@@ -124,11 +124,11 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
             tiles: [
               SettingsTile(
                 leading: Icons.key_rounded,
-                title: const Text('TMDB API Key'),
+                title: const Text('TMDB 连接设置'),
                 description: Text(
-                  TmdbClient.instance.isConfigured
-                      ? '已配置 · 发现页与更新日历可用'
-                      : '未配置 · 填免费凭据后启用发现页',
+                  TmdbClient.instance.customApiKey.isEmpty
+                      ? '内置 Key 已启用 · 接口/代理/Key 均可自定义'
+                      : '已使用自定义 Key · 接口/代理均可自定义',
                 ),
                 onPressed: (_) async {
                   await showTmdbApiKeyDialog(context);
