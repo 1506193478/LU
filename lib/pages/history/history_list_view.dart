@@ -11,10 +11,14 @@ class HistoryListView extends StatefulWidget {
     required this.entries,
     required this.itemBuilder,
     this.editing = false,
+    this.onRefresh,
   });
 
   final List<History> entries;
   final bool editing;
+
+  /// 下拉刷新：重新读本地历史记录。
+  final Future<void> Function()? onRefresh;
   final Widget Function(History history, BorderRadius borderRadius) itemBuilder;
 
   @override
@@ -100,9 +104,12 @@ class _HistoryListViewState extends State<HistoryListView> {
           // Preserve full-width scrolling while centering the content.
           final inset = (constraints.maxWidth - contentWidth) / 2 +
               (constraints.maxWidth < 600 ? 16.0 : 24.0);
-          return Scrollbar(
+          final scrollView = Scrollbar(
             controller: _scrollController,
             child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
               key: const PageStorageKey('history-list'),
               controller: _scrollController,
               scrollBehavior:
@@ -190,6 +197,11 @@ class _HistoryListViewState extends State<HistoryListView> {
                   ),
               ],
             ),
+          );
+          if (widget.onRefresh == null) return scrollView;
+          return RefreshIndicator(
+            onRefresh: widget.onRefresh!,
+            child: scrollView,
           );
         }),
       ),

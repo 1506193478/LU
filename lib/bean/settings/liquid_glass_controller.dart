@@ -729,3 +729,211 @@ class _LuPressScaleState extends State<_LuPressScale> {
     );
   }
 }
+
+/// 双材质表面：弹层 / 菜单 / 长按面板共用的一块底板。
+///
+/// 玻璃开 = BackdropFilter 真模糊 + 半透明渐变 + 高光描边（透镜感）；
+/// 玻璃关 = 同圆角、同内边距的优化实色（不透明、发丝描边、柔和投影）。
+/// 切换总开关时已打开的弹层也会跟着换材质（经 [LuGlassBuilder] 重建），
+/// 版式一动不动，只换材质——这是双材质系统的核心约定。
+class LuAdaptiveSurface extends StatelessWidget {
+  const LuAdaptiveSurface({
+    super.key,
+    required this.child,
+    this.radius = 22,
+    this.padding,
+    this.dark = false,
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry? padding;
+
+  /// 深色环境（视频上 / 扫码页）强制高对比，不跟主题走。
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return LuGlassBuilder(
+      builder: (context, state) {
+        final bool isDark =
+            dark || Theme.of(context).brightness == Brightness.dark;
+        final borderRadius = BorderRadius.circular(radius);
+        final Widget content = padding == null
+            ? child
+            : Padding(padding: padding!, child: child);
+        if (state.enabled) {
+          return ClipRRect(
+            borderRadius: borderRadius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: state.frostEnabled ? 28 : 20,
+                sigmaY: state.frostEnabled ? 28 : 20,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isDark
+                        ? [
+                            Colors.white.withValues(alpha: 0.16),
+                            Colors.white.withValues(alpha: 0.07),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.72),
+                            Colors.white.withValues(alpha: 0.46),
+                          ],
+                  ),
+                  borderRadius: borderRadius,
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.85),
+                    width: 0.8,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.18),
+                      blurRadius: 32,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: content,
+              ),
+            ),
+          );
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF26262C) : Colors.white,
+            borderRadius: borderRadius,
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : Colors.black.withValues(alpha: 0.06),
+              width: 0.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
+                blurRadius: 28,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: ClipRRect(borderRadius: borderRadius, child: content),
+        );
+      },
+    );
+  }
+}
+
+/// 按压形变（公开版）：卡片 / 按钮按下缩放下沉，松开弹簧回弹。
+/// 带语义按钮标注，裸 GestureDetector 不再是无障碍黑洞。
+class LuPressScale extends StatefulWidget {
+  const LuPressScale({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.scale = 0.96,
+    this.semanticLabel,
+    this.semanticHint,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final double scale;
+  final String? semanticLabel;
+  final String? semanticHint;
+
+  @override
+  State<LuPressScale> createState() => _LuPressScaleState();
+}
+
+class _LuPressScaleState extends State<LuPressScale> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduce = MediaQuery.disableAnimationsOf(context);
+    final Widget body = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.onTap == null
+          ? null
+          : (_) => setState(() => _down = true),
+      onTapCancel:
+          widget.onTap == null ? null : () => setState(() => _down = false),
+      onTapUp:
+          widget.onTap == null ? null : (_) => setState(() => _down = false),
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      child: AnimatedScale(
+        scale: _down && !reduce ? widget.scale : 1,
+        duration: Duration(milliseconds: reduce ? 0 : 180),
+        curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+        child: widget.child,
+      ),
+    );
+    if (widget.semanticLabel == null) return body;
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      hint: widget.semanticHint,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      child: ExcludeSemantics(child: body),
+    );
+  }
+}
+
+/// 底部弹层统一进出动画：弹簧感曲线，减弱动态效果时无动画。
+AnimationStyle luSheetAnimationStyle(BuildContext context) {
+  if (MediaQuery.disableAnimationsOf(context)) {
+    return AnimationStyle.noAnimation;
+  }
+  return const AnimationStyle(
+    duration: Duration(milliseconds: 380),
+    reverseDuration: Duration(milliseconds: 260),
+    curve: Cubic(0.34, 1.20, 0.44, 1.0),
+    reverseCurve: Curves.easeInCubic,
+  );
+}
+
+/// 底部弹层双材质外壳：玻璃开 = 模糊透底，关 = 优化实色，
+/// 圆角/布局一致，开着弹层拨总开关也即时换材质。
+class LuSheetSurface extends StatelessWidget {
+  const LuSheetSurface({
+    super.key,
+    required this.child,
+    required this.solidColor,
+  });
+
+  final Widget child;
+
+  /// 实色模式底色（通常是页面底色）；玻璃模式取它带透明度。
+  final Color solidColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return LuGlassBuilder(
+      builder: (context, glass) => Material(
+        color: glass.enabled
+            ? solidColor.withValues(alpha: dark ? 0.55 : 0.62)
+            : solidColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        clipBehavior: Clip.antiAlias,
+        child: BackdropFilter(
+          filter: glass.enabled
+              ? ImageFilter.blur(sigmaX: 24, sigmaY: 24)
+              : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+          child: child,
+        ),
+      ),
+    );
+  }
+}

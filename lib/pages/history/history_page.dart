@@ -143,6 +143,7 @@ class _HistoryPageState extends State<HistoryPage> {
             child: HistoryListView(
               entries: entries,
               editing: _editing,
+              onRefresh: () async => widget.controller.init(),
               itemBuilder: (history, borderRadius) => _HistoryCard(
                 history: history,
                 borderRadius: borderRadius,

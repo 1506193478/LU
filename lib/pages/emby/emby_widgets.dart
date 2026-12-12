@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:XL/bean/widget/clay_neu.dart';
+import 'package:XL/bean/widget/snapshot_banner.dart';
 import 'package:XL/bean/widget/error_widget.dart';
 import 'package:XL/bean/widget/state_presentation.dart';
 import 'package:XL/pages/emby/emby_style.dart';
@@ -26,6 +27,8 @@ class EmbyFutureView<T> extends StatelessWidget {
     required this.onRetry,
     this.onSwitchServer,
     this.isEmpty,
+    this.cachedData,
+    this.cachedAt,
     this.emptyTitle = '这里是空的',
     this.emptyMessage = '换个媒体库看看，或者先在 Emby 服务端添加内容。',
   });
@@ -38,6 +41,11 @@ class EmbyFutureView<T> extends StatelessWidget {
   /// 必须能直接换一台服务器。
   final VoidCallback? onSwitchServer;
   final bool Function(T data)? isEmpty;
+
+  /// 离线快照（stale-while-revalidate）：刷新中/刷新失败时先画快照，
+  /// 顶部挂一条「显示 X 前的缓存」提示；没有快照才走加载/错误态。
+  final T? cachedData;
+  final DateTime? cachedAt;
   final String emptyTitle;
   final String emptyMessage;
 
@@ -46,10 +54,21 @@ class EmbyFutureView<T> extends StatelessWidget {
     return FutureBuilder<T>(
       future: future,
       builder: (context, snapshot) {
+        final cached = cachedData;
         if (snapshot.connectionState != ConnectionState.done) {
+          if (cached != null && cachedAt != null) {
+            return _withBanner(
+              context,
+              cached,
+              refreshing: true,
+            );
+          }
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
+          if (cached != null && cachedAt != null) {
+            return _withBanner(context, cached, refreshing: false);
+          }
           return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: GeneralErrorWidget(
@@ -75,6 +94,25 @@ class EmbyFutureView<T> extends StatelessWidget {
         }
         return builder(context, data);
       },
+    );
+  }
+
+  Widget _withBanner(BuildContext context, T data,
+      {required bool refreshing}) {
+    return Stack(
+      children: [
+        builder(context, data),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: MediaQuery.paddingOf(context).top + 58,
+          child: SnapshotBanner(
+            savedAt: cachedAt!,
+            refreshing: refreshing,
+            onRetry: refreshing ? null : onRetry,
+          ),
+        ),
+      ],
     );
   }
 

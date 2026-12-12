@@ -165,7 +165,7 @@ class BangumiContent extends StatelessWidget {
                 fontWeight: FontWeight.w500,
                 letterSpacing: 0.3,
               );
-          final textScaler = ts.clamp(maxScaleFactor: 1.1);
+          final textScaler = ts.clamp(maxScaleFactor: 1.3); // 无障碍大字放宽到 1.3，行数按约束自适应
           final painter = TextPainter(
             text: TextSpan(text: bangumiItem.nameCn, style: style),
             textDirection: Directionality.of(context),

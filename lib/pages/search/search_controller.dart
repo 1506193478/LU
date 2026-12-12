@@ -44,6 +44,9 @@ abstract class _SearchPageController with Store {
   static const Duration _suggestionDebounce = Duration(milliseconds: 280);
   static const int _suggestionLimit = 6;
 
+  /// 搜索历史上限（原 10 条太容易被挤掉，提到 50）。
+  static const int maxSearchHistories = 50;
+
   int _searchOffset = 0;
   int _searchGeneration = 0;
   int _suggestionGeneration = 0;
@@ -122,6 +125,55 @@ abstract class _SearchPageController with Store {
     final histories = _searchHistoryRepository.getAllHistories();
     searchHistories.clear();
     searchHistories.addAll(histories);
+  }
+
+  /// 本地联想：先从搜索历史里按前缀/包含/模糊（子序列）匹配，
+  /// 不够再用热搜词补。纯本地计算，打字立刻出，不等网络联想。
+  /// 返回 (词, 是否来自历史)。
+  List<(String, bool)> localSuggestions(String keyword, {int limit = 6}) {
+    final q = keyword.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final scored = <(int, int, String, bool)>[]; // (分, 顺序, 词, 历史?)
+    void consider(String raw, bool fromHistory, int order) {
+      final word = raw.trim();
+      if (word.isEmpty || word.toLowerCase() == q) return;
+      final lower = word.toLowerCase();
+      final int score;
+      if (lower.startsWith(q)) {
+        score = 100;
+      } else if (lower.contains(q)) {
+        score = 70;
+      } else if (_isSubsequence(q, lower)) {
+        score = 40;
+      } else {
+        return;
+      }
+      scored.add((score + (fromHistory ? 15 : 0), order, word, fromHistory));
+    }
+
+    for (var i = 0; i < searchHistories.length; i++) {
+      consider(searchHistories[i].keyword, true, i);
+    }
+    for (var i = 0; i < hotSearchItems.length; i++) {
+      consider(hotSearchItems[i].title, false, 1000 + i);
+    }
+    scored.sort((a, b) {
+      final byScore = b.$1.compareTo(a.$1);
+      return byScore != 0 ? byScore : a.$2.compareTo(b.$2);
+    });
+    final seen = <String>{};
+    return [
+      for (final e in scored)
+        if (seen.add(e.$3.toLowerCase())) (e.$3, e.$4),
+    ].take(limit).toList();
+  }
+
+  static bool _isSubsequence(String needle, String haystack) {
+    var i = 0;
+    for (var j = 0; j < haystack.length && i < needle.length; j++) {
+      if (haystack[j] == needle[i]) i++;
+    }
+    return i == needle.length;
   }
 
   /// 拉取热搜榜。
@@ -217,7 +269,8 @@ abstract class _SearchPageController with Store {
         hasMoreSearchResults = true;
         if (!_collectRepository.getPrivateMode() && input.trim().isNotEmpty) {
           await _searchHistoryRepository.deleteDuplicates(input);
-          if (_searchHistoryRepository.isHistoryFull(10)) {
+          while (_searchHistoryRepository
+              .isHistoryFull(maxSearchHistories)) {
             await _searchHistoryRepository.deleteOldest();
           }
           await _searchHistoryRepository.saveHistory(input);

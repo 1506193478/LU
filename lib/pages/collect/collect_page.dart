@@ -144,6 +144,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
             showRating: GStorage.getSetting(SettingsKeys.showRating),
             layout: _layout,
             onLayoutChanged: _changeLayout,
+            onRefresh: () async => collectController.loadCollectibles(),
             canEdit: (item) =>
                 !_syncDialogOpen && !_pendingIds.contains(item.id),
             onOpen: (item) => context.pushNamed('/info/', arguments: item),

@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'package:XL/bean/dialog/lu_context_panel.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/window_drag.dart';
 
 /// LU_3.9.19_预览.html 的设计令牌与 iOS 风组件。
@@ -399,7 +401,14 @@ class PvSearchField extends StatelessWidget {
       ),
     );
     if (onTap == null) return body;
-    return GestureDetector(onTap: onTap, child: body);
+    return Semantics(
+      button: true,
+      label: hint,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: GestureDetector(onTap: onTap, child: body),
+      ),
+    );
   }
 }
 
@@ -434,7 +443,9 @@ class PvPageHead extends StatelessWidget {
   }
 }
 
-/// `.iconbtn`：30x30 蓝色图标按钮；[circled] 时是 27x27 蓝色圆圈。
+/// `.iconbtn`：右上角操作按钮。双材质——玻璃开走液态玻璃图标按钮，
+/// 关走优化实色圆；两种都是 36 的点击区（旧版 27/30 太小），
+/// 带语义标签（tooltip 同时作无障碍名）。
 class PvIconBtn extends StatelessWidget {
   const PvIconBtn({
     super.key,
@@ -446,30 +457,19 @@ class PvIconBtn extends StatelessWidget {
 
   final IconData icon;
   final VoidCallback onTap;
+
+  /// 旧预览稿的描边圆样式标记，现统一为双材质圆钮，保留参数兼容调用方。
   final bool circled;
   final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
-    final Widget btn = GestureDetector(
+    final Widget btn = LuAdaptiveIconButton(
+      icon: icon,
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: circled
-          ? Container(
-              width: 27,
-              height: 27,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: PvColors.blue, width: 1.6),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 15, color: PvColors.blue),
-            )
-          : SizedBox(
-              width: 30,
-              height: 30,
-              child: Icon(icon, size: 22, color: PvColors.blue),
-            ),
+      size: 36,
+      iconSize: 19,
+      semanticLabel: tooltip,
     );
     if (tooltip == null) return btn;
     return Tooltip(message: tooltip!, child: btn);
@@ -504,11 +504,15 @@ class PvSectionHead extends StatelessWidget {
           ],
           if (onMore != null) ...[
             const Spacer(),
-            GestureDetector(
+            LuPressScale(
               onTap: onMore,
-              behavior: HitTestBehavior.opaque,
-              child: Icon(Icons.chevron_right_rounded,
-                  size: 19, color: const Color(0xFFB0B0B6)),
+              scale: 0.88,
+              semanticLabel: '查看全部$title',
+              child: const Padding(
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.chevron_right_rounded,
+                    size: 19, color: Color(0xFFB0B0B6)),
+              ),
             ),
           ],
         ],
@@ -575,9 +579,12 @@ class PvLibCard extends StatelessWidget {
         ? tone.map((c) => Color.lerp(c, const Color(0xFF232227), 0.82)!).toList()
         : tone;
 
-    return GestureDetector(
+    return LuPressScale(
       onTap: onTap,
       onLongPress: onLongPress,
+      scale: 0.965,
+      semanticLabel: name,
+      semanticHint: onLongPress == null ? null : '长按打开更多操作',
       child: Container(
         height: 120,
         padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
@@ -679,63 +686,39 @@ class PvLibCard extends StatelessWidget {
   }
 }
 
-/// 弹出菜单（预览稿 `.popmenu`）：白底圆角 14、行高 46、字 16.5。
+/// 弹出菜单（预览稿 `.popmenu`）：双材质上下文面板实现。
 ///
-/// 用 [showMenu] 实现，锚点由调用方给。
+/// 以前是系统 [showMenu]：材质不跟液态玻璃总开关、出现是瞬间蹦的。
+/// 现在走 [showLuContextPanel]——玻璃开是液态玻璃面板，关是优化实色，
+/// 从锚点形变展开、条目错峰、关闭反向收缩；API 与旧版一致，
+/// 调用方不用改。锚点由 [position] 的左上角决定。
 Future<T?> showPvMenu<T>({
   required BuildContext context,
   required RelativeRect position,
   required List<PvMenuItem> items,
   double minWidth = 200,
-}) {
-  final dark = PvColors.isDark(context);
-  return showMenu<T>(
+}) async {
+  final visible = items.where((item) => !item.isDivider).toList();
+  if (visible.isEmpty) return null;
+  final index = await showLuContextPanel(
     context: context,
-    position: position,
-    elevation: 18,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    color: dark ? const Color(0xFF26252A) : Colors.white,
-    constraints: BoxConstraints(minWidth: minWidth, maxWidth: 320),
-    items: [
-      for (final item in items)
-        if (item.isDivider)
-          const PopupMenuDivider()
-        else
-          PopupMenuItem<T>(
-            height: 46,
-            padding: EdgeInsets.zero,
-            onTap: item.onTap,
-            value: item.value is T ? item.value as T : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                children: [
-                  if (item.checked)
-                    Icon(Icons.check_rounded,
-                        size: 17, color: PvColors.ink(context))
-                  else if (item.icon != null)
-                    Icon(item.icon, size: 21, color: const Color(0xFF3B4252))
-                  else
-                    const SizedBox(width: 21),
-                  if (item.icon != null || item.checked) const SizedBox(width: 11),
-                  Expanded(
-                    child: Text(
-                      item.label,
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w500,
-                        color: item.destructive
-                            ? PvColors.red
-                            : (dark ? const Color(0xFFEDEDEF) : const Color(0xFF17171B)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+    anchor: Rect.fromLTWH(position.left, position.top, 120, 36),
+    actions: [
+      for (final item in visible)
+        LuContextAction(
+          label: item.label,
+          icon: item.checked
+              ? Icons.check_rounded
+              : (item.icon ?? Icons.circle_outlined),
+          subtitle: item.checked ? '当前' : null,
+          destructive: item.destructive,
+        ),
     ],
   );
+  if (index == null || index >= visible.length) return null;
+  final item = visible[index];
+  item.onTap?.call();
+  return item.value is T ? item.value as T : null;
 }
 
 /// [showPvMenu] 的条目。

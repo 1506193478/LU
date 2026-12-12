@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/services/emby/lu_cloud_drive.dart';
 
@@ -22,6 +23,7 @@ Future<void> showLuCloudSheet(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.30),
+    sheetAnimationStyle: luSheetAnimationStyle(context),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.86,
       child: _CloudSheet(type: type, existing: existing),
@@ -219,10 +221,8 @@ class _CloudSheetState extends State<_CloudSheet> {
   Widget build(BuildContext context) {
     final dark = PvColors.isDark(context);
 
-    return Material(
-      color: PvColors.page(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      clipBehavior: Clip.antiAlias,
+    return LuSheetSurface(
+      solidColor: PvColors.page(context),
       child: Column(
         children: [
           SizedBox(

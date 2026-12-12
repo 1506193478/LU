@@ -50,6 +50,9 @@ dependencies:
   liquid_glass_widgets: 1.22.0
   # 凭据安全存储：iOS/macOS Keychain、Android KeyStore 加密。
   flutter_secure_storage: ^10.3.4
+  # 扫码添加服务器（资源库）。iOS 需 NSCameraUsageDescription，
+  # Android 需 CAMERA 权限；桌面端走手动粘贴兜底。
+  mobile_scanner: ^7.4.2
 
   url_launcher: ^6.3.0
   window_manager: ^0.5.1

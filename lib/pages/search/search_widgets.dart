@@ -292,6 +292,7 @@ class _HighlightedText extends StatelessWidget {
 class _SearchSuggestionPanel extends StatelessWidget {
   const _SearchSuggestionPanel({
     required this.keyword,
+    this.localItems = const [],
     required this.items,
     required this.busy,
     required this.onSubmit,
@@ -299,6 +300,9 @@ class _SearchSuggestionPanel extends StatelessWidget {
   });
 
   final String keyword;
+
+  /// 本地联想（历史/热词），排在网络联想前面，打字立刻可见。
+  final List<(String, bool)> localItems;
   final List<BangumiItem> items;
   final bool busy;
   final ValueChanged<String> onSubmit;
@@ -311,7 +315,7 @@ class _SearchSuggestionPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    if (items.isEmpty) {
+    if (items.isEmpty && localItems.isEmpty) {
       return busy
           ? const Padding(
               padding: EdgeInsets.only(top: 14),
@@ -329,6 +333,35 @@ class _SearchSuggestionPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final (word, fromHistory) in localItems)
+            ListTile(
+              visualDensity: VisualDensity.compact,
+              contentPadding:
+                  const EdgeInsets.only(left: 16, right: 12),
+              leading: Icon(
+                fromHistory
+                    ? Icons.history_rounded
+                    : Icons.local_fire_department_rounded,
+                size: 20,
+                color: colors.onSurfaceVariant,
+              ),
+              title: _HighlightedText(
+                text: word,
+                query: keyword,
+                style: titleStyle,
+                highlightColor: colors.primary,
+              ),
+              subtitle: Text(
+                fromHistory ? '搜索历史' : '热门搜索',
+                style: subtitleStyle,
+              ),
+              trailing: Icon(
+                Icons.north_west_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+              onTap: () => onSubmit(word),
+            ),
           for (final item in items)
             ListTile(
               visualDensity: VisualDensity.compact,

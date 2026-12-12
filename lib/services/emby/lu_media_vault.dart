@@ -233,19 +233,30 @@ class LuVaultServer {
         'backupLines': [for (final line in backupLines) line.toJson()],
       };
 
-  LuVaultServer copyWith({String? password}) => LuVaultServer(
+  LuVaultServer copyWith({
+    String? name,
+    String? note,
+    String? host,
+    String? path,
+    int? port,
+    bool? https,
+    String? user,
+    String? password,
+    List<LuBackupLine>? backupLines,
+  }) =>
+      LuVaultServer(
         id: id,
         type: type,
-        name: name,
-        note: note,
-        host: host,
-        path: path,
-        port: port,
-        https: https,
-        user: user,
+        name: name ?? this.name,
+        note: note ?? this.note,
+        host: host ?? this.host,
+        path: path ?? this.path,
+        port: port ?? this.port,
+        https: https ?? this.https,
+        user: user ?? this.user,
         password: password ?? this.password,
         addedAt: addedAt,
-        backupLines: backupLines,
+        backupLines: backupLines ?? this.backupLines,
       );
 
   /// 落 Hive 的 JSON：默认不带 password（密码在安全存储里，见

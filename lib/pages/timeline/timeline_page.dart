@@ -1,3 +1,4 @@
+import 'package:XL/bean/widget/snapshot_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -214,9 +215,22 @@ class _TimelinePageState extends State<TimelinePage> {
         return Scaffold(
           backgroundColor: PvColors.page(context),
           appBar: appBar,
-          body: SafeArea(
+          body: RefreshIndicator(
+            onRefresh: () => _controller.loadSeason(_controller.selectedDate),
+            child: SafeArea(
             top: false,
-            child: boardMode
+            child: Column(
+              children: [
+                if (_controller.calendarStale &&
+                    _controller.calendarSnapshotAt != null)
+                  SnapshotBanner(
+                    savedAt: _controller.calendarSnapshotAt!,
+                    refreshing: loading,
+                    onRetry: () =>
+                        _controller.loadSeason(_controller.selectedDate),
+                  ),
+                Expanded(
+                  child: boardMode
                 ? _TimelineWeekBoard(
                     calendar: calendar,
                     watchingIds: watchingIds,
@@ -302,6 +316,10 @@ class _TimelinePageState extends State<TimelinePage> {
                                   ],
                                 ),
                     )),
+                ),
+              ],
+            ),
+            ),
           ),
         );
       });

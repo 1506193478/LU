@@ -113,11 +113,15 @@ class LuCloudAccount {
         'addedAt': addedAt,
       };
 
-  LuCloudAccount copyWith({String? token, String? refreshToken}) =>
+  LuCloudAccount copyWith({
+    String? label,
+    String? token,
+    String? refreshToken,
+  }) =>
       LuCloudAccount(
         id: id,
         type: type,
-        label: label,
+        label: label ?? this.label,
         user: user,
         token: token ?? this.token,
         refreshToken: refreshToken ?? this.refreshToken,

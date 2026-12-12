@@ -528,7 +528,7 @@ class _RelatedBangumiCardH extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textScaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.1);
+        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3); // 无障碍大字放宽到 1.3，行数按约束自适应
     final relationLabel = relation.relation.isEmpty ? '关联' : relation.relation;
     final bangumiItem = relation.toBangumiItem();
     final title = bangumiItem.nameCn.isEmpty

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/services.dart';
 
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/emby_backup_lines.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_service.dart';
@@ -24,6 +27,9 @@ Future<LuVaultServer?> showEmbyServerSheet(
   BuildContext context, {
   required String type,
   LuVaultServer? existing,
+
+  /// 扫码预填：只填字段，不当编辑处理（保存时生成新 id）。
+  LuVaultServer? prefill,
 }) {
   return showModalBottomSheet<LuVaultServer>(
     context: context,
@@ -31,18 +37,22 @@ Future<LuVaultServer?> showEmbyServerSheet(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.30),
+    // 弹层进出走弹簧感曲线，不瞬间蹦出来；材质在 _ServerSheet 里
+    // 跟随液态玻璃总开关（玻璃=模糊透底，关=优化实色）。
+    sheetAnimationStyle: luSheetAnimationStyle(context),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
-      child: _ServerSheet(type: type, existing: existing),
+      child: _ServerSheet(type: type, existing: existing, prefill: prefill),
     ),
   );
 }
 
 class _ServerSheet extends StatefulWidget {
-  const _ServerSheet({required this.type, this.existing});
+  const _ServerSheet({required this.type, this.existing, this.prefill});
 
   final String type;
   final LuVaultServer? existing;
+  final LuVaultServer? prefill;
 
   @override
   State<_ServerSheet> createState() => _ServerSheetState();
@@ -90,7 +100,7 @@ class _ServerSheetState extends State<_ServerSheet> {
   @override
   void initState() {
     super.initState();
-    final e = widget.existing;
+    final e = widget.existing ?? widget.prefill;
     _name = TextEditingController(text: e?.name ?? '');
     _note = TextEditingController(text: e?.note ?? '');
     _host = TextEditingController(text: e?.host ?? '');
@@ -159,7 +169,9 @@ class _ServerSheetState extends State<_ServerSheet> {
       https: _https,
       user: _user.text.trim(),
       password: _password.text,
-      addedAt: widget.existing?.addedAt ?? DateTime.now().millisecondsSinceEpoch,
+      addedAt: (widget.existing?.addedAt ?? 0) > 0
+          ? widget.existing!.addedAt
+          : DateTime.now().millisecondsSinceEpoch,
       backupLines: _lines,
     );
 
@@ -224,11 +236,20 @@ class _ServerSheetState extends State<_ServerSheet> {
   Widget build(BuildContext context) {
     final dark = PvColors.isDark(context);
 
-    return Material(
-      color: PvColors.page(context),
+    // 双材质：玻璃开时整张表单是模糊透底的玻璃板，关时是优化实色，
+    // 布局/字段完全一致。LuGlassBuilder 保证开着表单拨总开关也即时换。
+    return LuGlassBuilder(
+      builder: (context, glass) => Material(
+      color: glass.enabled
+          ? PvColors.page(context).withValues(alpha: dark ? 0.55 : 0.62)
+          : PvColors.page(context),
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       clipBehavior: Clip.antiAlias,
-      child: Column(
+      child: BackdropFilter(
+        filter: glass.enabled
+            ? ImageFilter.blur(sigmaX: 24, sigmaY: 24)
+            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+        child: Column(
         children: [
           SheetTopBar(
             title: _title,
@@ -370,6 +391,8 @@ class _ServerSheetState extends State<_ServerSheet> {
             ),
           ),
         ],
+        ),
+      ),
       ),
     );
   }

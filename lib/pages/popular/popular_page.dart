@@ -7,6 +7,7 @@ import 'package:XL/bean/widget/desktop_window_controls.dart';
 import 'package:XL/bean/widget/pressable.dart';
 import 'package:XL/bean/card/bangumi_card.dart';
 import 'package:XL/bean/widget/skeleton_card.dart';
+import 'package:XL/bean/widget/snapshot_banner.dart';
 import 'package:XL/modules/bangumi/bangumi_item.dart';
 import 'package:XL/pages/popular/popular_controller.dart';
 import 'package:XL/pages/popular/recent_watch_strip.dart';
@@ -46,9 +47,9 @@ class _PopularPageState extends State<PopularPage> {
       initialScrollOffset: popularController.scrollOffset,
     );
     scrollController.addListener(scrollListener);
-    if (popularController.trendList.isEmpty) {
-      popularController.queryBangumiByTrend();
-    }
+    // 先画离线快照，再后台刷新（stale-while-revalidate）。
+    popularController.loadCachedTrend();
+    popularController.queryBangumiByTrend();
   }
 
   @override
@@ -80,8 +81,19 @@ class _PopularPageState extends State<PopularPage> {
     final bool mobileBigView = !isDesktopWideLayout(context);
     return Scaffold(
       backgroundColor: PvColors.page(context),
-      body: CustomScrollView(
+      body: RefreshIndicator(
+        onRefresh: () async {
+          if (popularController.currentTag != '') {
+            await popularController.queryBangumiByTag(type: 'init');
+          } else {
+            await popularController.queryBangumiByTrend();
+          }
+        },
+        child: CustomScrollView(
         controller: scrollController,
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
         slivers: [
           if (mobileBigView)
             SliverToBoxAdapter(child: Observer(builder: (_) => _buildBigView()))
@@ -96,6 +108,23 @@ class _PopularPageState extends State<PopularPage> {
           ),
           SliverToBoxAdapter(
             child: _buildTagBar(context),
+          ),
+          SliverToBoxAdapter(
+            child: Observer(
+              builder: (_) {
+                final at = popularController.trendSnapshotAt;
+                if (at == null ||
+                    !popularController.trendStale ||
+                    popularController.currentTag.isNotEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return SnapshotBanner(
+                  savedAt: at,
+                  refreshing: popularController.isLoadingMore,
+                  onRetry: () => popularController.queryBangumiByTrend(),
+                );
+              },
+            ),
           ),
           SliverToBoxAdapter(
             child: Observer(
@@ -145,6 +174,7 @@ class _PopularPageState extends State<PopularPage> {
             ),
           ),
         ],
+        ),
       ),
       floatingActionButton: Padding(
         padding: EdgeInsets.only(bottom: immersiveTabBarInset(context) - 20),

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:XL/request/apis/bangumi_api.dart';
 import 'package:XL/modules/bangumi/bangumi_item.dart';
 import 'package:XL/services/network/bangumi_acceleration.dart';
+import 'package:XL/services/storage/snapshot_cache.dart';
 import 'package:mobx/mobx.dart';
 
 part 'popular_controller.g.dart';
@@ -29,6 +30,24 @@ abstract class _PopularController with Store {
 
   @observable
   bool isTimeOut = false;
+
+  /// 离线快照状态：正在显示缓存且刷新失败时为 true，页面挂提示条。
+  /// 不是 observable——isLoadingMore/isTimeOut 的变化会带起 Observer 重建。
+  bool trendStale = false;
+  DateTime? trendSnapshotAt;
+
+  /// 先把上次的热门快照画出来（stale-while-revalidate 的 stale 部分）。
+  void loadCachedTrend() {
+    if (trendList.isNotEmpty) return;
+    final snap = SnapshotCache.read('popularTrend');
+    if (snap == null) return;
+    final (savedAt, payload) = snap;
+    final items = bangumiListFromSnapshot(payload);
+    if (items.isEmpty) return;
+    trendList.addAll(items);
+    trendSnapshotAt = savedAt;
+    trendStale = true;
+  }
 
   bool get _bangumiMirrorEnabled =>
       BangumiAcceleration.current == BangumiAcceleration.mirror;
@@ -70,9 +89,8 @@ abstract class _PopularController with Store {
 
   @action
   Future<void> queryBangumiByTag({String type = 'add'}) async {
-    if (type == 'init') {
-      bangumiList.clear();
-    }
+    // init 也不先清空，拉到再替换，避免切标签闪空。
+    final bool refresh = type == 'init';
     isLoadingMore = true;
     var tag = currentTag;
     var result = _bangumiMirrorEnabled
@@ -84,8 +102,11 @@ abstract class _PopularController with Store {
             rank: Random().nextInt(8000) + 1,
             tag: tag,
           );
-    bangumiList.addAll(result);
+    if (result.isNotEmpty) {
+      if (refresh) bangumiList.clear();
+      bangumiList.addAll(result);
+    }
     isLoadingMore = false;
-    isTimeOut = bangumiList.isEmpty;
+    isTimeOut = bangumiList.isEmpty && currentTag.isNotEmpty;
   }
 }

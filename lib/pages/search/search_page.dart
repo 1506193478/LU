@@ -312,6 +312,7 @@ class _SearchPageState extends State<SearchPage> {
           builder: (_) => TextFieldTapRegion(
             child: _SearchSuggestionPanel(
               keyword: keyword,
+              localItems: _controller.localSuggestions(keyword),
               items: _controller.suggestions.toList(),
               busy: _controller.isSuggesting,
               onSubmit: _submit,
@@ -402,7 +403,7 @@ class _SearchPageState extends State<SearchPage> {
                             () => _managingHistory = !_managingHistory),
                         child: Text(_managingHistory ? '完成' : '管理')),
                   ])),
-              for (final history in histories.take(10))
+              for (final history in histories.take(50))
                 Material(
                     type: MaterialType.transparency,
                     child: ListTile(

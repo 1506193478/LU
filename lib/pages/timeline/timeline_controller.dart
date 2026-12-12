@@ -5,6 +5,7 @@ import 'package:XL/repositories/collect_repository.dart';
 import 'package:XL/modules/collect/collect_type.dart';
 import 'package:XL/services/network/bangumi_acceleration.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/storage/snapshot_cache.dart';
 import 'package:mobx/mobx.dart';
 
 part 'timeline_controller.g.dart';
@@ -31,6 +32,41 @@ abstract class _TimelineController with Store {
   @observable
   bool isTimeOut = false;
 
+  /// 离线快照状态（非 observable，isLoading/isTimeOut 变化带起重建）。
+  bool calendarStale = false;
+  DateTime? calendarSnapshotAt;
+
+  static String _snapshotKey(DateTime date) =>
+      'timelineCalendar.${date.year}-${((date.month - 1) ~/ 3) + 1}';
+
+  bool get _hasCalendar =>
+      bangumiCalendar.any((day) => day.isNotEmpty);
+
+  /// 先画该季度的快照，再后台刷新。
+  void _loadCachedCalendar(DateTime date) {
+    final snap = SnapshotCache.read(_snapshotKey(date));
+    if (snap == null) return;
+    final (savedAt, payload) = snap;
+    if (payload is! List) return;
+    final days = [
+      for (final day in payload) bangumiListFromSnapshot(day),
+    ];
+    if (days.every((day) => day.isEmpty)) return;
+    bangumiCalendar.clear();
+    bangumiCalendar.addAll(days);
+    calendarSnapshotAt = savedAt;
+    calendarStale = true;
+  }
+
+  void _writeSnapshot(DateTime date) {
+    SnapshotCache.write(_snapshotKey(date), [
+      for (final day in bangumiCalendar)
+        [for (final item in day.take(60)) bangumiItemToSnapshot(item)],
+    ]);
+    calendarSnapshotAt = DateTime.now();
+    calendarStale = false;
+  }
+
   @observable
   late bool notShowAbandonedBangumis =
       _collectRepository.getTimelineNotShowAbandonedBangumis();
@@ -54,19 +90,40 @@ abstract class _TimelineController with Store {
     if (isLoading) return;
     isLoading = true;
     isTimeOut = false;
+    // stale-while-revalidate：先画该季度快照，后台刷新；刷新失败
+    // 留着快照 + 提示条，只有从没拉到过才进错误态。
+    final bool sameSeasonAsShown = isSameSeason(date, _selectedDate);
+    _selectedDate = date;
+    if (!sameSeasonAsShown || !_hasCalendar) {
+      _loadCachedCalendar(date);
+    }
+    final bool hadCache = _hasCalendar;
     try {
-      _selectedDate = date;
-      bangumiCalendar.clear();
+      final List<List<BangumiItem>> fresh;
       if (isSameSeason(date, DateTime.now())) {
-        bangumiCalendar.addAll(await BangumiApi.getCalendar());
-        isTimeOut = bangumiCalendar.isEmpty;
+        fresh = await BangumiApi.getCalendar();
       } else {
-        await _getSchedulesBySeason(date);
-        isTimeOut = bangumiCalendar.every((day) => day.isEmpty);
+        fresh = await _fetchSchedulesBySeason(date);
       }
-      if (!isTimeOut) changeSort(_sort);
+      if (fresh.any((day) => day.isNotEmpty)) {
+        bangumiCalendar.clear();
+        bangumiCalendar.addAll(fresh);
+        changeSort(_sort);
+        _writeSnapshot(date);
+        isTimeOut = false;
+      } else if (hadCache) {
+        calendarStale = true;
+        isTimeOut = false;
+      } else {
+        isTimeOut = true;
+      }
     } catch (error, stackTrace) {
-      isTimeOut = true;
+      if (hadCache) {
+        calendarStale = true;
+        isTimeOut = false;
+      } else {
+        isTimeOut = true;
+      }
       KazumiLogger().e('Timeline: loading season failed',
           error: error, stackTrace: stackTrace);
     } finally {
@@ -74,14 +131,11 @@ abstract class _TimelineController with Store {
     }
   }
 
-  // MobX batches clear/addAll between awaits so observers never see a partial update.
-  @action
-  Future<void> _getSchedulesBySeason(DateTime date) async {
+  Future<List<List<BangumiItem>>> _fetchSchedulesBySeason(
+      DateTime date) async {
     final dateRange = AnimeSeason(date).toSeasonStartAndEnd();
     if (_bangumiMirrorEnabled) {
-      bangumiCalendar
-          .addAll(await BangumiApi.getBangumiMirrorSeasonCalendar(dateRange));
-      return;
+      return BangumiApi.getBangumiMirrorSeasonCalendar(dateRange);
     }
 
     const pageCount = 4;
@@ -90,12 +144,11 @@ abstract class _TimelineController with Store {
     for (var page = 0; page < pageCount; page++) {
       final newList =
           await BangumiApi.getCalendarBySearch(dateRange, limit, page * limit);
-      for (int i = 0; i < resBangumiCalendar.length; ++i) {
+      for (int i = 0; i < resBangumiCalendar.length && i < newList.length; ++i) {
         resBangumiCalendar[i].addAll(newList[i]);
       }
-      bangumiCalendar.clear();
-      bangumiCalendar.addAll(resBangumiCalendar);
     }
+    return resBangumiCalendar;
   }
 
   @action

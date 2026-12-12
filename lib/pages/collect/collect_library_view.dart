@@ -32,6 +32,7 @@ class CollectLibraryView extends StatefulWidget {
     required this.canEdit,
     required this.layout,
     required this.onLayoutChanged,
+    this.onRefresh,
   });
 
   final List<CollectedBangumi> entries;
@@ -41,6 +42,9 @@ class CollectLibraryView extends StatefulWidget {
   final bool Function(BangumiItem) canEdit;
   final CollectLayout layout;
   final ValueChanged<CollectLayout> onLayoutChanged;
+
+  /// 下拉刷新：重新读本地收藏（同步走顶栏「同步」按钮，不在这里偷偷联网）。
+  final Future<void> Function()? onRefresh;
 
   @override
   State<CollectLibraryView> createState() => _CollectLibraryViewState();
@@ -312,9 +316,12 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
     return LayoutBuilder(builder: (context, constraints) {
       final entries = query.results(type, _sort);
       final contentWidth = constraints.maxWidth - inset * 2;
-      return ScrollbarTheme(
+      final scrollView = ScrollbarTheme(
         data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: 0),
         child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
           key: PageStorageKey('collect-results-${type?.value ?? 'all'}'),
           controller: _scrollControllers[type],
           semanticChildCount: entries.length,
@@ -343,6 +350,11 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
               ),
           ],
         ),
+      );
+      if (widget.onRefresh == null) return scrollView;
+      return RefreshIndicator(
+        onRefresh: widget.onRefresh!,
+        child: scrollView,
       );
     });
   }

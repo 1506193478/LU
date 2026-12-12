@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/bean/widget/clay_neu.dart';
@@ -13,7 +16,9 @@ import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:XL/services/storage/snapshot_cache.dart';
 import 'package:XL/theme/rex_big_view.dart';
 
 /// Emby 首页：底部二级导航「媒体库 / 资源库 / 我的」。
@@ -41,12 +46,17 @@ class _EmbyPageState extends State<EmbyPage> {
   /// 顶栏也得显示当前是哪台服务器，否则用户不知道自己在连谁。
   EmbyServer? _server;
 
+  /// Emby 首页离线快照：先画缓存再后台刷新，刷新失败留缓存 + 提示条。
+  _HomeData? _cachedHome;
+  DateTime? _cachedHomeAt;
+
   @override
   void initState() {
     super.initState();
     // `load()` 里没有真正的 await，同步读一次就能拿到已保存的服务器。
     unawaited(EmbyService.instance.load());
     _server = EmbyService.instance.activeServer;
+    _readSnapshot();
     _future = _load();
     EmbyService.instance.revision.addListener(_onRevisionChanged);
   }
@@ -64,7 +74,74 @@ class _EmbyPageState extends State<EmbyPage> {
     if (!mounted) return;
     setState(() {
       _server = EmbyService.instance.activeServer;
+      _readSnapshot();
       _future = _load();
+    });
+  }
+
+  void _readSnapshot() {
+    _cachedHome = null;
+    _cachedHomeAt = null;
+    final server = _server;
+    if (server == null) return;
+    final snap = SnapshotCache.read('embyHome.${server.id}');
+    if (snap == null) return;
+    final (savedAt, payload) = snap;
+    if (payload is! Map) return;
+    final map = Map<String, dynamic>.from(payload);
+    final libraries = [
+      for (final e in (map['libraries'] as List? ?? const []))
+        if (embyLibraryFromSnapshot(e) case final lib?) lib,
+    ];
+    final countsRaw = map['counts'];
+    _cachedHome = _HomeData(
+      server: server,
+      libraries: libraries,
+      resume: embyListFromSnapshot(map['resume']),
+      latest: embyListFromSnapshot(map['latest']),
+      rails: [
+        for (final r in (map['rails'] as List? ?? const []))
+          if (r is Map && embyLibraryFromSnapshot(r['library']) != null)
+            _LibRail(
+              library: embyLibraryFromSnapshot(r['library'])!,
+              items: embyListFromSnapshot(r['items']),
+              count: (r['count'] as num?)?.toInt() ?? 0,
+            ),
+      ],
+      counts: countsRaw is Map
+          ? EmbyItemCounts(
+              movies: (countsRaw['movies'] as num?)?.toInt() ?? 0,
+              series: (countsRaw['series'] as num?)?.toInt() ?? 0,
+              episodes: (countsRaw['episodes'] as num?)?.toInt() ?? 0,
+            )
+          : null,
+    );
+    _cachedHomeAt = savedAt;
+    _libCount = libraries.length;
+  }
+
+  void _writeSnapshot(_HomeData data) {
+    final server = data.server;
+    if (server == null) return;
+    SnapshotCache.write('embyHome.${server.id}', {
+      'libraries': [for (final l in data.libraries) embyLibraryToSnapshot(l)],
+      'resume': [for (final i in data.resume) embyItemToSnapshot(i)],
+      'latest': [for (final i in data.latest) embyItemToSnapshot(i)],
+      'rails': [
+        for (final r in data.rails)
+          {
+            'library': embyLibraryToSnapshot(r.library),
+            'items': [for (final i in r.items) embyItemToSnapshot(i)],
+            'count': r.count,
+          },
+      ],
+      'counts': data.counts == null
+          ? null
+          : {
+              'movies': data.counts!.movies,
+              'series': data.counts!.series,
+              'episodes': data.counts!.episodes,
+            },
     });
   }
 
@@ -143,7 +220,7 @@ class _EmbyPageState extends State<EmbyPage> {
       KazumiLogger().w('Emby home: failed to load counts', error: e);
     }
 
-    return _HomeData(
+    final data = _HomeData(
       server: server,
       libraries: libraries,
       resume: resume,
@@ -151,6 +228,8 @@ class _EmbyPageState extends State<EmbyPage> {
       rails: rails,
       counts: counts,
     );
+    _writeSnapshot(data);
+    return data;
   }
 
   Future<void> _openServers() async {
@@ -185,6 +264,7 @@ class _EmbyPageState extends State<EmbyPage> {
 
   void _pickPane(int index) {
     if (index == _pane) return;
+    HapticFeedback.selectionClick();
     setState(() => _pane = index);
   }
 
@@ -254,6 +334,8 @@ class _EmbyPageState extends State<EmbyPage> {
               _LibraryPane(
                 future: _future,
                 server: _server,
+                cachedData: _cachedHome,
+                cachedAt: _cachedHomeAt,
                 onRetry: _onRevisionChanged,
                 onSwitchServer: _openServers,
                 onPlay: _play,
@@ -295,7 +377,13 @@ class _EmbyPageState extends State<EmbyPage> {
             left: 0,
             right: 0,
             bottom: MediaQuery.paddingOf(context).bottom + 6,
-            child: Center(child: _EmbySubDock(index: _pane, onChanged: _pickPane)),
+            child: Center(
+              child: _EmbySubDock(
+                index: _pane,
+                onChanged: _pickPane,
+                onManage: _openServers,
+              ),
+            ),
           ),
         ],
       ),
@@ -303,60 +391,142 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 }
 
-/// 二级导航胶囊（预览稿 `.subdock`）。
+/// 二级导航胶囊：首页 / 资源库 / 搜索 / 设置 / 管理。
 ///
-/// 顺序固定为「媒体库 / 资源库 / 搜索 / 我的」。整条内高 26（外高 32），
-/// 白 68% 毛玻璃；选中项底色 rgba(56,84,128,.15)、文字 #2F4E7A。
-///
-/// 用户明确说过「不是要薄，是要位置往下」——所以厚度保持这个比例，
-/// 靠上面的 Positioned 去调位置。
+/// 前四项切页签，「管理」打开服务器管理页（不占页签）。选中指示器是
+/// 一块滑动的透镜：玻璃开时带高光渐变 + 背景模糊，关时是优化实色
+/// 胶囊；滑动走弹簧曲线，文字颜色同步渐变。整条材质跟随总开关。
 class _EmbySubDock extends StatelessWidget {
-  const _EmbySubDock({required this.index, required this.onChanged});
+  const _EmbySubDock({
+    required this.index,
+    required this.onChanged,
+    required this.onManage,
+  });
 
   final int index;
   final ValueChanged<int> onChanged;
+  final VoidCallback onManage;
 
   static const _items = <(IconData, String)>[
-    (Icons.grid_view_rounded, '媒体库'),
+    (Icons.home_rounded, '首页'),
     (Icons.dns_rounded, '资源库'),
     (Icons.search_rounded, '搜索'),
-    (Icons.person_outline_rounded, '我的'),
+    (Icons.settings_rounded, '设置'),
+    (Icons.tune_rounded, '管理'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final dark = PvColors.isDark(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final double maxWidth = MediaQuery.sizeOf(context).width - 24;
+    final double itemWidth = (maxWidth - 6) / _items.length > 66
+        ? 66
+        : (maxWidth - 6) / _items.length;
 
-    return Material(
-      color: dark
-          ? Colors.black.withValues(alpha: 0.46)
-          : Colors.white.withValues(alpha: 0.68),
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: dark
-              ? Colors.white.withValues(alpha: 0.10)
-              : Colors.white.withValues(alpha: 0.8),
-          width: 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      elevation: 8,
-      shadowColor: const Color(0x21141E32),
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < _items.length; i++)
-              _SubDockButton(
-                icon: _items[i].$1,
-                label: _items[i].$2,
-                selected: i == index,
-                onTap: () => onChanged(i),
+    return LuGlassBuilder(
+      builder: (context, glass) {
+        final Widget dock = Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: glass.enabled
+                ? (dark
+                    ? Colors.black.withValues(alpha: 0.42)
+                    : Colors.white.withValues(alpha: 0.58))
+                : (dark ? const Color(0xFF26262C) : Colors.white),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: dark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : Colors.white.withValues(alpha: glass.enabled ? 0.85 : 0.6),
+              width: 0.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.4 : 0.14),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
               ),
-          ],
-        ),
-      ),
+            ],
+          ),
+          child: SizedBox(
+            width: itemWidth * _items.length,
+            height: 34,
+            child: Stack(
+              children: [
+                // 滑动透镜指示器
+                AnimatedPositioned(
+                  duration: Duration(milliseconds: reduce ? 0 : 420),
+                  curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+                  left: itemWidth * index,
+                  top: 0,
+                  bottom: 0,
+                  width: itemWidth,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: glass.enabled
+                          ? LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: dark
+                                  ? [
+                                      Colors.white.withValues(alpha: 0.30),
+                                      Colors.white.withValues(alpha: 0.14),
+                                    ]
+                                  : [
+                                      Colors.white.withValues(alpha: 0.95),
+                                      const Color(0xFFDCE9FA)
+                                          .withValues(alpha: 0.75),
+                                    ],
+                            )
+                          : null,
+                      color: glass.enabled ? null : PvColors.subCap(context),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.18)
+                            : Colors.white.withValues(alpha: 0.9),
+                        width: 0.6,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: dark ? 0.35 : 0.12),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    for (var i = 0; i < _items.length; i++)
+                      SizedBox(
+                        width: itemWidth,
+                        child: _SubDockButton(
+                          icon: _items[i].$1,
+                          label: _items[i].$2,
+                          selected: i == index,
+                          onTap: () =>
+                              i == _items.length - 1 ? onManage() : onChanged(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+        if (!glass.enabled) return dock;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: dock,
+          ),
+        );
+      },
     );
   }
 }
@@ -378,33 +548,38 @@ class _SubDockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color ink =
         selected ? PvColors.subInk(context) : const Color(0xFF6C6C72);
-
-    return PressableInk(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        height: 26,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? PvColors.subCap(context) : Colors.transparent,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: ink),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: ink,
-              ),
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedScale(
+                  scale: selected ? 1.12 : 1,
+                  duration: const Duration(milliseconds: 300),
+                  curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+                  child: Icon(icon, size: 14, color: ink),
+                ),
+                const SizedBox(width: 4),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 220),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: ink,
+                  ),
+                  child: Text(label),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -463,6 +638,8 @@ class _LibraryPane extends StatelessWidget {
   const _LibraryPane({
     required this.future,
     required this.server,
+    this.cachedData,
+    this.cachedAt,
     required this.onRetry,
     required this.onSwitchServer,
     required this.onPlay,
@@ -473,6 +650,8 @@ class _LibraryPane extends StatelessWidget {
 
   final Future<_HomeData>? future;
   final EmbyServer? server;
+  final _HomeData? cachedData;
+  final DateTime? cachedAt;
   final VoidCallback onRetry;
   final VoidCallback onSwitchServer;
   final ValueChanged<EmbyItem> onPlay;
@@ -486,6 +665,8 @@ class _LibraryPane extends StatelessWidget {
       backgroundColor: Colors.transparent,
       body: EmbyFutureView<_HomeData>(
         future: future!,
+        cachedData: cachedData,
+        cachedAt: cachedAt,
         onRetry: onRetry,
         onSwitchServer: onSwitchServer,
         builder: (context, data) {

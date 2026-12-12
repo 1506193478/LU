@@ -10,8 +10,12 @@ import 'package:XL/services/emby/emby_service.dart';
 
 /// Emby「搜索」页签。
 ///
-/// 严格按设计稿：大标题「搜索」→ 右上分段控件（媒体库 / 网盘）→ 灰色圆角
-/// 搜索框 → 结果列表。空态是居中的大放大镜 + 「搜索「XX」中的内容」。
+/// 大标题「搜索」→ 灰色圆角搜索框 → 结果列表。空态是居中的大放大镜 +
+/// 「搜索「XX」中的内容」。
+///
+/// 原来右上角有「媒体库 / 网盘」分段，但网盘侧（lu_cloud_drive）只有
+/// 逐目录 list、没有任何搜索接口，「网盘搜索」只能弹一句暂未开放——
+/// 死入口直接撤掉，等哪家网盘有真搜索 API 再加回来。
 ///
 /// 这个页只搜 Emby 库里的资源，跟首页番剧的搜索是两套逻辑，互不相干。
 class EmbySearchPane extends StatefulWidget {
@@ -31,9 +35,6 @@ class EmbySearchPane extends StatefulWidget {
 class _EmbySearchPaneState extends State<EmbySearchPane> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
-
-  /// 0 = 媒体库，1 = 网盘。设计稿是这两个。
-  int _scope = 0;
 
   /// 搜哪台服务器：null = 聚合搜索（所有已添加的都搜）。
   String? _serverId;
@@ -182,11 +183,16 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     if (mounted) setState(() {});
   }
 
-  String get _scopeName => _scope == 0 ? '所有媒体库' : '网盘';
+  String get _scopeName => '所有媒体库';
 
   /// 左上角那个蓝色图标按钮：点开选「聚合搜索」或某一台服务器。
   Widget _serverPickerButton() {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: '选择要搜索的服务器',
+      onTap: _openServerMenu,
+      child: ExcludeSemantics(
+        child: GestureDetector(
       onTap: _openServerMenu,
       child: Container(
         width: 30,
@@ -196,6 +202,8 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
           borderRadius: BorderRadius.circular(9),
         ),
         child: const Icon(Icons.dns_rounded, size: 17, color: Color(0xFF0A84FF)),
+      ),
+        ),
       ),
     );
   }
@@ -252,19 +260,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
               child: Row(
                 children: [
                   _serverPickerButton(),
-                  Expanded(
-                    child: Center(
-                      child: _ScopeSwitch(
-                        index: _scope,
-                        onChanged: (i) => setState(() {
-                          _scope = i;
-                          _sent = '';
-                          _results = const <EmbyItem>[];
-                          if (keyword.isNotEmpty) _run(keyword, force: true);
-                        }),
-                      ),
-                    ),
-                  ),
+                  const Spacer(),
                 ],
               ),
             ),
@@ -355,14 +351,6 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
   }
 
   Widget _buildBody(bool dark, String keyword) {
-    if (_scope == 1) {
-      return _EmptyHint(
-        dark: dark,
-        text: keyword.isEmpty
-            ? '搜索「网盘」中的内容'
-            : '网盘搜索暂未开放，先搜「媒体库」',
-      );
-    }
     if (_loading) {
       return const Center(
         child: SizedBox(
@@ -403,7 +391,12 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     if (_results.isEmpty) {
       return _EmptyHint(dark: dark, text: '没有找到「$keyword」相关的内容');
     }
-    return ListView.separated(
+    return RefreshIndicator(
+      onRefresh: () => _run(_controller.text.trim(), force: true),
+      child: ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 120),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: _results.length,
@@ -445,69 +438,6 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
           },
         );
       },
-    );
-  }
-}
-
-/// 右上角的「媒体库 / 网盘」分段控件（设计稿：浅灰底，选中白色带阴影）。
-class _ScopeSwitch extends StatelessWidget {
-  const _ScopeSwitch({required this.index, required this.onChanged});
-
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = PvColors.isDark(context);
-    final bg = dark ? Colors.white.withValues(alpha: 0.10) : const Color(0xFFEDEDF2);
-
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < 2; i++)
-            GestureDetector(
-              onTap: () => onChanged(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
-                height: 26,
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: i == index
-                      ? (dark ? Colors.white24 : Colors.white)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(13),
-                  boxShadow: i == index && !dark
-                      ? const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 1),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Text(
-                  i == 0 ? '媒体库' : '网盘',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: i == index
-                        ? PvColors.subInk(context)
-                        : (dark ? Colors.white54 : const Color(0xFF8A8A90)),
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }

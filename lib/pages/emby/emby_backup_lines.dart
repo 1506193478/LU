@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
@@ -25,6 +26,7 @@ Future<void> showBackupLinesSheet(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.30),
+    sheetAnimationStyle: luSheetAnimationStyle(context),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
       child: _BackupLinesSheet(initial: lines, onChanged: onChanged),
@@ -76,10 +78,8 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
   Widget build(BuildContext context) {
     final dark = PvColors.isDark(context);
 
-    return Material(
-      color: PvColors.page(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      clipBehavior: Clip.antiAlias,
+    return LuSheetSurface(
+      solidColor: PvColors.page(context),
       child: Column(
         children: [
           // 顶栏照设计稿：标题居中，右侧「‹」返回 + 「+」新增。
@@ -365,6 +365,7 @@ Future<LineSheetResult?> showBackupLineSheet(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.30),
+    sheetAnimationStyle: luSheetAnimationStyle(context),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
       child: _LineSheet(existing: existing),
@@ -453,10 +454,8 @@ class _LineSheetState extends State<_LineSheet> {
   Widget build(BuildContext context) {
     final dark = PvColors.isDark(context);
 
-    return Material(
-      color: PvColors.page(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      clipBehavior: Clip.antiAlias,
+    return LuSheetSurface(
+      solidColor: PvColors.page(context),
       child: Column(
         children: [
           SheetTopBar(
