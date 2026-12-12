@@ -13,6 +13,7 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_controller.dart';
 import 'package:XL/pages/emby/player/emby_player_panels.dart';
+import 'package:XL/pages/emby/player/emby_scrub_math.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/player/emby_pip.dart';
@@ -55,9 +56,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   /// 画面比例，索引对应 [buildEmbyAspectPanel] 里的四项。
   int _aspect = 0;
 
-  // 进度条拖拽
+  // 进度条 / 画面手势拖拽（共用一份预览状态，松手才 seek）
   bool _dragging = false;
   Duration _dragPosition = Duration.zero;
+  Duration _dragStartPosition = Duration.zero;
 
   // 手势 HUD
   String _hudLabel = '';
@@ -269,6 +271,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   }
 
   Future<void> _seekBy(Duration delta, {String? label}) async {
+    if (widget.launch.isLive) return; // 直播不可 seek
     final target = controller.position + delta;
     await controller.seek(target);
     controller.setControlsVisible(true);
@@ -810,52 +813,71 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                   controller.setControlsVisible(true);
                 }
               },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                onDoubleTapDown: (details) {
-                  if (_isDesktop) return;
-                  final width = MediaQuery.sizeOf(context).width;
-                  final dx = details.localPosition.dx;
-                  if (dx < width * 0.38) {
-                    _seekBy(const Duration(seconds: -10), label: '快退 10 秒');
-                  } else if (dx > width * 0.62) {
-                    _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
-                  } else {
-                    _toggleControls();
-                  }
-                },
-                onDoubleTap: _isDesktop ? _toggleFullscreen : () {},
-                onLongPressStart: _isDesktop ? null : _onLongPressStart,
-                onLongPressEnd: _isDesktop ? null : _onLongPressEnd,
-                onHorizontalDragStart: _isDesktop ? null : _onSeekDragStart,
-                onHorizontalDragUpdate: _isDesktop ? null : _onSeekDragUpdate,
-                onHorizontalDragEnd: _isDesktop ? null : _onSeekDragEnd,
-                onVerticalDragStart: _isDesktop ? null : _onVerticalStart,
-                onVerticalDragUpdate: _isDesktop ? null : _onVerticalUpdate,
-                onVerticalDragEnd: _isDesktop ? null : _onVerticalEnd,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _buildVideoSurface(),
-                    if (!controller.loading && controller.error.isEmpty)
-                      _ChromeGradient(visible: show),
-                    if (controller.loading) _buildLoading(),
-                    if (controller.error.isNotEmpty) _buildError(),
-                    if (!controller.loading &&
-                        controller.buffering &&
-                        controller.error.isEmpty &&
-                        !controller.completed)
-                      _buildBuffering(),
-                    if (!controller.loading && controller.error.isEmpty) ...[
-                      _buildTopBar(show),
-                      _buildCenterControls(show),
-                      _buildBottomBar(show),
-                    ],
-                    if (controller.locked) _buildLockedBadge(),
-                    if (_hudLabel.isNotEmpty) _buildHud(),
+              // 手势层只盖画面本身，控制层是它的兄弟节点叠在上面。
+              // 以前整个 Stack 都包在外层 GestureDetector 里，进度条的
+              // 横向拖动和画面横向手势在同一个手势竞技场里抢，点按也
+              // 互相干扰——这是拖动跳变的一部分。分开后各管各的：
+              // 拖进度条只进进度条，划画面只进画面手势。
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggleControls,
+                    onDoubleTapDown: (details) {
+                      if (_isDesktop) return;
+                      final width = MediaQuery.sizeOf(context).width;
+                      final dx = details.localPosition.dx;
+                      if (dx < width * 0.38) {
+                        _seekBy(const Duration(seconds: -10),
+                            label: '快退 10 秒');
+                      } else if (dx > width * 0.62) {
+                        _seekBy(const Duration(seconds: 10),
+                            label: '快进 10 秒');
+                      } else {
+                        _toggleControls();
+                      }
+                    },
+                    onDoubleTap: _isDesktop ? _toggleFullscreen : () {},
+                    onLongPressStart: _isDesktop ? null : _onLongPressStart,
+                    onLongPressEnd: _isDesktop ? null : _onLongPressEnd,
+                    onHorizontalDragStart:
+                        _isDesktop ? null : _onSeekDragStart,
+                    onHorizontalDragUpdate:
+                        _isDesktop ? null : _onSeekDragUpdate,
+                    onHorizontalDragEnd: _isDesktop ? null : _onSeekDragEnd,
+                    onHorizontalDragCancel:
+                        _isDesktop ? null : _onSeekDragCancel,
+                    onVerticalDragStart: _isDesktop ? null : _onVerticalStart,
+                    onVerticalDragUpdate:
+                        _isDesktop ? null : _onVerticalUpdate,
+                    onVerticalDragEnd: _isDesktop ? null : _onVerticalEnd,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildBackdrop(),
+                        _buildVideoSurface(),
+                        if (!controller.loading && controller.error.isEmpty)
+                          _ChromeGradient(visible: show),
+                      ],
+                    ),
+                  ),
+                  if (controller.loading)
+                    IgnorePointer(child: _buildLoading()),
+                  if (controller.error.isNotEmpty) _buildError(),
+                  if (!controller.loading &&
+                      controller.buffering &&
+                      controller.error.isEmpty &&
+                      !controller.completed)
+                    IgnorePointer(child: _buildBuffering()),
+                  if (!controller.loading && controller.error.isEmpty) ...[
+                    _buildTopBar(show),
+                    _buildCenterControls(show),
+                    _buildBottomBar(show),
                   ],
-                ),
+                  if (controller.locked) _buildLockedBadge(),
+                  if (_hudLabel.isNotEmpty) _buildHud(),
+                ],
               ),
             );
           },
@@ -864,16 +886,38 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     );
   }
 
+  /// 首帧出来之前的背景图：点播放立刻有画面（详情页刚展示过，多半已在
+  /// 图片缓存里），而不是黑屏转圈。首帧一到就撤掉，不挡视频。
+  Widget _buildBackdrop() {
+    final url = controller.backdropUrl;
+    if (url == null || controller.hasVideoFrame) {
+      return const ColoredBox(color: Colors.black);
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.network(
+          url,
+          fit: BoxFit.cover,
+          // 图片还没到/加载失败时就是黑底，不报错不闪。
+          errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black),
+        ),
+        const ColoredBox(color: Color(0x59000000)),
+      ],
+    );
+  }
+
   Widget _buildVideoSurface() {
     final videoController = controller.videoController;
     if (videoController == null) {
-      return const ColoredBox(color: Colors.black);
+      return const SizedBox.expand();
     }
     final Widget child = Video(
       controller: videoController,
       controls: NoVideoControls,
       fit: _videoBoxFit,
-      fill: Colors.black,
+      // 首帧前让下面的 backdrop 透出来，首帧后恢复黑底（letterbox）。
+      fill: controller.hasVideoFrame ? Colors.black : Colors.transparent,
     );
     final ratio = _videoAspect;
     if (ratio == null) return child;
@@ -1209,20 +1253,33 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                 position: shown,
                 duration: total,
                 buffer: controller.buffer,
-                enabled: total > Duration.zero,
+                enabled: total > Duration.zero && !widget.launch.isLive,
                 onDragStart: () {
                   setState(() {
                     _dragging = true;
                     _dragPosition = controller.position;
+                    _dragStartPosition = controller.position;
                   });
                   _pauseAutoHide();
                 },
-                onDragUpdate: (value) {
+                onDragUpdate: (value, delta, sensitivity) {
                   setState(() => _dragPosition = value);
-                  _showHud(_fmt(value), icon: Icons.fast_forward_rounded);
+                  _showHud(
+                    '${_fmt(value)}  ${formatScrubDelta(delta)}'
+                    '${sensitivity < 0.99 ? '  精细' : ''}',
+                    icon: delta.isNegative
+                        ? Icons.fast_rewind_rounded
+                        : Icons.fast_forward_rounded,
+                  );
                 },
                 onDragEnd: (value) {
+                  // 松手才 seek，拖动全程只动预览，不惊动引擎。
                   controller.seek(value);
+                  setState(() => _dragging = false);
+                  _pauseAutoHide();
+                },
+                onDragCancel: () {
+                  // 手势被取消（来电、多指…）：不 seek，预览收回。
                   setState(() => _dragging = false);
                   _pauseAutoHide();
                 },
@@ -1378,11 +1435,16 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   // ------------------------------------------------------------ 手势
 
+  /// 画面横向手势 seek。与进度条是两套灵敏度（见 gestureSeekSpan）：
+  /// 旧映射是「划满整屏 = 整部片」，2 小时电影小划 20px 就跳 3 分钟，
+  /// 这正是「小拖跳几分钟」的手势版。现在划满封顶 2 分钟，
+  /// 小划几像素就是几秒；松手才 seek，拖动中只看 HUD 预览。
   void _onSeekDragStart(DragStartDetails details) {
     if (controller.duration == Duration.zero) return;
     setState(() {
       _dragging = true;
       _dragPosition = controller.position;
+      _dragStartPosition = controller.position;
     });
     _pauseAutoHide();
   }
@@ -1391,20 +1453,29 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     if (!_dragging) return;
     final width = MediaQuery.sizeOf(context).width;
     final total = controller.duration;
-    final delta = Duration(
-      microseconds:
-          (details.delta.dx / width * total.inMicroseconds).round(),
-    );
+    final delta = gestureSeekDelta(details.delta.dx, width, total);
     var next = _dragPosition + delta;
     if (next < Duration.zero) next = Duration.zero;
     if (next > total) next = total;
     setState(() => _dragPosition = next);
-    _showHud(_fmt(next), icon: Icons.fast_forward_rounded);
+    final offset = next - _dragStartPosition;
+    _showHud(
+      '${_fmt(next)}  ${formatScrubDelta(offset)}',
+      icon: offset.isNegative
+          ? Icons.fast_rewind_rounded
+          : Icons.fast_forward_rounded,
+    );
   }
 
   void _onSeekDragEnd(DragEndDetails details) {
     if (!_dragging) return;
     controller.seek(_dragPosition);
+    setState(() => _dragging = false);
+    _pauseAutoHide();
+  }
+
+  void _onSeekDragCancel() {
+    if (!_dragging) return;
     setState(() => _dragging = false);
     _pauseAutoHide();
   }
@@ -1769,6 +1840,13 @@ class _PressScaleState extends State<_PressScale> {
 /// 自绘进度条。
 ///
 /// 比 Material 的 Slider 准：命中区 26px、拖动时条子变粗、松手才 seek。
+///
+/// 拖动是**相对**的（数学在 emby_scrub_math.dart）：以拖动被识别那一刻的
+/// 播放位置为锚点，手指横向移动与轨道宽度 1:1 换算；抓在轨道任何位置
+/// 都不会先跳一下。手指纵向离开轨道越远灵敏度越低（精细拖动），
+/// 气泡里实时显示目标时间 + 偏移量。点按轨道是绝对定位，但只在抬手、
+/// 且没有形成拖动时才 seek——旧版 `onTapDown` 手指刚落下就先 seek 到
+/// 落点，落点偏几十像素就是几分钟，这正是「小拖跳几分钟」的根源。
 class _RexSeekBar extends StatefulWidget {
   const _RexSeekBar({
     required this.position,
@@ -1778,6 +1856,7 @@ class _RexSeekBar extends StatefulWidget {
     required this.onDragStart,
     required this.onDragUpdate,
     required this.onDragEnd,
+    required this.onDragCancel,
     required this.onTapSeek,
   });
 
@@ -1786,8 +1865,12 @@ class _RexSeekBar extends StatefulWidget {
   final Duration buffer;
   final bool enabled;
   final VoidCallback onDragStart;
-  final ValueChanged<Duration> onDragUpdate;
+
+  /// (目标位置, 相对锚点的偏移, 当前灵敏度)
+  final void Function(Duration value, Duration delta, double sensitivity)
+      onDragUpdate;
   final ValueChanged<Duration> onDragEnd;
+  final VoidCallback onDragCancel;
   final ValueChanged<Duration> onTapSeek;
 
   @override
@@ -1795,132 +1878,216 @@ class _RexSeekBar extends StatefulWidget {
 }
 
 class _RexSeekBarState extends State<_RexSeekBar> {
-  bool _active = false;
+  /// 命中区高度，轨道画在正中间。
+  static const double _hitHeight = 26;
 
-  /// 拖拽过程中的最新值。父组件是通过 setState 回传的，可能比手势慢一帧，
-  /// 松手时用这个值才准。
-  Duration _lastDrag = Duration.zero;
+  EmbyScrubSession? _session;
 
-  Duration _positionFor(double dx, double width) {
-    if (width <= 0 || widget.duration <= Duration.zero) return Duration.zero;
-    final ratio = (dx / width).clamp(0.0, 1.0);
-    return Duration(
-      microseconds: (widget.duration.inMicroseconds * ratio).round(),
-    );
+  bool get _active => _session != null;
+
+  static String _fmt(Duration d) {
+    final int h = d.inHours;
+    final int m = d.inMinutes.remainder(60);
+    final int s = d.inSeconds.remainder(60);
+    final String mm = m.toString().padLeft(2, '0');
+    final String ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
   }
 
   @override
   Widget build(BuildContext context) {
     final double total = widget.duration.inMicroseconds.toDouble();
-    final double progress =
-        total <= 0 ? 0 : (widget.position.inMicroseconds / total).clamp(0.0, 1.0);
-    final double buffered =
-        total <= 0 ? 0 : (widget.buffer.inMicroseconds / total).clamp(0.0, 1.0);
+    final double progress = total <= 0
+        ? 0
+        : (widget.position.inMicroseconds / total).clamp(0.0, 1.0);
+    final double buffered = total <= 0
+        ? 0
+        : (widget.buffer.inMicroseconds / total).clamp(0.0, 1.0);
+    final session = _session;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
         return MouseRegion(
-          cursor: widget.enabled
-              ? SystemMouseCursors.click
-              : MouseCursor.defer,
+          cursor:
+              widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: widget.enabled
-                ? (d) => widget.onTapSeek(_positionFor(d.localPosition.dx, width))
+            // 点按：抬手才 seek。形成拖动时 tap 识别器会输给 drag，
+            // 这里不会误触发；拖动中也不会先跳到落点。
+            onTapUp: widget.enabled
+                ? (d) => widget.onTapSeek(
+                      positionForTrackX(
+                        d.localPosition.dx,
+                        width,
+                        widget.duration,
+                      ),
+                    )
                 : null,
             onHorizontalDragStart: widget.enabled
                 ? (_) {
-                    setState(() => _active = true);
-                    _lastDrag = widget.position;
+                    setState(() {
+                      _session = EmbyScrubSession(
+                        startPosition: widget.position,
+                        duration: widget.duration,
+                        trackWidth: width,
+                      );
+                    });
                     widget.onDragStart();
                   }
                 : null,
             onHorizontalDragUpdate: widget.enabled
                 ? (d) {
-                    final value = _positionFor(d.localPosition.dx, width);
-                    _lastDrag = value;
-                    widget.onDragUpdate(value);
+                    final active = _session;
+                    if (active == null) return;
+                    // 纵向离开轨道中心越远越精细；横向增量 1:1 积分。
+                    active.add(
+                      d.delta.dx,
+                      d.localPosition.dy - _hitHeight / 2,
+                    );
+                    setState(() {});
+                    widget.onDragUpdate(
+                      active.position,
+                      active.delta,
+                      active.sensitivity,
+                    );
                   }
                 : null,
             onHorizontalDragEnd: widget.enabled
                 ? (_) {
-                    setState(() => _active = false);
-                    widget.onDragEnd(_lastDrag);
+                    final active = _session;
+                    setState(() => _session = null);
+                    if (active != null) widget.onDragEnd(active.position);
                   }
                 : null,
-            onHorizontalDragCancel: () => setState(() => _active = false),
+            onHorizontalDragCancel: () {
+              if (_session == null) return;
+              setState(() => _session = null);
+              widget.onDragCancel();
+            },
             child: Stack(
               clipBehavior: Clip.none,
               children: [
                 SizedBox(
-                  height: 26,
+                  height: _hitHeight,
                   child: Center(
                     child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 130),
-                  height: _active ? 6 : 3.5,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: ColoredBox(
-                            color: Colors.white.withValues(alpha: 0.22),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: buffered,
-                            child: ColoredBox(
-                              color: Colors.white.withValues(alpha: 0.38),
+                      duration: const Duration(milliseconds: 130),
+                      height: _active ? 6 : 3.5,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: ColoredBox(
+                                color: Colors.white.withValues(alpha: 0.22),
+                              ),
                             ),
-                          ),
+                            Positioned.fill(
+                              child: FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: buffered,
+                                child: ColoredBox(
+                                  color:
+                                      Colors.white.withValues(alpha: 0.38),
+                                ),
+                              ),
+                            ),
+                            Positioned.fill(
+                              child: FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: progress,
+                                child: const ColoredBox(color: Colors.white),
+                              ),
+                            ),
+                          ],
                         ),
-                        Positioned.fill(
-                          child: FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: progress,
-                            child: const ColoredBox(color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 拖动时浮现的拇指：位置跟手、带投影，松手缩回。
-            Positioned(
-              left: (width * progress).clamp(0.0, width) - 8,
-              top: 5,
-              child: IgnorePointer(
-                child: AnimatedScale(
-                  scale: _active ? 1 : 0.55,
-                  duration: const Duration(milliseconds: 160),
-                  curve: const Cubic(0.34, 1.42, 0.44, 1.0),
-                  child: AnimatedOpacity(
-                    opacity: _active ? 1 : 0,
-                    duration: const Duration(milliseconds: 140),
-                    child: Container(
-                      width: 16,
-                      height: 16,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.35),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
+                // 拖动时浮现的拇指：位置跟预览进度走、带投影，松手缩回。
+                Positioned(
+                  left: (width * progress).clamp(0.0, width) - 8,
+                  top: 5,
+                  child: IgnorePointer(
+                    child: AnimatedScale(
+                      scale: _active ? 1 : 0.55,
+                      duration: const Duration(milliseconds: 160),
+                      curve: const Cubic(0.34, 1.42, 0.44, 1.0),
+                      child: AnimatedOpacity(
+                        opacity: _active ? 1 : 0,
+                        duration: const Duration(milliseconds: 140),
+                        child: Container(
+                          width: 16,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // 拖动气泡：目标时间 + 偏移，精细模式时多一个标记。
+                // 跟着拇指走、夹在轨道范围内，不被手指挡住。
+                if (session != null)
+                  Positioned(
+                    left: ((width * progress) - 52)
+                        .clamp(0.0, width > 104 ? width - 104 : 0.0),
+                    bottom: _hitHeight + 6,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 104,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            width: 0.5,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _fmt(session.position),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            Text(
+                              '${formatScrubDelta(session.delta)}'
+                              '${session.sensitivity < 0.99 ? ' · 精细' : ''}',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.72),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

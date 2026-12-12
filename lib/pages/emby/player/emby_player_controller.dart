@@ -15,6 +15,7 @@ import 'package:XL/services/emby/emby_stream_resolver.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/emby/emby_subtitle_picker.dart';
 import 'package:XL/services/emby/emby_watch_log.dart';
+import 'package:XL/services/logging/logger.dart';
 import 'package:XL/services/shaders/shader_asset_service.dart';
 import 'package:XL/services/storage/storage.dart';
 import 'package:XL/services/video_source/video_source_format.dart';
@@ -105,6 +106,23 @@ class EmbyPlayerController extends ChangeNotifier {
   bool _disposed = false;
   bool _autoAdvanced = false;
 
+  /// 每次 _open 递增。异步回填（字幕流补拉、错误回落）回来时先对序号，
+  /// 换集后旧条目的结果不许写进新条目。
+  int _openSerial = 0;
+
+  /// 首帧是否已经出来。出来之前界面盖着 backdrop + 缓冲指示，
+  /// 直连地址在首帧前报错也靠它判断要不要回落转码。
+  bool hasVideoFrame = false;
+
+  /// 直连首帧前失败时回落转码只试一次，避免错误流刷屏时反复重开。
+  bool _transcodeFallbackTried = false;
+
+  /// 已经为哪一集预热过下一集的 PlaybackInfo（片尾触发防重复）。
+  int _prewarmedNextForIndex = -1;
+
+  /// 起播计时（秒播日志）：_open 开始打表，首帧出来报总耗时。
+  Stopwatch? _startupWatch;
+
   EmbyItem? get current {
     if (launch.episodes.isEmpty) return null;
     final safe = _index.clamp(0, launch.episodes.length - 1);
@@ -120,6 +138,38 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// 第一条真正能出流的地址，调试用。
   String get streamUrl => _url;
+
+  /// 首帧出来之前盖在画面上的背景图（backdrop 优先，没有退回封面）。
+  ///
+  /// 详情页刚展示过同一张图，Flutter 图片缓存里大概率已有，点播放后
+  /// 立刻有画面而不是黑屏转圈。本地直链条目没有服务端图片，返回 null。
+  String? get backdropUrl {
+    final item = current;
+    if (item == null) return null;
+    final direct = item.directUrl;
+    if (direct != null && direct.isNotEmpty) return null;
+    final backdropTag = item.backdropImageTag;
+    if (backdropTag != null && backdropTag.isNotEmpty) {
+      return embyBackdropUrl(
+        serverUrl: _client.serverUrl,
+        itemId: item.id,
+        accessToken: launch.server.accessToken,
+        maxWidth: 1280,
+        tag: backdropTag,
+      );
+    }
+    final primaryTag = item.primaryImageTag;
+    if (primaryTag != null && primaryTag.isNotEmpty) {
+      return embyImageUrl(
+        serverUrl: _client.serverUrl,
+        itemId: item.id,
+        accessToken: launch.server.accessToken,
+        maxHeight: 720,
+        tag: primaryTag,
+      );
+    }
+    return null;
+  }
 
   /// 画中画专用地址。
   ///
@@ -292,29 +342,65 @@ class EmbyPlayerController extends ChangeNotifier {
     await _open(target);
   }
 
-  Future<void> _open(int target) async {
+  Future<void> _open(int target, {bool forceTranscode = false}) async {
     if (_disposed) return;
     final item = launch.episodes[target];
+    final serial = ++_openSerial;
+    // 拆除旧引擎时要上报「上一集停在哪」，必须在 _index/position 被
+    // 新条目覆盖之前把旧值抓出来（旧逻辑在这里报的是新集的 id）。
+    final previousItem = current;
+    final previousSourceId = _mediaSourceId;
+    final previousTicks = _positionTicks;
     _index = target;
     _autoAdvanced = false;
+    if (!forceTranscode) _transcodeFallbackTried = false;
+    _prewarmedNextForIndex = -1;
+    hasVideoFrame = false;
     error = '';
     loading = true;
     completed = false;
-    position = Duration.zero;
-    duration = Duration.zero;
+    // 先把续播位置和总时长摆上界面：引擎还没起来，进度条/时间也已经是
+    // 对的，不会出现「先显示 0:00 再跳到续播点」。真正的续播靠下面
+    // Media(start:) 在首帧前定位，不靠起播后再 seek。
+    position = item.resumePosition ?? Duration.zero;
+    duration = item.runTime ?? Duration.zero;
     buffer = Duration.zero;
+    _startupWatch = Stopwatch()..start();
+    KazumiLogger().i(
+      '[Emby秒播] open start item=${item.id} index=$target '
+      'resume=${position.inSeconds}s forceTranscode=$forceTranscode',
+    );
     _notify();
-
-    // 换集前先停掉旧引擎，避免两个 Player 抢同一个音频输出。
-    await _teardownPlayer();
-    if (_disposed) return;
 
     // 本地文件 / 相册视频 / 网络链接 / 网盘直链：条目自带地址，不再问服务端。
     final direct = item.directUrl;
+    final isDirectUrl = direct != null && direct.isNotEmpty;
+
+    // 解析地址和拆除旧引擎并行：旧逻辑先等旧引擎停完（里面还有一次
+    // 进度上报的网络请求）才开始问 PlaybackInfo，串行白等。
+    // 解析不碰控制器状态，与拆除互不影响。
+    final resolutionFuture = isDirectUrl
+        ? null
+        : EmbyStreamResolver.resolve(
+            client: _client,
+            itemId: item.id,
+            userId: launch.server.userId,
+            preferDirect: GStorage.getSetting(SettingsKeys.embyDirectPlay),
+            mode: forceTranscode ? EmbyStreamMode.transcode : null,
+          );
+    // 换集前先停掉旧引擎，避免两个 Player 抢同一个音频输出。
+    await _teardownPlayer(
+      reportItem: previousItem,
+      reportSourceId: previousSourceId,
+      reportTicks: previousTicks,
+    );
+    if (_disposed || serial != _openSerial) return;
+
     var isHls = false;
-    if (direct != null && direct.isNotEmpty) {
-      _url = direct;
+    if (isDirectUrl) {
+      _url = direct!;
       _isHls = direct.toLowerCase().contains('.m3u8');
+      isHls = _isHls;
       _mediaSourceId = null;
       _introStart = null;
       _introEnd = null;
@@ -327,13 +413,13 @@ class EmbyPlayerController extends ChangeNotifier {
       importedSubtitleTracks = const [];
       streamModeLabel = '本地文件';
     } else {
-      final resolution = await EmbyStreamResolver.resolve(
-        client: _client,
-        itemId: item.id,
-        userId: launch.server.userId,
-        preferDirect: GStorage.getSetting(SettingsKeys.embyDirectPlay),
+      final resolution = await resolutionFuture!;
+      if (_disposed || serial != _openSerial) return;
+      KazumiLogger().i(
+        '[Emby秒播] resolve done +${_startupWatch?.elapsedMilliseconds}ms '
+        'playbackInfo=${resolution.playbackInfoMs}ms '
+        'mode=${resolution.modeLabel} ok=${resolution.isOk}',
       );
-      if (_disposed) return;
 
       if (!resolution.isOk) {
         loading = false;
@@ -350,19 +436,12 @@ class EmbyPlayerController extends ChangeNotifier {
 
       // 字幕轨要从 `MediaStreams` 里翻。极少数服务端的 PlaybackInfo 只回
       // 媒体源的壳、不带 MediaStreams，那种情况下字幕面板会是空的——看起来
-      // 就像「这个播放器没有字幕功能」。所以空的时候再问一次条目详情。
-      var source = resolution.mediaSource;
+      // 就像「这个播放器没有字幕功能」。空的时候再问一次条目详情，但
+      // 不挡起播：旧逻辑在这里串行等一个 RTT 才开引擎，现在先起播，
+      // 字幕流回来再回填（见 _fillSubtitleStreamsLater）。
+      final source = resolution.mediaSource;
       if (source == null || source.subtitleStreams.isEmpty) {
-        final fallback = await _client.fetchItemMediaSource(
-          itemId: item.id,
-          userId: launch.server.userId,
-        );
-        if (fallback != null && fallback.subtitleStreams.isNotEmpty) {
-          source = source == null
-              ? fallback
-              : source.withStreamsFrom(fallback);
-          _mediaSourceId ??= fallback.id;
-        }
+        unawaited(_fillSubtitleStreamsLater(item, serial));
       }
 
       // 片头片尾 / 章节来自 Emby 的 PlaybackInfo，换集时刷新。
@@ -392,12 +471,16 @@ class EmbyPlayerController extends ChangeNotifier {
         'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
       },
       false,
-      canInstall: () => !_disposed,
+      canInstall: () => !_disposed && serial == _openSerial,
       offset: startAt,
       videoSourceFormat:
           isHls ? VideoSourceFormat.hls : VideoSourceFormat.auto,
     );
-    if (_disposed) return;
+    if (_disposed || serial != _openSerial) return;
+    KazumiLogger().i(
+      '[Emby秒播] player open returned '
+      '+${_startupWatch?.elapsedMilliseconds}ms ok=${player != null}',
+    );
 
     if (player == null) {
       loading = false;
@@ -408,16 +491,103 @@ class EmbyPlayerController extends ChangeNotifier {
 
     _attachStreams(player);
     _applySubtitleSettings();
+    _applyStartupMpvProperties(player);
     loading = false;
     _notify();
 
     // 起播就按偏好挂上默认字幕，别让用户每集都手动点一次。
     unawaited(_applyDefaultSubtitle());
 
+    // 预热下一集的 PlaybackInfo：自动连播/手动切下一集时少等一个 RTT。
+    // 缓存 TTL 60 秒，长片靠片尾 90 秒内的再次预热续上（见 position 流）。
+    _prewarmNextEpisode();
+
     unawaited(_reportStart());
     unawaited(_logWatch());
     _startProgressTimer();
     _scheduleHideControls();
+  }
+
+  /// PlaybackInfo 没带 MediaStreams 时，起播后异步补拉字幕流。
+  Future<void> _fillSubtitleStreamsLater(EmbyItem item, int serial) async {
+    final fallback = await _client.fetchItemMediaSource(
+      itemId: item.id,
+      userId: launch.server.userId,
+    );
+    if (_disposed || serial != _openSerial) return;
+    if (fallback == null || fallback.subtitleStreams.isEmpty) return;
+    _mediaSourceId ??= fallback.id;
+    embySubtitleStreams = fallback.subtitleStreams;
+    embySubtitleTracks = _buildSubtitleTracks(item.id, embySubtitleStreams);
+    if (chapters.isEmpty) chapters = fallback.chapters;
+    _notify();
+    // 字幕轨刚补回来，默认字幕的选择也要补做一次。
+    unawaited(_applyDefaultSubtitle());
+  }
+
+  /// 预热下一集的 PlaybackInfo 进客户端缓存（60 秒 TTL）。
+  void _prewarmNextEpisode() {
+    if (!hasNext || _prewarmedNextForIndex == _index) return;
+    final next = launch.episodes[_index + 1];
+    final direct = next.directUrl;
+    if (direct != null && direct.isNotEmpty) return;
+    _prewarmedNextForIndex = _index;
+    _client.prefetchPlaybackInfo(
+      itemId: next.id,
+      userId: launch.server.userId,
+    );
+  }
+
+  /// 起播相关的 mpv 属性。引擎 open 之后写也生效（缓存策略类属性），
+  /// 不挡首帧，所以全部 fire-and-forget。
+  ///
+  /// 属性名与仓库现有用法对齐：`cache-secs` / `demuxer-readahead-secs`
+  /// 在 PlayerPlaybackController.setPrefetchSuspended 里用过，
+  /// `demuxer-max-bytes` 在 PlaybackCachePolicy 里用过（这里不重复写，
+  /// 免得和低内存模式的策略打架）。
+  void _applyStartupMpvProperties(Player player) {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    Future<void> set(String name, String value) async {
+      try {
+        await platform.setProperty(name, value);
+      } catch (e) {
+        KazumiLogger().w('Emby: mpv property $name=$value failed', error: e);
+      }
+    }
+
+    // 开缓存但不许「等缓存填满才出首帧」——秒播的关键就是这一条。
+    unawaited(set('cache', 'yes'));
+    unawaited(set('cache-pause-initial', 'no'));
+    // demuxer 预读窗口从默认 1 秒放大，起播后少断流；上限仍受
+    // PlaybackCachePolicy 的 demuxer-max-bytes 约束。
+    unawaited(set('demuxer-readahead-secs', '10'));
+    // 精确 seek：拖动松手落点准（关键帧 seek 会差好几秒）。
+    unawaited(set('hr-seek', 'yes'));
+  }
+
+  /// 直连地址在首帧前就报错（容器/编码 mpv 解不了、服务端拒绝直连…）：
+  /// 自动回落到服务端转码重试一次。这正是去掉起播前探测的兜底——
+  /// 探测省下的每个 RTT，靠这条回落链保证不黑屏。
+  void _maybeFallbackToTranscode(String message) {
+    if (_disposed || hasVideoFrame || _isHls || _transcodeFallbackTried) {
+      return;
+    }
+    final item = current;
+    if (item == null) return;
+    final direct = item.directUrl;
+    if (direct != null && direct.isNotEmpty) return;
+    // 只认起播窗口内的错误；播了半天冒出的非致命错误不该整集重开。
+    final elapsed = _startupWatch?.elapsed ?? Duration.zero;
+    if (elapsed > const Duration(seconds: 20)) return;
+    _transcodeFallbackTried = true;
+    KazumiLogger().w(
+      '[Emby秒播] direct play failed before first frame '
+      '(+${elapsed.inMilliseconds}ms): $message -> fallback to transcode',
+    );
+    // 直连地址可能已经把缓存里的媒体源消费掉，回落时重新问一次。
+    _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
+    unawaited(_open(_index, forceTranscode: true));
   }
 
   void _attachStreams(Player player) {
@@ -429,7 +599,17 @@ class EmbyPlayerController extends ChangeNotifier {
     bind(player.stream.position, (value) {
       position = value;
       _maybeSkipIntroOutro(value);
+      // 片尾 90 秒内预热下一集：起播时预热的那份缓存（60 秒 TTL）
+      // 到这时早过期了，临门一脚再问一次，自动连播才能命中。
+      if (hasNext &&
+          duration > Duration.zero &&
+          duration - value < const Duration(seconds: 90)) {
+        _prewarmNextEpisode();
+      }
       _notify();
+    });
+    bind(player.stream.error, (message) {
+      if (message.isNotEmpty) _maybeFallbackToTranscode(message);
     });
     bind(player.stream.duration, (value) {
       duration = value;
@@ -473,6 +653,14 @@ class EmbyPlayerController extends ChangeNotifier {
     });
     bind(player.stream.width, (value) {
       videoWidth = value ?? 0;
+      if (videoWidth > 0 && !hasVideoFrame) {
+        hasVideoFrame = true;
+        KazumiLogger().i(
+          '[Emby秒播] first frame '
+          '+${_startupWatch?.elapsedMilliseconds}ms '
+          'position=${position.inSeconds}s ${videoWidth}x$videoHeight',
+        );
+      }
       _notify();
     });
     bind(player.stream.height, (value) {
@@ -973,12 +1161,25 @@ class EmbyPlayerController extends ChangeNotifier {
 
   // ------------------------------------------------------------ 释放
 
-  Future<void> _teardownPlayer() async {
+  Future<void> _teardownPlayer({
+    EmbyItem? reportItem,
+    String? reportSourceId,
+    int? reportTicks,
+  }) async {
     _progressTimer?.cancel();
     _autoNextTimer?.cancel();
     _cancelSubscriptions();
     if (playback.mediaPlayer != null) {
-      await _reportStopped();
+      // 进度上报是网络请求，不许挡下一集起播；发出去即可。
+      if (reportItem != null && reportSourceId != null) {
+        unawaited(_client.reportPlaybackStopped(
+          itemId: reportItem.id,
+          mediaSourceId: reportSourceId,
+          positionTicks: reportTicks ?? 0,
+        ));
+      } else {
+        unawaited(_reportStopped());
+      }
       await playback.stop();
     }
   }
