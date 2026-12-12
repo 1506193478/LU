@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_controller.dart';
 import 'package:XL/pages/emby/player/emby_player_panels.dart';
@@ -874,6 +875,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                     _buildTopBar(show),
                     _buildCenterControls(show),
                     _buildBottomBar(show),
+                    if (show && !controller.playing)
+                      _buildPauseBadgeStrip(),
                   ],
                   if (controller.locked) _buildLockedBadge(),
                   if (_hudLabel.isNotEmpty) _buildHud(),
@@ -1096,6 +1099,17 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                           ),
                         ),
                       ],
+                      // 透明水印徽章（4K / DV / Atmos…），不挡画面。
+                      if (item != null &&
+                          embyBadgesFor(item).isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        EmbyBadgeRow(
+                          badges: embyBadgesFor(item),
+                          alignment: WrapAlignment.start,
+                          onDark: true,
+                          maxCount: 6,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1137,6 +1151,26 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
             ],
           ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 暂停时底部上方的一条透明徽章（规格一览，不挡画面）。
+  Widget _buildPauseBadgeStrip() {
+    final item = controller.current;
+    if (item == null) return const SizedBox.shrink();
+    final badges = embyBadgesFor(item);
+    if (badges.isEmpty) return const SizedBox.shrink();
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: _isDesktop ? 118 : 96,
+      child: IgnorePointer(
+        child: EmbyBadgeRow(
+          badges: badges,
+          alignment: WrapAlignment.center,
+          onDark: true,
         ),
       ),
     );

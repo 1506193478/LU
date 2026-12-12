@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:XL/bean/widget/error_widget.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
@@ -282,6 +283,15 @@ class _MediaRow extends StatelessWidget {
                             style: RexText.caption.copyWith(
                               color: p.inkSecondary,
                             ),
+                          ),
+                        ],
+                        if (embyBadgesFor(item).isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          EmbyBadgeRow(
+                            badges: embyBadgesFor(item),
+                            alignment: WrapAlignment.start,
+                            onDark: p.isDark,
+                            maxCount: 4,
                           ),
                         ],
                       ],

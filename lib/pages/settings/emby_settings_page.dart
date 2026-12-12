@@ -8,6 +8,7 @@ import 'package:XL/services/emby/emby_auto_scrape.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/pages/discover/discover_widgets.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/request/clients/tmdb_client.dart';
 
 /// Emby 设置枢纽：设置首页「Emby」分区的唯一入口。
@@ -187,6 +188,77 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 leading: Icons.picture_in_picture_alt_rounded,
                 title: Text('画中画'),
                 description: Text('在 Emby 播放器顶栏开启，mkv 自动走服务端 HLS'),
+              ),
+            ],
+          ),
+          SettingsSection(
+            title: const Text('媒体徽章'),
+            tiles: [
+              // 透明水印字标预览：深色底模拟海报，改设置即时变。
+              SettingsTile(
+                leading: Icons.workspace_premium_outlined,
+                title: const Text('徽章预览'),
+                description: const Text('透明字标，不遮海报；金=最高规格，蓝=高清，红=直播'),
+                value: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1B2436),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const EmbyBadgeRow(
+                    badges: [
+                      EmbyBadge('4K', EmbyBadgeKind.resolution),
+                      EmbyBadge('Dolby Vision', EmbyBadgeKind.hdr),
+                      EmbyBadge('Dolby Atmos', EmbyBadgeKind.audio),
+                      EmbyBadge('直播', EmbyBadgeKind.type),
+                    ],
+                    alignment: WrapAlignment.start,
+                    onDark: true,
+                  ),
+                ),
+              ),
+              for (final category in EmbyBadgeCategory.values)
+                SettingsTile.switchTile(
+                  leading: Icons.label_outline_rounded,
+                  title: Text('${category.label}徽章'),
+                  description: Text(category.description),
+                  initialValue: EmbyBadgePrefs.isEnabled(category),
+                  onToggle: (value) async {
+                    await EmbyBadgePrefs.setCategoryEnabled(
+                      category,
+                      value ?? !EmbyBadgePrefs.isEnabled(category),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              SettingsSliderTile(
+                leading: Icons.format_size_rounded,
+                title: const Text('徽章大小'),
+                value: EmbyBadgePrefs.sizeScale,
+                valueLabel: '${(EmbyBadgePrefs.sizeScale * 100).round()}%',
+                min: 0.8,
+                max: 1.3,
+                divisions: 10,
+                onChanged: (value) async {
+                  await EmbyBadgePrefs.setSizeScale(value);
+                  if (mounted) setState(() {});
+                },
+              ),
+              SettingsSliderTile(
+                leading: Icons.opacity_rounded,
+                title: const Text('底衬浓度'),
+                description: const Text('0% 为全透明；亮海报上看不清时拉一点暗衬'),
+                value: EmbyBadgePrefs.backdropAlpha,
+                valueLabel:
+                    '${(EmbyBadgePrefs.backdropAlpha * 100).round()}%',
+                min: 0,
+                max: 0.45,
+                divisions: 45,
+                onChanged: (value) async {
+                  await EmbyBadgePrefs.setBackdropAlpha(value);
+                  if (mounted) setState(() {});
+                },
               ),
             ],
           ),

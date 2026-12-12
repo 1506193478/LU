@@ -1,7 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:XL/bean/dialog/lu_context_panel.dart';
 import 'package:XL/bean/widget/clay_neu.dart';
 import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:XL/theme/rex_design.dart';
 
@@ -407,7 +409,7 @@ class _EmbyPosterTileState extends State<EmbyPosterTile> {
       },
       child: GestureDetector(
         onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
+        onLongPress: widget.onLongPress ?? () => _showBadgePanel(context),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           curve: Curves.easeOutCubic,
@@ -434,6 +436,14 @@ class _EmbyPosterTileState extends State<EmbyPosterTile> {
                         EmbyImage(
                           url: widget.imageUrl,
                           headers: widget.headers,
+                        ),
+                        // 左上透明水印徽章（4K / DV / 直播…），不遮海报。
+                        Positioned(
+                          top: 6,
+                          left: 7,
+                          child: EmbyBadgeCorner(
+                            badges: embyBadgesFor(widget.item),
+                          ),
                         ),
                         if (progress > 0)
                           Positioned(
@@ -531,6 +541,37 @@ class _EmbyPosterTileState extends State<EmbyPosterTile> {
         ),
       ),
     );
+  }
+
+  /// 默认长按：实色/玻璃面板（跟总开关）里放透明水印徽章 + 打开。
+  Future<void> _showBadgePanel(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final anchor = box != null && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : Rect.fromCenter(
+            center: Offset(
+              MediaQuery.sizeOf(context).width / 2,
+              MediaQuery.sizeOf(context).height / 2,
+            ),
+            width: 160,
+            height: 240,
+          );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final index = await showLuContextPanel(
+      context: context,
+      anchor: anchor,
+      title: widget.item.name,
+      subtitle: _defaultSubtitle(widget.item),
+      header: EmbyBadgeRow(
+        badges: embyBadgesFor(widget.item),
+        alignment: WrapAlignment.start,
+        onDark: dark,
+      ),
+      actions: const [
+        LuContextAction(label: '打开', icon: Icons.open_in_new_rounded),
+      ],
+    );
+    if (index == 0) widget.onTap();
   }
 
   String _defaultSubtitle(EmbyItem item) {

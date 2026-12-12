@@ -578,6 +578,7 @@ class _InfoColumn extends StatelessWidget {
                 child: EmbyBadgeRow(
                   badges: embyBadgesFor(pickedItem, source: source),
                   alignment: wrapAlign,
+                  onDark: true,
                 ),
               ),
             ],

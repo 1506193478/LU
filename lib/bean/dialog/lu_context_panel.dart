@@ -34,6 +34,7 @@ Future<int?> showLuContextPanel({
   required Rect anchor,
   String? title,
   String? subtitle,
+  Widget? header,
   required List<LuContextAction> actions,
 }) {
   HapticFeedback.mediumImpact();
@@ -42,6 +43,7 @@ Future<int?> showLuContextPanel({
       anchor: anchor,
       title: title,
       subtitle: subtitle,
+      header: header,
       actions: actions,
     ),
   );
@@ -52,12 +54,14 @@ class _LuContextPanelRoute extends PopupRoute<int> {
     required this.anchor,
     required this.title,
     required this.subtitle,
+    required this.header,
     required this.actions,
   });
 
   final Rect anchor;
   final String? title;
   final String? subtitle;
+  final Widget? header;
   final List<LuContextAction> actions;
 
   @override
@@ -86,6 +90,7 @@ class _LuContextPanelRoute extends PopupRoute<int> {
       anchor: anchor,
       title: title,
       subtitle: subtitle,
+      header: header,
       actions: actions,
       animation: animation,
     );
@@ -106,6 +111,7 @@ class _LuContextPanelPage extends StatelessWidget {
     required this.anchor,
     required this.title,
     required this.subtitle,
+    required this.header,
     required this.actions,
     required this.animation,
   });
@@ -113,6 +119,9 @@ class _LuContextPanelPage extends StatelessWidget {
   final Rect anchor;
   final String? title;
   final String? subtitle;
+
+  /// 标题下方插槽（如透明媒体徽章行）；面板材质不变，内容自带样式。
+  final Widget? header;
   final List<LuContextAction> actions;
   final Animation<double> animation;
 
@@ -127,7 +136,7 @@ class _LuContextPanelPage extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     final double panelHeight =
-        (title == null ? 10 : 64) + actions.length * _rowHeight + (actions.any((a) => a.destructive) ? 9 : 0) + 10;
+        (title == null ? 10 : 64) + (header == null ? 0 : 30) + actions.length * _rowHeight + (actions.any((a) => a.destructive) ? 9 : 0) + 10;
     // 锚定：优先贴卡片下方，空间不够翻到上方；水平方向夹在屏幕内。
     final bool below =
         anchor.bottom + 10 + panelHeight <= size.height - padding.bottom - 12;
@@ -225,6 +234,12 @@ class _LuContextPanelPage extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (header != null)
+                          Padding(
+                            padding:
+                                const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                            child: header!,
+                          ),
                         for (var i = 0; i < actions.length; i++) ...[
                           if (actions[i].destructive &&
                               (i == 0 || !actions[i - 1].destructive))

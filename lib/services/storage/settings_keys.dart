@@ -889,6 +889,9 @@ class SettingsKeys {
     embySubtitleDisabledIds,
     embyAutoScrape,
     embyAutoScrapeLog,
+    embyBadgeCategories,
+    embyBadgeSize,
+    embyBadgeBackdrop,
   ];
 
   /// Emby / Jellyfin 服务器列表，整份 JSON 数组存在这里。
@@ -972,6 +975,28 @@ class SettingsKeys {
   static const embyAutoScrapeLog = SettingKey<String>(
     _SettingBoxKey.embyAutoScrapeLog,
     '',
+    group: SettingGroup.emby,
+  );
+
+  /// 媒体徽章启用的类别（逗号分隔：quality/audio/subtitle/meta/type）。
+  /// 空字符串 = 全部启用（默认值，避免老用户升级后徽章消失）。
+  static const embyBadgeCategories = SettingKey<String>(
+    'embyBadgeCategories',
+    '',
+    group: SettingGroup.emby,
+  );
+
+  /// 媒体徽章字号倍率（0.8–1.3，1.0 为默认）。
+  static const embyBadgeSize = SettingKey<double>(
+    'embyBadgeSize',
+    1.0,
+    group: SettingGroup.emby,
+  );
+
+  /// 媒体徽章底衬浓度（0–0.45，0 = 全透明水印字标，默认）。
+  static const embyBadgeBackdrop = SettingKey<double>(
+    'embyBadgeBackdrop',
+    0.0,
     group: SettingGroup.emby,
   );
 
