@@ -363,38 +363,61 @@ class EmbyClient {
     ].where((library) => library.id.isNotEmpty).toList();
   }
 
-  /// 某个媒体库下的内容。
+  /// 某个媒体库下的内容（**全量**，内部自动分页）。
   ///
   /// [includeItemTypes] 传 `Series,Movie` 这类；不传就让服务端按库类型返回，
   /// 但那样会把文件夹也带出来，所以调用方最好显式指定。
+  ///
+  /// 以前写死 `Limit: 500`，大库会被静默截断。现在按
+  /// StartIndex/Limit=200 逐页拉到 TotalRecordCount（或短页）为止；
+  /// 需要边滚边加载的页面请直接用 [fetchItemsPage] / [fetchItemsPaged]。
   Future<List<EmbyItem>> fetchItems({
     required String userId,
     required String parentId,
     String includeItemTypes = 'Series,Movie',
-  }) async {
-    final body = await _getJson(
-      '/Users/$userId/Items',
-      query: {
-        'ParentId': parentId,
-        'IncludeItemTypes': includeItemTypes,
-        'Recursive': 'true',
-        'Fields': 'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks',
-        'SortBy': 'SortName',
-        'SortOrder': 'Ascending',
-        // 库大的时候不限量会一次拉几千条，先给个上限，需要再分页。
-        'Limit': '500',
-      },
+  }) {
+    return _fetchAllPages(
+      (startIndex, limit) => _fetchItemsPageRaw(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: includeItemTypes,
+        startIndex: startIndex,
+        limit: limit,
+        fields: 'ProductionYear,CommunityRating,Overview,ImageTags,RunTimeTicks',
+      ),
     );
-    return _itemsOf(body);
   }
 
-  /// 收藏列表。
+  /// 收藏列表（**全量**，内部自动分页）。
   ///
   /// `Filters=IsFavorite` 是服务端侧的过滤，只回用户真正收藏过的条目；
   /// 排序用「最近收藏」，刚收藏的那部排在最前面才是收藏夹该有的样子。
+  ///
+  /// [limit] 不传 = 拉全量（旧版默认 300 会静默截断）；显式传了才只取
+  /// 前 [limit] 条。只要数量时用 [fetchFavoritesPage] 传 `limit: 0`
+  /// 读 total，别把整表拉回来数长度。
   Future<List<EmbyItem>> fetchFavorites({
     required String userId,
-    int limit = 300,
+    int? limit,
+  }) async {
+    if (limit != null) {
+      final page = await fetchFavoritesPage(userId: userId, limit: limit);
+      return page.items;
+    }
+    return _fetchAllPages(
+      (startIndex, pageLimit) => fetchFavoritesPage(
+        userId: userId,
+        startIndex: startIndex,
+        limit: pageLimit,
+      ),
+    );
+  }
+
+  /// 收藏列表的单页 + 总数。
+  Future<({List<EmbyItem> items, int total})> fetchFavoritesPage({
+    required String userId,
+    int startIndex = 0,
+    int limit = 60,
   }) async {
     final body = await _getJson(
       '/Users/$userId/Items',
@@ -406,11 +429,90 @@ class EmbyClient {
         'Fields': _itemFields,
         'SortBy': 'DateCreated',
         'SortOrder': 'Descending',
+        'StartIndex': '$startIndex',
         'Limit': '$limit',
+        'EnableTotalRecordCount': 'true',
         'EnableImageTypes': 'Primary',
       },
     );
-    return _itemsOf(body);
+    return _pageOf(body);
+  }
+
+  /// 逐页拉全量：以 TotalRecordCount 为准，服务端不给总数时以短页收尾。
+  ///
+  /// 防护：个别反代会忽略 StartIndex 每页都回第一页——用 id 去重，
+  /// 一页没有新条目就停并记日志，不会死循环也不会重复展示。
+  Future<List<EmbyItem>> _fetchAllPages(
+    Future<({List<EmbyItem> items, int total})> Function(
+      int startIndex,
+      int limit,
+    ) fetchPage, {
+    int pageSize = 200,
+  }) async {
+    final all = <EmbyItem>[];
+    final seen = <String>{};
+    var startIndex = 0;
+    while (true) {
+      final page = await fetchPage(startIndex, pageSize);
+      var added = 0;
+      for (final item in page.items) {
+        if (seen.add(item.id)) {
+          all.add(item);
+          added++;
+        }
+      }
+      startIndex += page.items.length;
+      if (page.items.isEmpty || page.items.length < pageSize) break;
+      if (page.total > 0 && startIndex >= page.total) break;
+      if (added == 0) {
+        KazumiLogger().w(
+          'Emby: pagination returned no new items at $startIndex, stopping',
+        );
+        break;
+      }
+    }
+    return all;
+  }
+
+  ({List<EmbyItem> items, int total}) _pageOf(Map<String, dynamic> body) {
+    final items = _itemsOf(body);
+    // -1 = 服务端没给总数，调用方退回「短页收尾」判断。
+    final total = (body['TotalRecordCount'] as num?)?.toInt() ?? -1;
+    return (items: items, total: total);
+  }
+
+  Future<({List<EmbyItem> items, int total})> _fetchItemsPageRaw({
+    required String userId,
+    required String parentId,
+    required String includeItemTypes,
+    required int startIndex,
+    required int limit,
+    required String fields,
+    String sortBy = 'SortName',
+    String sortOrder = 'Ascending',
+    List<String> genres = const [],
+    int? year,
+    bool? isPlayed,
+  }) async {
+    final body = await _getJson(
+      '/Users/$userId/Items',
+      query: {
+        'ParentId': parentId,
+        'IncludeItemTypes': includeItemTypes,
+        'Recursive': 'true',
+        'Fields': fields,
+        'SortBy': sortBy,
+        'SortOrder': sortOrder,
+        'StartIndex': '$startIndex',
+        'Limit': '$limit',
+        'EnableTotalRecordCount': 'true',
+        if (genres.isNotEmpty) 'Genres': genres.join('|'),
+        if (year != null) 'Years': '$year',
+        if (isPlayed != null) 'Filters': isPlayed ? 'IsPlayed' : 'IsUnplayed',
+        'EnableImageTypes': 'Primary',
+      },
+    );
+    return _pageOf(body);
   }
 
   /// 某部剧的所有集。电影在调用方直接当成"唯一一集"处理，不查这个接口。
@@ -760,7 +862,37 @@ class EmbyClient {
     return _itemsOf(body);
   }
 
-  /// 媒体库内容，带分页。
+  /// 媒体库内容，带分页（单页 + 总数，total=-1 表示服务端没给总数；
+  /// UI 边滚边加载用这个判断 hasMore，
+  /// 不要再靠「这一页满不满」猜——最后一页恰好满页时会多发一次空请求）。
+  Future<({List<EmbyItem> items, int total})> fetchItemsPage({
+    required String userId,
+    required String parentId,
+    String includeItemTypes = 'Series,Movie',
+    int startIndex = 0,
+    int limit = 60,
+    String sortBy = 'SortName',
+    String sortOrder = 'Ascending',
+    List<String> genres = const [],
+    int? year,
+    bool? isPlayed,
+  }) {
+    return _fetchItemsPageRaw(
+      userId: userId,
+      parentId: parentId,
+      includeItemTypes: includeItemTypes,
+      startIndex: startIndex,
+      limit: limit,
+      fields: _itemFields,
+      sortBy: sortBy,
+      sortOrder: sortOrder,
+      genres: genres,
+      year: year,
+      isPlayed: isPlayed,
+    );
+  }
+
+  /// 媒体库内容，带分页（只要条目、不要总数的旧调用方）。
   Future<List<EmbyItem>> fetchItemsPaged({
     required String userId,
     required String parentId,
@@ -773,24 +905,19 @@ class EmbyClient {
     int? year,
     bool? isPlayed,
   }) async {
-    final body = await _getJson(
-      '/Users/$userId/Items',
-      query: {
-        'ParentId': parentId,
-        'IncludeItemTypes': includeItemTypes,
-        'Recursive': 'true',
-        'Fields': _itemFields,
-        'SortBy': sortBy,
-        'SortOrder': sortOrder,
-        'StartIndex': '$startIndex',
-        'Limit': '$limit',
-        if (genres.isNotEmpty) 'Genres': genres.join('|'),
-        if (year != null) 'Years': '$year',
-        if (isPlayed != null) 'Filters': isPlayed ? 'IsPlayed' : 'IsUnplayed',
-        'EnableImageTypes': 'Primary',
-      },
+    final page = await fetchItemsPage(
+      userId: userId,
+      parentId: parentId,
+      includeItemTypes: includeItemTypes,
+      startIndex: startIndex,
+      limit: limit,
+      sortBy: sortBy,
+      sortOrder: sortOrder,
+      genres: genres,
+      year: year,
+      isPlayed: isPlayed,
     );
-    return _itemsOf(body);
+    return page.items;
   }
 
   static const String _itemFields =

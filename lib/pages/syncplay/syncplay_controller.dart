@@ -26,6 +26,7 @@ import 'package:XL/services/player/syncplay_avatar_message.dart';
 import 'package:XL/services/player/syncplay_reaction.dart';
 import 'package:XL/services/player/syncplay_recent_room.dart';
 import 'package:XL/services/player/syncplay_room_signals.dart';
+import 'package:XL/services/player/syncplay_session_helpers.dart';
 import 'package:XL/services/storage/storage.dart';
 
 /// 一个服务器的延迟实测结果。
@@ -146,10 +147,9 @@ class SyncPlayController extends ChangeNotifier {
       SyncPlayAvatarAssembler();
   final Map<String, Uint8List> _avatarBytes = {};
 
-  /// 上次广播出去的头像内容 + 时间，用来做冷却去重。
-  String _lastAvatarB64 = '';
-  DateTime? _lastAvatarBroadcastAt;
-  static const Duration _avatarBroadcastCooldown = Duration(seconds: 30);
+  /// 头像广播准备器（编码 + 分片上限 + 30 秒冷却，与播放器侧共用）。
+  final SyncPlayAvatarBroadcaster _avatarBroadcaster =
+      SyncPlayAvatarBroadcaster();
 
   Stream<SyncPlayPlayRequest> get playRequests =>
       _playRequestController.stream;
@@ -267,12 +267,8 @@ class SyncPlayController extends ChangeNotifier {
 
   /// 当前房主用户名，拿不到标记时退回名单第一个人。用于成员名单刷新前后对比，
   /// 判断房主有没有换人。
-  String? _currentHostUsername() {
-    for (final SyncPlayUserInfo member in _members) {
-      if (member.isController) return member.username;
-    }
-    return _members.isEmpty ? null : _members.first.username;
-  }
+  String? _currentHostUsername() =>
+      syncPlayHostUsername(_members, fallbackToFirst: true);
 
   String? get currentFile => _currentFile;
 
@@ -702,10 +698,7 @@ class SyncPlayController extends ChangeNotifier {
   }
 
   void _appendMessage(SyncPlayChatMessage message) {
-    _messages.add(message);
-    if (_messages.length > 200) {
-      _messages.removeAt(0);
-    }
+    syncPlayAppendCapped(_messages, message);
     notifyListeners();
   }
 
@@ -740,9 +733,7 @@ class SyncPlayController extends ChangeNotifier {
       ),
     );
     try {
-      for (final String chunk in sticker.encodeChunks()) {
-        await client.sendChatMessage(chunk);
-      }
+      await syncPlaySendChunks(client.sendChatMessage, sticker.encodeChunks());
     } catch (e) {
       if (!identical(_client, client)) return;
       _setError('表情发送失败：${e is SyncplayException ? e.message : e}');
@@ -911,23 +902,14 @@ class SyncPlayController extends ChangeNotifier {
     if (client == null || !isInRoom) return;
     final String path =
         GStorage.getSetting<String>(SettingsKeys.userAvatarPath);
-    final String? b64 = await encodeLocalAvatar(path);
-    if (b64 == null) return;
-    final DateTime now = DateTime.now();
-    if (b64 == _lastAvatarB64 &&
-        _lastAvatarBroadcastAt != null &&
-        now.difference(_lastAvatarBroadcastAt!) < _avatarBroadcastCooldown) {
-      return;
-    }
-    final List<String> chunks = SyncPlayAvatarMessage(b64).encodeChunks();
-    if (chunks.length > SyncPlayAvatarMessage.maxChunks) return;
-    _lastAvatarB64 = b64;
-    _lastAvatarBroadcastAt = now;
+    final List<String>? chunks = await _avatarBroadcaster.prepareChunks(path);
+    if (chunks == null) return;
     try {
-      for (final String chunk in chunks) {
-        await client.sendChatMessage(chunk);
-        await Future<void>.delayed(SyncPlayAvatarMessage.chunkInterval);
-      }
+      await syncPlaySendChunks(
+        client.sendChatMessage,
+        chunks,
+        interval: SyncPlayAvatarMessage.chunkInterval,
+      );
     } catch (e) {
       if (!identical(_client, client)) return;
       KazumiLogger().w('SyncPlay: broadcast avatar failed', error: e);

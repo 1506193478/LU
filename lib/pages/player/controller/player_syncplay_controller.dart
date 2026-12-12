@@ -15,6 +15,7 @@ import 'package:XL/services/player/syncplay_source_key.dart';
 import 'package:XL/services/player/syncplay_reaction.dart';
 import 'package:XL/services/player/syncplay_room_prompts.dart';
 import 'package:XL/services/player/syncplay_room_signals.dart';
+import 'package:XL/services/player/syncplay_session_helpers.dart';
 import 'package:XL/services/player/syncplay_avatar_message.dart';
 import 'package:XL/services/player/syncplay_sticker_message.dart';
 import 'package:XL/services/logging/logger.dart';
@@ -177,10 +178,9 @@ abstract class _PlayerSyncPlayController with Store {
   /// 查不到说明对方还没发过、或没设头像，渲染时退回首字色块即可。
   Map<String, Uint8List> get avatarBytes => _avatarBytesNotifier.value;
 
-  /// 上次广播出去的头像内容 + 时间，用来做冷却去重。
-  String _lastAvatarB64 = '';
-  DateTime? _lastAvatarBroadcastAt;
-  static const Duration _avatarBroadcastCooldown = Duration(seconds: 30);
+  /// 头像广播准备器（编码 + 分片上限 + 30 秒冷却，与独立页共用）。
+  final SyncPlayAvatarBroadcaster _avatarBroadcaster =
+      SyncPlayAvatarBroadcaster();
 
   /// 让渲染点局部监听头像变化的通知器。
   ValueNotifier<Map<String, Uint8List>> get avatarBytesNotifier =>
@@ -801,10 +801,7 @@ abstract class _PlayerSyncPlayController with Store {
   }
 
   void _appendChatMessage(SyncPlayChatMessage message) {
-    chatMessages.add(message);
-    if (chatMessages.length > 200) {
-      chatMessages.removeAt(0);
-    }
+    syncPlayAppendCapped(chatMessages, message);
   }
 
   Future<void> sendChatMessage(String message) async {
@@ -835,11 +832,9 @@ abstract class _PlayerSyncPlayController with Store {
         fromRemote: false,
       ),
     );
-    await _runBestEffortSync(() async {
-      for (final String chunk in sticker.encodeChunks()) {
-        await client.sendChatMessage(chunk);
-      }
-    });
+    await _runBestEffortSync(
+      () => syncPlaySendChunks(client.sendChatMessage, sticker.encodeChunks()),
+    );
   }
 
   /// 发一个快捷反应。本地先回显，再发一条 `XLR1|<emoji>`。
@@ -938,14 +933,7 @@ abstract class _PlayerSyncPlayController with Store {
   }
 
   /// 当前房主（服务端把控场权标在成员身上）。
-  String? _currentHostUsername() {
-    for (final SyncPlayUserInfo member in syncplayMembers) {
-      if (member.isController) {
-        return member.username;
-      }
-    }
-    return null;
-  }
+  String? _currentHostUsername() => syncPlayHostUsername(syncplayMembers);
 
   // ------------------------------------------------------------ 温和追帧
   /// 偏差 1~3 秒：不跳，改倍速追上。
@@ -1371,24 +1359,15 @@ abstract class _PlayerSyncPlayController with Store {
     if (client == null || syncplayRoom.isEmpty) return;
     final String path =
         GStorage.getSetting<String>(SettingsKeys.userAvatarPath);
-    final String? b64 = await encodeLocalAvatar(path);
-    if (b64 == null) return;
-    final DateTime now = DateTime.now();
-    if (b64 == _lastAvatarB64 &&
-        _lastAvatarBroadcastAt != null &&
-        now.difference(_lastAvatarBroadcastAt!) < _avatarBroadcastCooldown) {
-      return;
-    }
-    final List<String> chunks = SyncPlayAvatarMessage(b64).encodeChunks();
-    if (chunks.length > SyncPlayAvatarMessage.maxChunks) return;
-    _lastAvatarB64 = b64;
-    _lastAvatarBroadcastAt = now;
-    await _runBestEffortSync(() async {
-      for (final chunk in chunks) {
-        await client.sendChatMessage(chunk);
-        await Future<void>.delayed(SyncPlayAvatarMessage.chunkInterval);
-      }
-    });
+    final List<String>? chunks = await _avatarBroadcaster.prepareChunks(path);
+    if (chunks == null) return;
+    await _runBestEffortSync(
+      () => syncPlaySendChunks(
+        client.sendChatMessage,
+        chunks,
+        interval: SyncPlayAvatarMessage.chunkInterval,
+      ),
+    );
   }
 
   Future<void> _runBestEffortSync(Future<void> Function() operation) async {

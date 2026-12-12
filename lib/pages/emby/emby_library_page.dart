@@ -86,8 +86,8 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
       final page = await _fetch(0);
       if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _items.addAll(page);
-        _hasMore = page.length >= _pageSize;
+        _items.addAll(page.items);
+        _hasMore = _hasMoreAfter(page);
         _loading = false;
       });
     } catch (e) {
@@ -107,8 +107,8 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
       final page = await _fetch(_items.length);
       if (!mounted || seq != _requestSeq) return;
       setState(() {
-        _items.addAll(page);
-        _hasMore = page.length >= _pageSize;
+        _items.addAll(page.items);
+        _hasMore = _hasMoreAfter(page);
         _loadingMore = false;
       });
     } catch (e) {
@@ -118,12 +118,20 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     }
   }
 
-  Future<List<EmbyItem>> _fetch(int startIndex) async {
+  /// 有总数就按总数判断（最后一页恰好满页也不会多发空请求），
+  /// 服务端没给总数（total=-1）才退回短页判断。
+  bool _hasMoreAfter(({List<EmbyItem> items, int total}) page) {
+    if (page.items.isEmpty) return false;
+    if (page.total >= 0) return _items.length < page.total;
+    return page.items.length >= _pageSize;
+  }
+
+  Future<({List<EmbyItem> items, int total})> _fetch(int startIndex) async {
     final service = EmbyService.instance;
     await service.load();
     final server = service.activeServer;
-    if (server == null) return const [];
-    return service.clientFor(server).fetchItemsPaged(
+    if (server == null) return (items: const <EmbyItem>[], total: 0);
+    return service.clientFor(server).fetchItemsPage(
           userId: server.userId,
           parentId: widget.library.id,
           startIndex: startIndex,

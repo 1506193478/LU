@@ -1714,11 +1714,12 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
     try {
-      final items = await EmbyService.instance
+      // 只要数量：Limit=0 只拿 TotalRecordCount，不再把整表拉回来数。
+      final page = await EmbyService.instance
           .clientFor(server)
-          .fetchFavorites(userId: server.userId);
+          .fetchFavoritesPage(userId: server.userId, limit: 0);
       if (!mounted) return;
-      setState(() => _favoriteCount = items.length);
+      setState(() => _favoriteCount = page.total < 0 ? 0 : page.total);
     } catch (_) {
       // 服务器没开收藏、或者这个账号没有权限，安静地留 0。
     }

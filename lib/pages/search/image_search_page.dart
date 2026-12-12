@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -588,13 +589,15 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
             color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(24)),
         child: _useUrl
-            ? Image.network(_previewUrl,
+            ? CachedNetworkImage(
+                imageUrl: _previewUrl,
                 fit: BoxFit.contain,
-                errorBuilder: fallback,
-                loadingBuilder: (context, child, progress) => progress == null
-                    ? child
-                    : const Center(
-                        child: LoadingIndicator(semanticsLabel: '正在加载截图')))
+                // 预览图可能几 MB：解码宽度封顶，避免全尺寸进内存。
+                memCacheWidth: 1080,
+                errorWidget: (context, url, error) => fallback(
+                    context, error, StackTrace.current),
+                placeholder: (context, url) => const Center(
+                    child: LoadingIndicator(semanticsLabel: '正在加载截图')))
             : Image.file(_imageFile!,
                 fit: BoxFit.contain, errorBuilder: fallback),
       ),

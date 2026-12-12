@@ -53,6 +53,12 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      // 解码图内存缓存上限：默认 1000 张 / 100MB，海报墙快速滚动时
+      // 小图数量先爆。收紧张数、放宽字节，海报（大图）命中率更好，
+      // iOS 16 低内存机型也不容易被系统杀。
+      PaintingBinding.instance.imageCache
+        ..maximumSize = 256
+        ..maximumSizeBytes = 128 << 20;
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
         _reportGlobalError(

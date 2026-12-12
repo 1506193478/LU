@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
@@ -389,10 +390,16 @@ class _CloudSheetState extends State<_CloudSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                     )
-                  : Image.network(
-                      session.imageUrl,
+                  : CachedNetworkImage(
+                      imageUrl: session.imageUrl,
+                      // 二维码每次会话都不同：cacheKey 带 uid/time，
+                      // 绝不命中上一张过期码；解码尺寸封顶 660。
+                      cacheKey:
+                          '${session.imageUrl}#${session.uid}-${session.time}',
+                      memCacheWidth: 660,
+                      memCacheHeight: 660,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Center(
+                      errorWidget: (_, _, _) => Center(
                         child: Text(
                           '二维码加载失败\n点这里重试',
                           textAlign: TextAlign.center,

@@ -149,3 +149,59 @@ SettingsCategoryTile` 落地。这一层已经是 Pv（整卡 + 发丝线 + 15 �
 - 真机验证（iOS 16）：播放任意 Emby 条目 → 点顶栏画中画键 → 应弹出
   系统小窗且声音不断；切到桌面小窗继续；点小窗回 App 应回到播放器
   且进度连续；mkv 直连片源应自动走 HLS 转码小窗（服务端需允许转码）。
+
+## 八、状态管理约定（新代码按此选，不做大重构）
+
+现状（2026-12 实测）：MobX（56 个文件）、ChangeNotifier（6 个类）、
+ValueNotifier（9 个文件）、setState（约 613 处）四套并存。它们各自
+长在合适的层上，**不统一、不迁移**——大重构的回归风险远大于收益。
+新代码按下表选，改老代码时**跟随所在文件的既有体系**，不要在一个
+文件里引入第二套：
+
+| 场景 | 用什么 | 为什么 / 现有例子 |
+|---|---|---|
+| 跨页共享、细粒度观察的业务状态（播放器、搜索结果、收藏） | **MobX**（`@observable` + `Observer`） | 只有变化的部件重建；`PlayerSyncPlayController`、各 `*_controller.dart`（Store） |
+| 单个页面/组件的会话状态，整页刷新可接受 | **ChangeNotifier** | 简单、无代码生成；`SyncPlayController`、`EmbyPlayerController`、`ThemeProvider` |
+| 单个标量/小对象、只喂一两个部件 | **ValueNotifier** + `ValueListenableBuilder` | 避免整页重建；头像字节 `avatarBytesNotifier`、播放队列 `playQueue` |
+| 纯局部 UI 状态（展开/收起、输入框、loading 旗标） | **setState** | 状态不出这个 State 就别上框架；新页面默认从这里开始 |
+| 异步竞态防护（旧请求回写） | `AsyncSessionOwner`（`lib/utils/async_session.dart`） | 不是状态系统，是所有体系共用的防过期写回工具 |
+
+硬规矩补充：
+
+1. 同一状态不要双写两套（如 MobX observable 又同步一份 ValueNotifier），
+   除非是给渲染点做局部监听的只读投影，且在声明处注释说明。
+2. 高频变化（播放进度、滚动位置）禁止走整页 notify/setState，
+   用 ValueNotifier 或 MobX 细粒度 observable 隔离重建范围。
+3. 新控制器先问：状态出不出这个页面？不出 → setState/ChangeNotifier；
+   出 → MobX。不要为了「统一」把现有控制器换体系。
+
+### Syncplay 两份控制器的分工（剩余重复说明）
+
+`lib/pages/syncplay/syncplay_controller.dart`（独立页，ChangeNotifier）
+与 `lib/pages/player/controller/player_syncplay_controller.dart`
+（播放器内，MobX）是**两条独立连接**：独立页建房/选片，进播放器时
+断开、由播放器侧接管房间。生命周期、状态系统、错误呈现（页面错误
+条 vs 播放器 toast/活动条）都不同，合并成一个类会把播放器专属的
+追赶/投票/卡顿/源校验逻辑拖进大厅页，**刻意不合并**。
+
+已收敛的共用逻辑（改协议只改一处）：
+- 信令编解码：`lib/services/player/syncplay_*.dart`（play_request /
+  pull_request / reaction / room_signals / sticker_message /
+  avatar_message / drift / catch_up / source_key / endpoint）。
+- 会话小逻辑：`syncplay_session_helpers.dart`（房主判定——注意两边
+  兜底不同，见该文件注释；聊天 200 条封顶；分片发送；头像广播
+  编码+分片上限+30 秒冷却）。
+- 拼包器：`SyncPlayStickerAssembler` / `SyncPlayAvatarAssembler` /
+  `SyncPlayPlayRequestAssembler` 两边共用同一实例类。
+
+仍重复但刻意保留的：连接建立/断线重连骨架（独立页指数退避重连 vs
+播放器自动重连次数与活动条不同）、聊天发送的本地回显与错误处理
+（独立页写页面错误、播放器走 best-effort 静默）、成员名单刷新后
+的房主易主提示文案。动这些时两边都要看一遍。
+
+### 字体体积
+
+站酷快乐体只在关于页显示一句「只想和你看❤」，已子集化到
+16.8KB（原 2.6MB；❤ 本不在字体内走系统回退）。关于页文案改字
+必须重跑 `tool/subset_about_font.py`（需完整原字体，OFL）。
+MiSans（7.8MB）是全局正文字体、动态文本不可子集，保持全量。

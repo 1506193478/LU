@@ -19,6 +19,7 @@ library;
 
 import 'dart:ui' show ImageFilter;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 
@@ -949,10 +950,14 @@ class RexHeroBanner extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (imageUrl.isNotEmpty)
-                Image.network(
-                  imageUrl,
+                CachedNetworkImage(
+                  imageUrl: imageUrl,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const ColoredBox(
+                  // 头图横幅：解码宽度封顶 1440，够 3x 屏宽。
+                  memCacheWidth: 1440,
+                  placeholder: (_, _) =>
+                      const ColoredBox(color: Color(0xFF1A1A1C)),
+                  errorWidget: (_, _, _) => const ColoredBox(
                     color: Color(0xFF1A1A1C),
                   ),
                 )

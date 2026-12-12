@@ -429,12 +429,17 @@ class _TraceFrame extends StatelessWidget {
           color: colors.surfaceContainerLow,
           child: source == null || source.isEmpty
               ? placeholder
-              : Image.network(source,
-                  fit: BoxFit.contain,
-                  semanticLabel: '${_title(result)}的匹配画面',
-                  errorBuilder: (context, error, stack) => placeholder,
-                  loadingBuilder: (context, child, progress) =>
-                      progress == null ? child : placeholder),
+              : Semantics(
+                  label: '${_title(result)}的匹配画面',
+                  image: true,
+                  child: CachedNetworkImage(
+                    imageUrl: source,
+                    fit: BoxFit.contain,
+                    memCacheWidth: 960,
+                    errorWidget: (context, url, error) => placeholder,
+                    placeholder: (context, url) => placeholder,
+                  ),
+                ),
         ));
   }
 }

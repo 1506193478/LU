@@ -176,6 +176,8 @@ flutter:
       fonts:
         - asset: assets/fonts/MiSans-Regular.ttf
     # 「只想和你看❤」用的圆润手写体（站酷快乐体，OFL 授权）。
+    # 已子集化（2.6MB -> 16.8KB，只含关于页文案+ASCII/标点）；
+    # 关于页改字须重跑 tool/subset_about_font.py，见 DESIGN.md。
     - family: ZCOOLKuaiLe
       fonts:
         - asset: assets/fonts/ZCOOLKuaiLe-Regular.ttf
