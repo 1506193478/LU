@@ -329,8 +329,15 @@ class AggregateSearchService {
 
     // 结果流式写回：谁先回来谁先成组上屏，不等全部规则源跑完。
     final dispose = responses.observe((change) {
-      for (final response in change.added ?? const <PluginSearchResponse>[]) {
-        emitResponse(response);
+      for (final range in change.rangeChanges ?? const []) {
+        for (final response in range.newValues ??
+            const <PluginSearchResponse>[]) {
+          emitResponse(response);
+        }
+      }
+      for (final element in change.elementChanges ?? const []) {
+        final response = element.newValue;
+        if (response != null) emitResponse(response);
       }
     });
     try {

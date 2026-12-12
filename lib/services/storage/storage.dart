@@ -457,7 +457,7 @@ class GStorage {
     // 凭据类设置走安全存储的内存缓存（启动迁移时已加载）。
     if (SecretStore.isSecretSetting(key.name)) {
       final cached = SecretStore.cached(key.name);
-      if (cached is T) return cached;
+      if (cached is T) return cached as T;
     }
     final storedValue = _setting.get(key.name);
     if (storedValue is T) {

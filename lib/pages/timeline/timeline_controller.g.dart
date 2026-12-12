@@ -194,18 +194,6 @@ mixin _$TimelineController on _TimelineController, Store {
     return _$loadSeasonAsyncAction.run(() => super.loadSeason(date));
   }
 
-  late final _$_getSchedulesBySeasonAsyncAction = AsyncAction(
-    '_TimelineController._getSchedulesBySeason',
-    context: context,
-  );
-
-  @override
-  Future<void> _getSchedulesBySeason(DateTime date) {
-    return _$_getSchedulesBySeasonAsyncAction.run(
-      () => super._getSchedulesBySeason(date),
-    );
-  }
-
   late final _$setNotShowAbandonedBangumisAsyncAction = AsyncAction(
     '_TimelineController.setNotShowAbandonedBangumis',
     context: context,

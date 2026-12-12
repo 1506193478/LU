@@ -36,9 +36,6 @@ Color get _inkTertiary =>
     _panelLight ? const Color(0xFF9A9AA0) : const Color(0xFF6E6E78);
 Color get _accent =>
     _panelLight ? const Color(0xFF0B0B0F) : const Color(0xFFFFFFFF);
-Color get _accentInk =>
-    _panelLight ? const Color(0xFFFFFFFF) : const Color(0xFF101013);
-
 /// 面板材质跟随双材质开关：液态玻璃开 = 半透明 + 高光描边，
 /// 关 = 优化实色 + 发丝描边 + 投影。版式不变，只换材质。
 bool get _glassOn => LuLiquidGlass.state.value.enabled;

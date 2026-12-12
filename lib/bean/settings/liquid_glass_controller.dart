@@ -851,10 +851,10 @@ class LuPressScale extends StatefulWidget {
   final String? semanticHint;
 
   @override
-  State<LuPressScale> createState() => _LuPressScaleState();
+  State<LuPressScale> createState() => _LuPressScalePublicState();
 }
 
-class _LuPressScaleState extends State<LuPressScale> {
+class _LuPressScalePublicState extends State<LuPressScale> {
   bool _down = false;
 
   @override

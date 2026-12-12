@@ -398,7 +398,7 @@ class EmbyPlayerController extends ChangeNotifier {
 
     var isHls = false;
     if (isDirectUrl) {
-      _url = direct!;
+      _url = direct;
       _isHls = direct.toLowerCase().contains('.m3u8');
       isHls = _isHls;
       _mediaSourceId = null;

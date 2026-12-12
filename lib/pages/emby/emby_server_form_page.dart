@@ -314,12 +314,13 @@ class _ServerSheetState extends State<_ServerSheet> {
         }
         return;
       }
-      final saved = await PlexAuth.saveServer(login, choice);
+      final chosen = choice;
+      final saved = await PlexAuth.saveServer(login, chosen);
       if (!mounted) return;
       setState(() {
         _busy = false;
         _failed = false;
-        _message = 'Plex 登录成功 · ${choice.name}';
+        _message = 'Plex 登录成功 · ${chosen.name}';
       });
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (mounted) Navigator.of(context).maybePop(saved);
