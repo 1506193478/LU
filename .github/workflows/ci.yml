@@ -1,0 +1,73 @@
+name: CI
+
+# push / PR 到 main 时跑静态分析 + 单元测试。
+# 与 ios.yml（手动出 IPA）、ios-capacitor.yml（capacitor/** 变更）互不影响。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 版本与 pubspec.yaml 的 environment.flutter、ios.yml 保持一致；
+      # 不一致 pub 会直接报版本约束不满足。channel 用 stable，
+      # 但 flutter-version 已钉死具体版本，不会漂移。
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            pub-${{ runner.os }}-
+
+      # 不用 --enforce-lockfile：pubspec 改动后 lock 需要在有 Flutter 的
+      # 环境重新生成（本地无工具链时 lock 可能滞后），CI 先保证能解析。
+      # lock 重新生成并提交后，可考虑加上 --enforce-lockfile 锁死解析结果。
+      - name: Pub get
+        run: flutter pub get
+
+      # 门禁取舍：error / warning 必须为零；info 级 lint 不拦截。
+      # 仓库历史 info 较多（deprecated、prefer_* 等），一刀切会让门禁
+      # 从第一天起就是红的、失去信号价值；info 仍会在日志里列出，
+      # 逐步清零后可去掉 --no-fatal-infos。
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
