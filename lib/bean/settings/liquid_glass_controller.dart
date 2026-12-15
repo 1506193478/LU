@@ -613,11 +613,13 @@ class LuGlassButton extends StatelessWidget {
                   enabled: tappable,
                   tintColor: accent,
                   color: accent.withValues(
-                    alpha: tone == LuGlassButtonTone.secondary ? 0.55 : 0.82,
+                    alpha: tone == LuGlassButtonTone.secondary ? 0.45 : 0.42,
                   ),
                   settings: luBuildSettings(frostEnabled: state.frostEnabled),
                   useOwnLayer: true,
-                  stretch: 0.35,
+                  stretch: 0.45,
+                  glowColor: accent,
+                  glowOpacity: 0.35,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                     child: content,

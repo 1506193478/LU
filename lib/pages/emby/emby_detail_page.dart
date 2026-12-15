@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1195,7 +1196,7 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
-/// 白底大播放按钮。
+/// 液态玻璃大播放按钮。
 class _PlayButton extends StatelessWidget {
   const _PlayButton({
     required this.label,
@@ -1209,54 +1210,12 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(24),
-      elevation: 0,
-      shadowColor: const Color(0x1A141E32),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: starting ? null : onTap,
-        child: Container(
-          height: 47,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A141E32),
-                blurRadius: 16,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              starting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(
-                      Icons.play_arrow_rounded,
-                      size: 22,
-                      color: Color(0xFF111111),
-                    ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0xFF111111),
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return LuGlassButton(
+      label: label,
+      icon: Icons.play_arrow_rounded,
+      height: 50,
+      busy: starting,
+      onTap: starting ? null : onTap,
     );
   }
 }
@@ -1306,40 +1265,27 @@ class _ActionRow extends StatelessWidget {
       required String label,
       required VoidCallback onTap,
     }) {
-      return InkResponse(
-        onTap: onTap,
-        radius: 26,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: on ? const Color(0xFF0A84FF) : p.hairlineStrong,
-                  width: 1.4,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 17,
-                color: on ? const Color(0xFF0A84FF) : p.inkPrimary,
-              ),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LuAdaptiveIconButton(
+            icon: icon,
+            onTap: onTap,
+            size: 42,
+            iconSize: 18,
+            dark: true,
+            semanticLabel: label,
+          ),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: on ? const Color(0xFF0A84FF) : p.inkSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              style: TextStyle(
-                color: on ? const Color(0xFF0A84FF) : p.inkSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
     }
 

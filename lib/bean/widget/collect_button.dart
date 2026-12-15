@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/kazumi_menu.dart';
 import 'package:XL/modules/bangumi/bangumi_item.dart';
 import 'package:XL/modules/collect/collect_type.dart';
@@ -66,15 +67,20 @@ class _CollectButtonState extends State<CollectButton> {
       onOpen: widget.onOpen,
       crossAxisUnconstrained: false,
       builder: (context, toggle) => widget._isExtended
-          ? FilledButton.icon(
-              onPressed: toggle,
-              icon: Icon(_iconFor(collectType)),
-              label: Text(_labelFor(collectType)),
+          ? LuGlassButton(
+              label: _labelFor(collectType),
+              icon: _iconFor(collectType),
+              height: 42,
+              expand: false,
+              tone: LuGlassButtonTone.secondary,
+              onTap: toggle,
             )
-          : IconButton(
-              onPressed: toggle,
-              tooltip: _labelFor(collectType),
-              icon: Icon(_iconFor(collectType), color: widget.color),
+          : LuAdaptiveIconButton(
+              icon: _iconFor(collectType),
+              onTap: toggle,
+              size: 38,
+              iconSize: 19,
+              semanticLabel: _labelFor(collectType),
             ),
       menuChildren: [
         for (final type in CollectType.values)

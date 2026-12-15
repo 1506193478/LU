@@ -311,6 +311,22 @@ class TmdbClient {
     return _itemsOf(body, fallbackType: type);
   }
 
+  Future<List<TmdbItem>> upcoming({bool forceRefresh = false}) async {
+    final body = await _get('/movie/upcoming', forceRefresh: forceRefresh);
+    return _itemsOf(body, fallbackType: TmdbMediaType.movie);
+  }
+
+  Future<List<TmdbItem>> topRated(
+    TmdbMediaType type, {
+    bool forceRefresh = false,
+  }) async {
+    final body = await _get(
+      '/${type.path}/top_rated',
+      forceRefresh: forceRefresh,
+    );
+    return _itemsOf(body, fallbackType: type);
+  }
+
   Future<List<TmdbItem>> discover(
     TmdbDiscoverFilter filter, {
     int page = 1,

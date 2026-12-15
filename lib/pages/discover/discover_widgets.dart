@@ -10,6 +10,7 @@ import 'package:XL/modules/tmdb/tmdb_config.dart';
 import 'package:XL/modules/tmdb/tmdb_models.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/request/clients/tmdb_client.dart';
+import 'package:XL/services/discover/watchlist_store.dart';
 
 /// 发现模块的双材质卡片：液态玻璃开 = 半透明 + 背景模糊 + 高光描边；
 /// 关 = 同布局的优化实色卡。只换材质，不换版式（与全局规则一致）。
@@ -213,7 +214,19 @@ class TmdbPosterCard extends StatelessWidget {
               children: [
                 DiscoverPoster(url: item.posterUrl, title: item.title),
                 if (inLibrary)
-                  const Positioned(top: 6, right: 6, child: InLibraryBadge()),
+                  const Positioned(top: 6, right: 6, child: InLibraryBadge())
+                else
+                  ValueListenableBuilder<int>(
+                    valueListenable: WatchlistStore.instance.revision,
+                    builder: (context, _, __) =>
+                        WatchlistStore.instance.containsTmdb(item)
+                        ? const Positioned(
+                            top: 6,
+                            right: 6,
+                            child: _WatchlistBadge(),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
               ],
             ),
             const SizedBox(height: 7),
@@ -236,6 +249,40 @@ class TmdbPosterCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WatchlistBadge extends StatelessWidget {
+  const _WatchlistBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xE6FF9F0A),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.confirmation_number_rounded,
+            size: 11,
+            color: Colors.white,
+          ),
+          SizedBox(width: 3),
+          Text(
+            '想看',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

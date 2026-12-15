@@ -107,6 +107,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
           forceRefresh: force,
         ),
         'popularTv' => client.popular(TmdbMediaType.tv, forceRefresh: force),
+        'upcoming' => client.upcoming(forceRefresh: force),
+        'topRated' => client.topRated(TmdbMediaType.movie, forceRefresh: force),
         'forYou' => _forYou(force),
         _ => Future.value(const <TmdbItem>[]),
       };
@@ -440,7 +442,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
     }
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
-      children: [for (final module in visible) _moduleSection(module)],
+      children: [
+        _heroCarousel(),
+        for (final module in visible) _moduleSection(module),
+      ],
     );
   }
 
@@ -454,6 +459,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
           child: Row(
             children: [
               Text(label, style: LuText.section(context)),
+              const Spacer(),
+              LuAdaptiveChip(
+                label: '查看全部',
+                icon: Icons.arrow_forward_rounded,
+                onTap: () => _openModuleGrid(module, label),
+              ),
               if (module == 'forYou' &&
                   LibraryMatcher.instance.topLibraryGenres.isNotEmpty) ...[
                 const SizedBox(width: 8),
@@ -511,6 +522,100 @@ class _DiscoverPageState extends State<DiscoverPage> {
           },
         ),
       ],
+    );
+  }
+
+  void _openModuleGrid(String module, String label) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: LuColors.page(context),
+          appBar: AppBar(title: Text(label)),
+          body: _grid(_moduleFuture(module), emptyText: '暂时没有内容'),
+        ),
+      ),
+    );
+  }
+
+  /// Seerr 式顶部大图轮播：今日趋势前 5，通栏 backdrop + 渐隐 + 标题。
+  Widget _heroCarousel() {
+    return FutureBuilder<List<TmdbItem>>(
+      future: _moduleFuture('trending'),
+      builder: (context, snapshot) {
+        final items = (snapshot.data ?? const <TmdbItem>[])
+            .where((i) => i.backdropUrl != null)
+            .take(5)
+            .toList();
+        if (items.isEmpty) return const SizedBox.shrink();
+        return SizedBox(
+          height: 220,
+          child: PageView.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return GestureDetector(
+                onTap: () => _openDetail(item),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.network(item.backdropUrl!, fit: BoxFit.cover),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Color(0xCC000000)],
+                              stops: [0.45, 1],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 18,
+                          right: 18,
+                          bottom: 16,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                item.metaLine,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (LibraryMatcher.instance.isInLibrary(item))
+                          const Positioned(
+                            top: 12,
+                            right: 12,
+                            child: InLibraryBadge(),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 

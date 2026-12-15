@@ -65,18 +65,18 @@ class WatchlistTicket {
   }
 
   factory WatchlistTicket.fromTmdb(TmdbItem item) => WatchlistTicket(
-        key: 'tmdb:${item.key}',
-        title: item.title,
-        source: 'tmdb',
-        subtitle: item.metaLine,
-        posterUrl: item.posterUrl,
-        backdropUrl: item.backdropUrl,
-        year: item.year,
-        rating: item.voteAverage,
-        tmdbId: item.id,
-        mediaType: item.mediaType.path,
-        addedAt: DateTime.now().millisecondsSinceEpoch,
-      );
+    key: 'tmdb:${item.key}',
+    title: item.title,
+    source: 'tmdb',
+    subtitle: item.metaLine,
+    posterUrl: item.posterUrl,
+    backdropUrl: item.backdropUrl,
+    year: item.year,
+    rating: item.voteAverage,
+    tmdbId: item.id,
+    mediaType: item.mediaType.path,
+    addedAt: DateTime.now().millisecondsSinceEpoch,
+  );
 
   factory WatchlistTicket.fromEmby(EmbyItem item, EmbyServer server) =>
       WatchlistTicket(
@@ -106,21 +106,21 @@ class WatchlistTicket {
       );
 
   Map<String, dynamic> toJson() => {
-        'key': key,
-        'title': title,
-        'source': source,
-        'subtitle': subtitle,
-        'posterUrl': posterUrl,
-        'backdropUrl': backdropUrl,
-        'year': year,
-        'rating': rating,
-        'tmdbId': tmdbId,
-        'mediaType': mediaType,
-        'embyItemId': embyItemId,
-        'embyServerId': embyServerId,
-        'addedAt': addedAt,
-        'note': note,
-      };
+    'key': key,
+    'title': title,
+    'source': source,
+    'subtitle': subtitle,
+    'posterUrl': posterUrl,
+    'backdropUrl': backdropUrl,
+    'year': year,
+    'rating': rating,
+    'tmdbId': tmdbId,
+    'mediaType': mediaType,
+    'embyItemId': embyItemId,
+    'embyServerId': embyServerId,
+    'addedAt': addedAt,
+    'note': note,
+  };
 
   factory WatchlistTicket.fromJson(Map<String, dynamic> json) =>
       WatchlistTicket(
@@ -179,8 +179,7 @@ class WatchlistStore {
   /// 新的在前（刚收的票放最上面）。
   List<WatchlistTicket> get tickets {
     _ensureLoaded();
-    return List.of(_items)
-      ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    return List.of(_items)..sort((a, b) => b.addedAt.compareTo(a.addedAt));
   }
 
   bool contains(String key) {
@@ -233,6 +232,8 @@ class DiscoverModulePrefs {
     'trending',
     'popularMovie',
     'popularTv',
+    'upcoming',
+    'topRated',
     'forYou',
   ];
 
@@ -240,6 +241,8 @@ class DiscoverModulePrefs {
     'trending': '今日趋势',
     'popularMovie': '热门电影',
     'popularTv': '热门剧集',
+    'upcoming': '即将上映',
+    'topRated': '高分佳作',
     'forYou': '为你推荐',
   };
 
@@ -263,8 +266,9 @@ class DiscoverModulePrefs {
     return [...saved, ...allModules.where((m) => !saved.contains(m))];
   }
 
-  static Set<String> get hidden =>
-      GStorage.getSetting(_hiddenKey).split(',').where((e) => e.isNotEmpty).toSet();
+  static Set<String> get hidden => GStorage.getSetting(
+    _hiddenKey,
+  ).split(',').where((e) => e.isNotEmpty).toSet();
 
   static List<String> get visibleOrder =>
       order.where((m) => !hidden.contains(m)).toList();
