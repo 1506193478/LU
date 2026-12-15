@@ -1123,6 +1123,28 @@ class EmbyClient {
     return _itemsOf(body);
   }
 
+  /// 某位演职员的作品（跨服搜索点演员用）。
+  Future<List<EmbyItem>> fetchPersonWorks({
+    required String userId,
+    required String personId,
+  }) async {
+    final body = await _getJson(
+      '/Users/$userId/Items',
+      query: {
+        'UserId': userId,
+        'Recursive': 'true',
+        'PersonIds': personId,
+        'IncludeItemTypes': 'Movie,Series',
+        'Fields': _audioItemFields,
+        'Limit': '60',
+        'EnableImageTypes': 'Primary',
+        'SortBy': 'PremiereDate',
+        'SortOrder': 'Descending',
+      },
+    );
+    return _itemsOf(body);
+  }
+
   /// 媒体库内容，带分页（单页 + 总数，total=-1 表示服务端没给总数；
   /// UI 边滚边加载用这个判断 hasMore，
   /// 不要再靠「这一页满不满」猜——最后一页恰好满页时会多发一次空请求）。

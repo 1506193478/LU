@@ -133,10 +133,8 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
 
   /// 去掉全角空格、首尾空白 —— 从别处复制过来的关键词常带这些，Emby 的
   /// `SearchTerm` 会当成内容的一部分，于是搜不到。
-  static String _normalizeKeyword(String value) => value
-      .replaceAll('\u3000', ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  static String _normalizeKeyword(String value) =>
+      value.replaceAll('\u3000', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   /// 对每台服务器发一次搜索请求，合并结果并记下来源服务器。
   Future<List<EmbyItem>> _searchAll(
@@ -145,40 +143,42 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     bool includeEpisodes = false,
   }) async {
     final service = EmbyService.instance;
-    final lists = await Future.wait(targets.map((s) async {
-      try {
-        final client = service.clientFor(s);
-        final items = await client.search(
-          userId: s.userId,
-          keyword: keyword,
-          includeItemTypes: includeEpisodes
-              ? 'Movie,Series,BoxSet,Video,Episode,TvChannel,MusicAlbum,'
-                  'MusicArtist,Audio,AudioBook,Playlist'
-              : 'Movie,Series,BoxSet,Video,TvChannel,MusicAlbum,'
-                  'MusicArtist,Audio,AudioBook,Playlist',
-        );
-        // Items 搜索在不少服务端上搜不到直播频道（频道不在媒体库树里），
-        // 单独拉频道表按名字过滤补上。没开直播时这里回空，不报错。
-        var channels = <EmbyItem>[];
+    final lists = await Future.wait(
+      targets.map((s) async {
         try {
-          final all = await client.fetchLiveChannels(userId: s.userId);
-          final needle = keyword.toLowerCase();
-          channels = [
-            for (final channel in all)
-              if (channel.name.toLowerCase().contains(needle)) channel,
+          final client = service.clientFor(s);
+          final items = await client.search(
+            userId: s.userId,
+            keyword: keyword,
+            includeItemTypes: includeEpisodes
+                ? 'Movie,Series,BoxSet,Video,Episode,TvChannel,Person,MusicAlbum,'
+                      'MusicArtist,Audio,AudioBook,Playlist'
+                : 'Movie,Series,BoxSet,Video,TvChannel,Person,MusicAlbum,'
+                      'MusicArtist,Audio,AudioBook,Playlist',
+          );
+          // Items 搜索在不少服务端上搜不到直播频道（频道不在媒体库树里），
+          // 单独拉频道表按名字过滤补上。没开直播时这里回空，不报错。
+          var channels = <EmbyItem>[];
+          try {
+            final all = await client.fetchLiveChannels(userId: s.userId);
+            final needle = keyword.toLowerCase();
+            channels = [
+              for (final channel in all)
+                if (channel.name.toLowerCase().contains(needle)) channel,
+            ];
+          } catch (_) {}
+          final seen = {for (final item in items) item.id};
+          return [
+            ...items,
+            for (final channel in channels)
+              if (!seen.contains(channel.id)) channel,
           ];
-        } catch (_) {}
-        final seen = {for (final item in items) item.id};
-        return [
-          ...items,
-          for (final channel in channels)
-            if (!seen.contains(channel.id)) channel,
-        ];
-      } catch (_) {
-        // 某台挂了不影响别的。
-        return <EmbyItem>[];
-      }
-    }));
+        } catch (_) {
+          // 某台挂了不影响别的。
+          return <EmbyItem>[];
+        }
+      }),
+    );
 
     final origin = <String, EmbyServer>{};
     final merged = <EmbyItem>[];
@@ -201,7 +201,10 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
   void _onChanged(String value) {
     // 输入停顿 350ms 才真的去搜，避免打一个字打一次接口。
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () => _run(value.trim()));
+    _debounce = Timer(
+      const Duration(milliseconds: 350),
+      () => _run(value.trim()),
+    );
     if (mounted) setState(() {});
   }
 
@@ -215,16 +218,20 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
       onTap: _openServerMenu,
       child: ExcludeSemantics(
         child: GestureDetector(
-      onTap: _openServerMenu,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: const Color(0xFF0A84FF).withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: const Icon(Icons.dns_rounded, size: 17, color: Color(0xFF0A84FF)),
-      ),
+          onTap: _openServerMenu,
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A84FF).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: const Icon(
+              Icons.dns_rounded,
+              size: 17,
+              color: Color(0xFF0A84FF),
+            ),
+          ),
         ),
       ),
     );
@@ -265,6 +272,43 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     }
   }
 
+  Future<void> _showPersonWorks(EmbyItem person, EmbyServer server) async {
+    final works = await EmbyService.instance
+        .clientFor(server)
+        .fetchPersonWorks(userId: server.userId, personId: person.id)
+        .catchError((_) => <EmbyItem>[]);
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Text(
+              '${person.name} 的作品',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            if (works.isEmpty) const Text('这台服务器上没有找到相关作品'),
+            for (final work in works)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(work.name),
+                subtitle: Text(work.productionYear?.toString() ?? ''),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  widget.onOpenDetail(work);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = LuColors.isDark(context);
@@ -279,12 +323,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
             // 顶行：左边是「搜哪台服务器」的按钮，中间偏右是分段控件。
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-              child: Row(
-                children: [
-                  _serverPickerButton(),
-                  const Spacer(),
-                ],
-              ),
+              child: Row(children: [_serverPickerButton(), const Spacer()]),
             ),
             // 大标题在控件下面一行，跟截图一致。
             const Padding(
@@ -416,54 +455,58 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     return RefreshIndicator(
       onRefresh: () => _run(_controller.text.trim(), force: true),
       child: ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 120),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      itemCount: _results.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        thickness: 1,
-        indent: 118,
-        color: dark ? Colors.white12 : LuColors.cardRaised(context),
-      ),
-      itemBuilder: (context, i) {
-        final item = _results[i];
-        final server = _origin[item.id] ?? EmbyService.instance.activeServer;
-        return _ResultRow(
-          item: item,
-          imageUrl: server == null
-              ? ''
-              : embyImageUrl(
-                  serverUrl: server.url,
-                  itemId: item.id,
-                  accessToken: server.accessToken,
-                  maxHeight: 300,
-                  tag: item.primaryImageTag,
-                ),
-          headers: embyAuthHeaders(server),
-          dark: dark,
-          onTap: () async {
-            // 聚合搜索可能搜到别的服务器上的东西，点进去前先切过去，
-            // 否则详情页拿的还是当前服务器的图。
-            if (server != null &&
-                EmbyService.instance.activeServer?.id != server.id) {
-              await EmbyService.instance.setActive(server.id);
-            }
-            if (!mounted) return;
-            if (await openEmbyMediaItem(context, item, server: server)) {
-              return;
-            }
-            if (!mounted) return;
-            if (item.isEpisode) {
-              widget.onPlay(item);
-            } else {
-              widget.onOpenDetail(item);
-            }
-          },
-        );
-      },
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 120),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        itemCount: _results.length,
+        separatorBuilder: (_, _) => Divider(
+          height: 1,
+          thickness: 1,
+          indent: 118,
+          color: dark ? Colors.white12 : LuColors.cardRaised(context),
+        ),
+        itemBuilder: (context, i) {
+          final item = _results[i];
+          final server = _origin[item.id] ?? EmbyService.instance.activeServer;
+          return _ResultRow(
+            item: item,
+            imageUrl: server == null
+                ? ''
+                : embyImageUrl(
+                    serverUrl: server.url,
+                    itemId: item.id,
+                    accessToken: server.accessToken,
+                    maxHeight: 300,
+                    tag: item.primaryImageTag,
+                  ),
+            headers: embyAuthHeaders(server),
+            dark: dark,
+            onTap: () async {
+              // 聚合搜索可能搜到别的服务器上的东西，点进去前先切过去，
+              // 否则详情页拿的还是当前服务器的图。
+              if (server != null &&
+                  EmbyService.instance.activeServer?.id != server.id) {
+                await EmbyService.instance.setActive(server.id);
+              }
+              if (!mounted) return;
+              if (item.type == 'Person' && server != null) {
+                await _showPersonWorks(item, server);
+                return;
+              }
+              if (await openEmbyMediaItem(context, item, server: server)) {
+                return;
+              }
+              if (!mounted) return;
+              if (item.isEpisode) {
+                widget.onPlay(item);
+              } else {
+                widget.onOpenDetail(item);
+              }
+            },
+          );
+        },
       ),
     );
   }
@@ -540,7 +583,9 @@ class _ResultRow extends StatelessWidget {
                   height: 60,
                   child: imageUrl.isEmpty
                       ? Container(
-                          color: dark ? Colors.white12 : LuColors.cardRaised(context),
+                          color: dark
+                              ? Colors.white12
+                              : LuColors.cardRaised(context),
                           child: const Icon(Icons.movie_outlined, size: 22),
                         )
                       : EmbyImage(url: imageUrl, headers: headers),
@@ -568,7 +613,9 @@ class _ResultRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: dark ? Colors.white.withValues(alpha: 0.45) : const Color(0xFF8A8A90),
+                          color: dark
+                              ? Colors.white.withValues(alpha: 0.45)
+                              : const Color(0xFF8A8A90),
                         ),
                       ),
                     ],
@@ -598,15 +645,15 @@ class _ResultRow extends StatelessWidget {
 }
 
 String _typeName(String type) => switch (type) {
-      'Movie' => '电影',
-      'Series' => '剧集',
-      'Episode' => '单集',
-      'BoxSet' => '合集',
-      'TvChannel' => '直播频道',
-      'MusicAlbum' => '专辑',
-      'MusicArtist' => '歌手',
-      'Audio' => '歌曲',
-      'AudioBook' => '有声书',
-      'Playlist' => '歌单',
-      _ => '媒体',
-    };
+  'Movie' => '电影',
+  'Series' => '剧集',
+  'Episode' => '单集',
+  'BoxSet' => '合集',
+  'TvChannel' => '直播频道',
+  'MusicAlbum' => '专辑',
+  'MusicArtist' => '歌手',
+  'Audio' => '歌曲',
+  'AudioBook' => '有声书',
+  'Playlist' => '歌单',
+  _ => '媒体',
+};

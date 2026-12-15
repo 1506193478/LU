@@ -5,6 +5,7 @@ import 'package:XL/bean/settings/settings_detail_scaffold.dart';
 import 'package:XL/bean/settings/settings_list.dart';
 import 'package:XL/pages/emby/emby_stream_settings_page.dart';
 import 'package:XL/services/emby/emby_auto_scrape.dart';
+import 'package:XL/services/emby/emby_home_prefs.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/pages/discover/discover_widgets.dart';
@@ -109,9 +110,10 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 leading: Icons.open_in_browser_rounded,
                 title: const Text('浏览器授权登录'),
                 description: const Text(
-                    'Plex / Jellyfin Quick Connect / 阿里·百度·OneDrive·Dropbox '
-                    '在资源库「添加来源」里点选，应用内打开官网授权后自动返回；'
-                    'Emby 保持手动登录'),
+                  'Plex / Jellyfin Quick Connect / 阿里·百度·OneDrive·Dropbox '
+                  '在资源库「添加来源」里点选，应用内打开官网授权后自动返回；'
+                  'Emby 保持手动登录',
+                ),
                 onPressed: (_) => context.navigate('/tab/emby/'),
               ),
             ],
@@ -192,6 +194,25 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
             ],
           ),
           SettingsSection(
+            title: const Text('首页轨道'),
+            tiles: [
+              for (final entry in EmbyHomePrefs.rails.entries)
+                SettingsTile.switchTile(
+                  leading: Icons.view_carousel_outlined,
+                  title: Text(entry.value),
+                  description: const Text('在 Emby 首页显示这条轨道'),
+                  initialValue: EmbyHomePrefs.visible(entry.key),
+                  onToggle: (value) async {
+                    await EmbyHomePrefs.setVisible(
+                      entry.key,
+                      value ?? !EmbyHomePrefs.visible(entry.key),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+            ],
+          ),
+          SettingsSection(
             title: const Text('媒体徽章'),
             tiles: [
               // 透明水印字标预览：深色底模拟海报，改设置即时变。
@@ -200,8 +221,10 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 title: const Text('徽章预览'),
                 description: const Text('透明字标，不遮海报；金=最高规格，蓝=高清，红=直播'),
                 value: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1B2436),
                     borderRadius: BorderRadius.circular(8),
@@ -250,8 +273,7 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 title: const Text('底衬浓度'),
                 description: const Text('0% 为全透明；亮海报上看不清时拉一点暗衬'),
                 value: EmbyBadgePrefs.backdropAlpha,
-                valueLabel:
-                    '${(EmbyBadgePrefs.backdropAlpha * 100).round()}%',
+                valueLabel: '${(EmbyBadgePrefs.backdropAlpha * 100).round()}%',
                 min: 0,
                 max: 0.45,
                 divisions: 45,

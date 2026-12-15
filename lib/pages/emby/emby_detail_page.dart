@@ -1735,6 +1735,20 @@ class _EpisodeCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     EmbyImage(url: image, headers: embyAuthHeaders(server)),
+                    if (item.played)
+                      const Positioned(
+                        top: 6,
+                        right: 6,
+                        child: CircleAvatar(
+                          radius: 10,
+                          backgroundColor: Color(0xE60A84FF),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
                     if (item.watchedRatio > 0)
                       Positioned(
                         left: 0,
@@ -2045,6 +2059,20 @@ class _AllEpisodeCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     EmbyImage(url: image, headers: embyAuthHeaders(server)),
+                    if (item.played)
+                      const Positioned(
+                        top: 6,
+                        right: 6,
+                        child: CircleAvatar(
+                          radius: 10,
+                          backgroundColor: Color(0xE60A84FF),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
                     if (item.watchedRatio > 0)
                       Positioned(
                         left: 0,

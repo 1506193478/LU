@@ -66,6 +66,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   String _hudLabel = '';
   IconData? _hudIcon;
   Timer? _hudTimer;
+  int _rippleSide = 0; // -1 左快退 1 右快进
+  int _rippleTick = 0;
 
   // 竖向手势
   double _gestureStartVolume = 100;
@@ -853,8 +855,16 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                       final width = MediaQuery.sizeOf(context).width;
                       final dx = details.localPosition.dx;
                       if (dx < width * 0.38) {
+                        setState(() {
+                          _rippleSide = -1;
+                          _rippleTick++;
+                        });
                         _seekBy(const Duration(seconds: -10), label: '快退 10 秒');
                       } else if (dx > width * 0.62) {
+                        setState(() {
+                          _rippleSide = 1;
+                          _rippleTick++;
+                        });
                         _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
                       } else {
                         _toggleControls();
@@ -898,6 +908,51 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                     if (show && !controller.playing) _buildPauseBadgeStrip(),
                   ],
                   if (controller.locked) _buildLockedBadge(),
+                  if (_rippleSide != 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Align(
+                          alignment: _rippleSide < 0
+                              ? Alignment.centerLeft
+                              : Alignment.centerRight,
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey(_rippleTick),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: const Duration(milliseconds: 450),
+                            onEnd: () {
+                              if (mounted) setState(() => _rippleSide = 0);
+                            },
+                            builder: (context, t, _) => Container(
+                              width: 90 + 70 * t,
+                              height: 90 + 70 * t,
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 36,
+                              ),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white.withValues(
+                                  alpha: 0.16 * (1 - t),
+                                ),
+                                border: Border.all(
+                                  color: Colors.white.withValues(
+                                    alpha: 0.35 * (1 - t),
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                _rippleSide < 0
+                                    ? Icons.replay_10_rounded
+                                    : Icons.forward_10_rounded,
+                                color: Colors.white.withValues(
+                                  alpha: 1 - t * 0.6,
+                                ),
+                                size: 40,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_hudLabel.isNotEmpty) _buildHud(),
                 ],
               ),

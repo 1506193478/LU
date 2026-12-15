@@ -25,6 +25,7 @@ import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/services/emby/emby_auto_scrape.dart';
+import 'package:XL/services/emby/emby_home_prefs.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/lu_tokens.dart';
@@ -382,6 +383,40 @@ class _EmbyPageState extends State<EmbyPage> {
       KazumiLogger().w('Emby home: failed to load counts', error: e);
     }
 
+    // 多服统一：其他服务器的继续观看 + 最近入库并行拉，失败不挡首页。
+    final crossRails = <_CrossRail>[];
+    final others = service.servers.where((e) => e.id != server.id).take(3);
+    await Future.wait([
+      for (final other in others)
+        () async {
+          final c = service.clientFor(other);
+          try {
+            final r = await c.fetchResume(userId: other.userId, limit: 12);
+            if (r.isNotEmpty) {
+              crossRails.add(
+                _CrossRail(
+                  server: other,
+                  title: '${other.name} · 继续观看',
+                  items: r,
+                ),
+              );
+            }
+          } catch (_) {}
+          try {
+            final l = await c.fetchLatest(userId: other.userId, limit: 12);
+            if (l.isNotEmpty) {
+              crossRails.add(
+                _CrossRail(
+                  server: other,
+                  title: '${other.name} · 最近入库',
+                  items: l,
+                ),
+              );
+            }
+          } catch (_) {}
+        }(),
+    ]);
+
     final data = _HomeData(
       server: server,
       libraries: libraries,
@@ -392,6 +427,7 @@ class _EmbyPageState extends State<EmbyPage> {
       liveChannels: liveChannels,
       mediaRails: mediaRails,
       availability: availability,
+      crossRails: crossRails,
     );
     _writeSnapshot(data);
     // 自动刮削：首页数据里缺海报 / Logo / 简介的条目，后台让服务端
@@ -848,6 +884,7 @@ class _HomeData {
     this.liveChannels = const [],
     this.mediaRails = const [],
     this.availability = const LuMediaAvailability(),
+    this.crossRails = const [],
   });
 
   final EmbyServer? server;
@@ -863,6 +900,20 @@ class _HomeData {
   /// 音乐 / 有声书库的最新滑轨。
   final List<_LibRail> mediaRails;
   final LuMediaAvailability availability;
+
+  /// 其他服务器的继续观看/最近入库（多服统一浏览，Plezy 式）。
+  final List<_CrossRail> crossRails;
+}
+
+class _CrossRail {
+  const _CrossRail({
+    required this.server,
+    required this.title,
+    required this.items,
+  });
+  final EmbyServer server;
+  final String title;
+  final List<EmbyItem> items;
 }
 
 /// 每个内容库一条滑轨的数据。
@@ -1057,7 +1108,7 @@ class _HomeBody extends StatelessWidget {
               },
             ),
           ),
-          if (data.resume.isNotEmpty) ...[
+          if (data.resume.isNotEmpty && EmbyHomePrefs.visible('resume')) ...[
             LuSliverHead(
               title: '继续观看',
               count: '${data.resume.length}',
@@ -1065,6 +1116,26 @@ class _HomeBody extends StatelessWidget {
             ),
             SliverToBoxAdapter(
               child: _ResumeRail(data: data, onPlay: onPlay),
+            ),
+          ],
+          for (final rail
+              in EmbyHomePrefs.visible('cross')
+                  ? data.crossRails
+                  : const <_CrossRail>[]) ...[
+            LuSliverHead(title: rail.title, count: '${rail.items.length}'),
+            SliverToBoxAdapter(
+              child: _PosterRail(
+                server: rail.server,
+                items: rail.items,
+                onTap: (item) async {
+                  await EmbyService.instance.setActive(rail.server.id);
+                  if (item.isSeries || item.isMovie) {
+                    onOpenDetail(item);
+                  } else {
+                    onPlay(item);
+                  }
+                },
+              ),
             ),
           ],
           LuSliverHead(
@@ -1075,7 +1146,10 @@ class _HomeBody extends StatelessWidget {
           SliverToBoxAdapter(
             child: _MediaFolderRail(data: data, onOpen: onOpenLibrary),
           ),
-          for (final rail in data.rails) ...[
+          for (final rail
+              in EmbyHomePrefs.visible('libraries')
+                  ? data.rails
+                  : const <_LibRail>[]) ...[
             LuSliverHead(
               title: rail.library.name,
               count: rail.count > 0 ? _formatCount(rail.count) : null,
@@ -1091,7 +1165,8 @@ class _HomeBody extends StatelessWidget {
               ),
             ),
           ],
-          if (data.liveChannels.isNotEmpty) ...[
+          if (data.liveChannels.isNotEmpty &&
+              EmbyHomePrefs.visible('live')) ...[
             LuSliverHead(
               title: '直播',
               count: '${data.liveChannels.length}',
@@ -1108,7 +1183,10 @@ class _HomeBody extends StatelessWidget {
               child: _LiveRail(server: server, channels: data.liveChannels),
             ),
           ],
-          for (final rail in data.mediaRails) ...[
+          for (final rail
+              in EmbyHomePrefs.visible('media')
+                  ? data.mediaRails
+                  : const <_LibRail>[]) ...[
             LuSliverHead(
               title: rail.library.name,
               count: rail.count > 0 ? _formatCount(rail.count) : null,

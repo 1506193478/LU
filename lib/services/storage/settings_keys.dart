@@ -106,6 +106,7 @@ class SettingsKeys {
     true,
     group: SettingGroup.danmaku,
   );
+
   /// Off on desktop and on on mobile, like the B 站 client.
   static final pauseOnDanmakuEdit = SettingKey<bool>(
     'pauseOnDanmakuEdit',
@@ -226,6 +227,7 @@ class SettingsKeys {
     true,
     group: SettingGroup.danmaku,
   );
+
   /// 内容沉浸型界面默认深色；手机端拟态风默认浅色。
   ///
   /// 拟态的光影逻辑在浅色下更像"一块被压出来的材料"，深色下反而容易糊；
@@ -368,6 +370,7 @@ class SettingsKeys {
     false,
     group: SettingGroup.player,
   );
+
   /// 自定义规则仓库地址（留空用官方仓库）。
   ///
   /// 填一个以 / 结尾的地址，程序会去取它下面的 index.json。
@@ -402,6 +405,7 @@ class SettingsKeys {
     false,
     group: SettingGroup.theme,
   );
+
   /// 无边框窗口（只对 Windows 生效）。
   ///
   /// 打开后窗口去掉系统标题栏，由 [WindowShell] 接管八向缩放热区和窗口按钮。
@@ -419,6 +423,7 @@ class SettingsKeys {
     false,
     group: SettingGroup.theme,
   );
+
   /// 一次性迁移标记：这一版把默认主色换成固定紫色，需要把老用户身上
   /// 开着的「动态取色」关掉一次（否则主色会跟着系统强调色变，与设计不一致）。
   static const uiAccentMigrated = SettingKey<bool>(
@@ -603,6 +608,7 @@ class SettingsKeys {
     '',
     group: SettingGroup.proxy,
   );
+
   /// 显式允许不安全的 HTTPS 证书（自签/过期/域名不符）。默认关：
   /// 以前只要开代理就自动放行坏证书，等于把中间人防护关掉。
   /// 仅在代理或局域网自签服务器场景由用户主动开启。
@@ -1008,6 +1014,13 @@ class SettingsKeys {
 
   /// 媒体徽章启用的类别（逗号分隔：quality/audio/subtitle/meta/type）。
   /// 空字符串 = 全部启用（默认值，避免老用户升级后徽章消失）。
+  /// 首页轨道显隐（逗号分隔隐藏项：resume/cross/libraries/media/live）。
+  static const embyHomeHiddenRails = SettingKey<String>(
+    'embyHomeHiddenRails',
+    '',
+    group: SettingGroup.emby,
+  );
+
   static const embyBadgeCategories = SettingKey<String>(
     'embyBadgeCategories',
     '',
@@ -1031,7 +1044,7 @@ class SettingsKeys {
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {
     return [
       for (final key in all)
-        if (key.group == group) key
+        if (key.group == group) key,
     ];
   }
 
