@@ -7,6 +7,8 @@ import 'dart:io';
 const double _pingMovingAverageWeight = 0.85;
 const Duration _tlsHandshakeTimeout = Duration(seconds: 10);
 const Duration _socketWriteTimeout = Duration(seconds: 10);
+const Duration _tcpConnectTimeout = Duration(seconds: 6);
+const Duration _helloTimeout = Duration(seconds: 8);
 
 class SyncplayException implements Exception {
   final String message;
@@ -41,21 +43,19 @@ class HelloMessage extends SyncplayMessage {
 
   @override
   Map<String, dynamic> toJson() => {
-        'Hello': {
-          'username': username,
-          'room': {
-            'name': room,
-          },
-          'version': version,
-          'features': {
-            'sharedPlaylists': true,
-            'chat': true,
-            'featureList': true,
-            'readiness': true,
-            'managedRooms': false,
-          }
-        },
-      };
+    'Hello': {
+      'username': username,
+      'room': {'name': room},
+      'version': version,
+      'features': {
+        'sharedPlaylists': true,
+        'chat': true,
+        'featureList': true,
+        'readiness': true,
+        'managedRooms': false,
+      },
+    },
+  };
 }
 
 class StateMessage extends SyncplayMessage {
@@ -87,26 +87,26 @@ class StateMessage extends SyncplayMessage {
 
   @override
   Map<String, dynamic> toJson() => {
-        'State': {
-          if (clientAck != null || serverAck != null)
-            'ignoringOnTheFly': {
-              if (clientAck != null) 'client': clientAck,
-              if (serverAck != null) 'server': serverAck,
-            },
-          'ping': {
-            'clientRtt': clientRtt,
-            'clientLatencyCalculation': clientLatencyCalculation,
-            if (latencyCalculation != null)
-              'latencyCalculation': latencyCalculation,
-          },
-          'playstate': {
-            'position': position,
-            'paused': paused,
-            if (setBy != null) 'setBy': setBy,
-            'doSeek': doSeek,
-          },
+    'State': {
+      if (clientAck != null || serverAck != null)
+        'ignoringOnTheFly': {
+          if (clientAck != null) 'client': clientAck,
+          if (serverAck != null) 'server': serverAck,
         },
-      };
+      'ping': {
+        'clientRtt': clientRtt,
+        'clientLatencyCalculation': clientLatencyCalculation,
+        if (latencyCalculation != null)
+          'latencyCalculation': latencyCalculation,
+      },
+      'playstate': {
+        'position': position,
+        'paused': paused,
+        if (setBy != null) 'setBy': setBy,
+        'doSeek': doSeek,
+      },
+    },
+  };
 }
 
 class SetMessage extends SyncplayMessage {
@@ -137,26 +137,22 @@ class SetMessage extends SyncplayMessage {
         "Set": {
           room: {
             "room": {"name": room},
-            "event": {"joined": true}
+            "event": {"joined": true},
           },
-        }
+        },
       };
     }
     if (setReady != null) {
       return {
         'Set': {
-          "ready": {"isReady": true, "manuallyInitiated": false}
-        }
+          "ready": {"isReady": true, "manuallyInitiated": false},
+        },
       };
     }
     return {
       'Set': {
         if (fileName != null)
-          'file': {
-            'duration': duration,
-            'name': fileName,
-            'size': size,
-          },
+          'file': {'duration': duration, 'name': fileName, 'size': size},
         if (room != null)
           "user": {
             setBy: {
@@ -171,9 +167,7 @@ class SetMessage extends SyncplayMessage {
 class ChatMessage extends SyncplayMessage {
   final String message;
 
-  ChatMessage({
-    required this.message,
-  });
+  ChatMessage({required this.message});
 
   @override
   Map<String, dynamic> toJson() => {'Chat': message};
@@ -214,7 +208,10 @@ class SyncPlayUserInfo {
     return int.tryParse(value?.toString() ?? '');
   }
 
-  factory SyncPlayUserInfo.fromJson(String username, Map<dynamic, dynamic> json) {
+  factory SyncPlayUserInfo.fromJson(
+    String username,
+    Map<dynamic, dynamic> json,
+  ) {
     final file = json['file'];
     final playState = json['playstate'];
     final ready = json['ready'];
@@ -258,16 +255,12 @@ class SyncPlayUserInfo {
 class _TLSMessage extends SyncplayMessage {
   final String message;
 
-  _TLSMessage({
-    required this.message,
-  });
+  _TLSMessage({required this.message});
 
   @override
   Map<String, dynamic> toJson() => {
-        'TLS': {
-          'startTLS': message,
-        },
-      };
+    'TLS': {'startTLS': message},
+  };
 }
 
 /// 探测一个 Syncplay 服务器的连通性与往返耗时。
@@ -275,9 +268,7 @@ class _TLSMessage extends SyncplayMessage {
 /// 计时覆盖 TCP 连接 +（可选的）STARTTLS 握手，与真实建连路径一致，
 /// 因此结果可以直接用于挑选延迟最低的服务器。
 class SyncPlayLatencyProbe {
-  SyncPlayLatencyProbe({
-    this.timeout = const Duration(seconds: 6),
-  });
+  SyncPlayLatencyProbe({this.timeout = const Duration(seconds: 6)});
 
   final Duration timeout;
 
@@ -385,8 +376,8 @@ class SyncplayClient {
   }
 
   SyncplayClient({required String host, required int port})
-      : _host = host,
-        _port = port;
+    : _host = host,
+      _port = port;
 
   /// Opens the connection using the TLS policy selected by the caller.
   Future<void> connect({required bool enableTLS}) async {
@@ -398,7 +389,7 @@ class SyncplayClient {
     }
     _connectCalled = true;
     try {
-      final socket = await RawSocket.connect(_host, _port);
+      final socket = await _connectTcp();
       if (_closed) {
         await _forceCloseSocket(socket);
         throw SyncplayConnectionException('SyncPlay: connection closed');
@@ -410,13 +401,10 @@ class SyncplayClient {
         final handshakeCompleter = Completer<void>();
         _tlsHandshakeCompleter = handshakeCompleter;
         try {
-          await Future.wait<void>(
-            [
-              _requestTLS(),
-              handshakeCompleter.future,
-            ],
-            eagerError: true,
-          ).timeout(_tlsHandshakeTimeout);
+          await Future.wait<void>([
+            _requestTLS(),
+            handshakeCompleter.future,
+          ], eagerError: true).timeout(_tlsHandshakeTimeout);
           if (_socket == null || !_isTLS) {
             throw SyncplayConnectionException(
               'SyncPlay: TLS connection closed during upgrade',
@@ -432,10 +420,7 @@ class SyncplayClient {
       }
     } catch (error, stackTrace) {
       if (!_closed) {
-        await _closeSockets(
-          pendingWriteError: error,
-          stackTrace: stackTrace,
-        );
+        await _closeSockets(pendingWriteError: error, stackTrace: stackTrace);
       }
       if (error is SyncplayException) {
         Error.throwWithStackTrace(error, stackTrace);
@@ -455,6 +440,42 @@ class SyncplayClient {
     }
   }
 
+  Future<RawSocket> _connectTcp() async {
+    // Some mobile networks return an IPv6 route first and then immediately
+    // close it. Resolve explicitly, prefer IPv4, and try every address
+    // instead of letting one bad route decide the whole connection.
+    List<InternetAddress> addresses;
+    try {
+      addresses = await InternetAddress.lookup(
+        _host,
+      ).timeout(_tcpConnectTimeout);
+    } catch (_) {
+      addresses = const [];
+    }
+    if (addresses.isEmpty) {
+      return RawSocket.connect(_host, _port, timeout: _tcpConnectTimeout);
+    }
+    addresses.sort((a, b) {
+      if (a.type == b.type) return 0;
+      return a.type == InternetAddressType.IPv4 ? -1 : 1;
+    });
+    Object? lastError;
+    StackTrace? lastStackTrace;
+    for (final address in addresses) {
+      try {
+        return await RawSocket.connect(
+          address,
+          _port,
+          timeout: _tcpConnectTimeout,
+        );
+      } catch (error, stackTrace) {
+        lastError = error;
+        lastStackTrace = stackTrace;
+      }
+    }
+    Error.throwWithStackTrace(lastError!, lastStackTrace!);
+  }
+
   Future<void> _requestTLS() async {
     if (_socket == null) {
       throw SyncplayConnectionException(
@@ -465,41 +486,57 @@ class SyncplayClient {
   }
 
   Future<void> joinRoom(String room, String username) async {
-    await _sendMessage(HelloMessage(
-      username: username,
-      version: '1.7.0',
-      room: room,
-    ));
+    // Writing Hello only proves the bytes left the phone. Wait for the
+    // server's Hello so a server that accepts TCP/TLS and immediately
+    // closes is reported as a failed join (and can fall back to another
+    // official endpoint), instead of briefly entering a dead room.
+    final confirmed = onGeneralMessage.firstWhere(
+      (message) => message['room'] == room,
+    );
+    await _sendMessage(
+      HelloMessage(username: username, version: '1.7.0', room: room),
+    );
+    try {
+      await confirmed.timeout(_helloTimeout);
+    } on TimeoutException {
+      throw SyncplayConnectionException('SyncPlay: 服务器未确认进房（连接可能已被网络拦截）');
+    }
   }
 
   Future<void> sendChatMessage(String message) async {
     if (_currentRoom == null || _username == null) {
       _generalMessageController?.addError(
         SyncplayProtocolException(
-            'SyncPlay: send chat message failed, not in a room'),
+          'SyncPlay: send chat message failed, not in a room',
+        ),
       );
       return;
     }
-    await _sendMessage(ChatMessage(
-      message: message,
-    ));
+    await _sendMessage(ChatMessage(message: message));
   }
 
   Future<void> setSyncPlayPlaying(
-      String bangumiName, double duration, int size) async {
+    String bangumiName,
+    double duration,
+    int size,
+  ) async {
     if (_currentRoom == null || _username == null) {
       _generalMessageController?.addError(
         SyncplayProtocolException(
-            'SyncPlay: set playing bangumi failed, not in a room'),
+          'SyncPlay: set playing bangumi failed, not in a room',
+        ),
       );
       return;
     }
-    await _sendMessage(SetMessage(
+    await _sendMessage(
+      SetMessage(
         duration: duration,
         fileName: bangumiName,
         size: size,
         setBy: _username ?? '',
-        room: _currentRoom ?? ''));
+        room: _currentRoom ?? '',
+      ),
+    );
   }
 
   /// 上报「我这边已经就绪」。
@@ -527,8 +564,9 @@ class SyncplayClient {
       return;
     }
     _closed = true;
-    final exception =
-        SyncplayConnectionException('SyncPlay: connection closed');
+    final exception = SyncplayConnectionException(
+      'SyncPlay: connection closed',
+    );
     _completeTLSHandshakeError(exception);
     await _closeSockets(pendingWriteError: exception);
     await _generalMessageController?.close();
@@ -661,7 +699,8 @@ class SyncplayClient {
               } catch (e) {
                 _generalMessageController?.addError(
                   SyncplayProtocolException(
-                      'SyncPlay: received data parse failed: $e'),
+                    'SyncPlay: received data parse failed: $e',
+                  ),
                 );
               }
               buffer = buffer.substring(endIndex + 1);
@@ -753,13 +792,15 @@ class SyncplayClient {
     }
     if (json.containsKey('State')) {
       if (json['State'].containsKey('ping')) {
-        _lastLatencyCalculation =
-            json['State']['ping']['latencyCalculation']?.toDouble();
+        _lastLatencyCalculation = json['State']['ping']['latencyCalculation']
+            ?.toDouble();
         if (json['State']['ping'].containsKey('serverRtt')) {
           _serverRtt = json['State']['ping']['serverRtt']?.toDouble() ?? 0.0;
         }
         _updateClientRttAndFd(
-            json['State']["ping"]["clientLatencyCalculation"], _serverRtt);
+          json['State']["ping"]["clientLatencyCalculation"],
+          _serverRtt,
+        );
       }
       if (json['State'].containsKey('ignoringOnTheFly')) {
         var ignoringOnTheFly = json['State']['ignoringOnTheFly'];
@@ -776,13 +817,13 @@ class SyncplayClient {
         _currentPositon = (json['State']['playstate']['paused'] ?? true)
             ? (json['State']['playstate']['position']?.toDouble() ?? 0.0)
             : ((json['State']['playstate']['position']?.toDouble() ?? 0.0) +
-                _fd);
+                  _fd);
         _isPaused = json['State']['playstate']['paused'] ?? true;
         _positionChangedMessageController?.add({
           'calculatedPositon': (json['State']['playstate']['paused'] ?? true)
               ? (json['State']['playstate']['position']?.toDouble() ?? 0.0)
               : ((json['State']['playstate']['position']?.toDouble() ?? 0.0) +
-                  _fd),
+                    _fd),
           'position': json['State']['playstate']['position']?.toDouble() ?? 0.0,
           'paused': json['State']['playstate']['paused'] ?? true,
           'doSeek': json['State']['playstate']['doSeek'] ?? false,
@@ -794,10 +835,7 @@ class SyncplayClient {
         });
       }
       _runInBackground(
-        _sendState(
-          position: _currentPositon,
-          paused: _isPaused,
-        ),
+        _sendState(position: _currentPositon, paused: _isPaused),
       );
       return;
     }
@@ -820,10 +858,7 @@ class SyncplayClient {
             return;
           }
           var event = details['event'].keys.first ?? 'unknown';
-          _roomMessageController?.add({
-            'type': event,
-            'username': username,
-          });
+          _roomMessageController?.add({'type': event, 'username': username});
         });
         // 服务端每次都推送完整名单，直接整体覆盖本地成员状态。
         if (users.isNotEmpty) {
@@ -921,17 +956,9 @@ class SyncplayClient {
       return;
     }
     await _sendMessage(
-      SetMessage(
-        setJoined: true,
-        username: _username,
-        room: _currentRoom,
-      ),
+      SetMessage(setJoined: true, username: _username, room: _currentRoom),
     );
-    await _sendMessage(
-      SetMessage(
-        setReady: true,
-      ),
-    );
+    await _sendMessage(SetMessage(setReady: true));
   }
 
   Future<void> _sendMessage(SyncplayMessage message) async {
@@ -1023,11 +1050,12 @@ class SyncplayClient {
     _pendingWriteCompleter = null;
   }
 
-  Future<void> _sendState(
-      {double? position,
-      bool? paused,
-      bool? doSeek,
-      bool stateChange = false}) {
+  Future<void> _sendState({
+    double? position,
+    bool? paused,
+    bool? doSeek,
+    bool stateChange = false,
+  }) {
     int? clientArck;
     int? serverAck;
     if (stateChange) {
@@ -1040,17 +1068,20 @@ class SyncplayClient {
     if (_clientIgnoringOnTheFly > 0) {
       clientArck = _clientIgnoringOnTheFly;
     }
-    return _sendMessage(StateMessage(
-      position: position ?? _currentPositon,
-      paused: paused ?? _isPaused,
-      latencyCalculation: _lastLatencyCalculation,
-      clientLatencyCalculation: DateTime.now().millisecondsSinceEpoch / 1000.0,
-      clientRtt: _clientRtt,
-      setBy: _username,
-      clientAck: clientArck,
-      serverAck: serverAck,
-      doSeek: doSeek,
-    ));
+    return _sendMessage(
+      StateMessage(
+        position: position ?? _currentPositon,
+        paused: paused ?? _isPaused,
+        latencyCalculation: _lastLatencyCalculation,
+        clientLatencyCalculation:
+            DateTime.now().millisecondsSinceEpoch / 1000.0,
+        clientRtt: _clientRtt,
+        setBy: _username,
+        clientAck: clientArck,
+        serverAck: serverAck,
+        doSeek: doSeek,
+      ),
+    );
   }
 
   void _runInBackground(Future<void> future) {
@@ -1080,7 +1111,8 @@ class SyncplayClient {
     }
 
     // Use moving average to update RTT, smooth the delay data
-    _avrRtt = _avrRtt * _pingMovingAverageWeight +
+    _avrRtt =
+        _avrRtt * _pingMovingAverageWeight +
         _clientRtt * (1 - _pingMovingAverageWeight);
 
     // Calculate the forward delay based on the sender's RTT

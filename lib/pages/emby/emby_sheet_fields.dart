@@ -23,6 +23,9 @@ class SheetTopBar extends StatelessWidget {
     this.onSave,
     this.busy = false,
     this.saveLabel = '保存',
+    this.trailingIcon,
+    this.onTrailing,
+    this.closeIcon,
   });
 
   final String title;
@@ -30,6 +33,9 @@ class SheetTopBar extends StatelessWidget {
   final VoidCallback? onSave;
   final bool busy;
   final String saveLabel;
+  final IconData? trailingIcon;
+  final VoidCallback? onTrailing;
+  final IconData? closeIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -41,13 +47,18 @@ class SheetTopBar extends StatelessWidget {
             width: LuSpace.sheetBarSide,
             child: onClose == null
                 ? null
-                : IconButton(
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 19,
-                      color: Color(0xFF007AFF),
+                : Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: LuAdaptiveIconButton(
+                        icon: closeIcon ?? Icons.arrow_back_ios_new_rounded,
+                        iconSize: 16,
+                        size: 34,
+                        semanticLabel: '返回',
+                        onTap: onClose,
+                      ),
                     ),
-                    onPressed: onClose,
                   ),
           ),
           Expanded(
@@ -68,7 +79,21 @@ class SheetTopBar extends StatelessWidget {
           // 「保 / 存」。这里固定 76 宽、单行不换行、右对齐。
           SizedBox(
             width: LuSpace.sheetBarSide,
-            child: busy
+            child: trailingIcon != null
+                ? Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: LuAdaptiveIconButton(
+                        icon: trailingIcon!,
+                        iconSize: 19,
+                        size: 38,
+                        semanticLabel: '从剪贴板识别',
+                        onTap: onTrailing,
+                      ),
+                    ),
+                  )
+                : busy
                 ? const Center(
                     child: SizedBox(
                       width: 16,
@@ -76,23 +101,46 @@ class SheetTopBar extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   )
-                : GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onSave,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: LuSpace.rowH),
-                        child: Text(
-                          saveLabel,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                : Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: LuPressScale(
+                        onTap: onSave,
+                        scale: 0.94,
+                        semanticLabel: saveLabel,
+                        child: Container(
+                          height: 34,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
                             color: onSave == null
-                                ? const Color(0xFF007AFF).withValues(alpha: 0.4)
-                                : const Color(0xFF007AFF),
+                                ? LuColors.searchFill(context)
+                                : LuColors.blue,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: onSave == null
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: LuColors.blue.withValues(
+                                        alpha: 0.28,
+                                      ),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            saveLabel,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: onSave == null
+                                  ? LuColors.ink3(context)
+                                  : Colors.white,
+                            ),
                           ),
                         ),
                       ),
@@ -121,15 +169,29 @@ class SheetGroupLabel extends StatelessWidget {
         4,
         LuSpace.labelGap,
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w500,
-          color: dark
-              ? Colors.white.withValues(alpha: 0.4)
-              : const Color(0xFF8A8A8E),
-        ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 13,
+            decoration: BoxDecoration(
+              color: LuColors.blue,
+              borderRadius: BorderRadius.circular(999),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              color: dark
+                  ? Colors.white.withValues(alpha: 0.55)
+                  : LuColors.ink2(context),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -144,26 +206,55 @@ class SheetGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: LuColors.card(context),
-        borderRadius: BorderRadius.circular(LuRadius.group),
-        border: Border.all(color: LuColors.hair(context)),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 0.6,
-                indent: LuSpace.rowH,
-                endIndent: LuSpace.rowH,
-                color: dark ? Colors.white10 : const Color(0xFFEBEBEF),
-              ),
-            children[i],
+    return LuGlassBuilder(
+      builder: (context, glass) => Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? const [Color(0xFF242833), Color(0xFF1C1F26)]
+                : [
+                    LuSurfacePalette.lightGlassTop.withValues(
+                      alpha: glass.enabled ? 0.82 : 0.94,
+                    ),
+                    LuSurfacePalette.lightCard.withValues(
+                      alpha: glass.enabled ? 0.78 : 1,
+                    ),
+                  ],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: 0.09)
+                : Colors.white.withValues(alpha: glass.enabled ? 0.36 : 0.22),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(
+                0xFF243A56,
+              ).withValues(alpha: dark ? 0.26 : 0.10),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
           ],
-        ],
+        ),
+        child: Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: 0.7,
+                  indent: LuSpace.rowH,
+                  endIndent: LuSpace.rowH,
+                  color: LuColors.hair(context),
+                ),
+              children[i],
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -181,6 +272,7 @@ class SheetFieldRow extends StatelessWidget {
     this.keyboard,
     this.inputFormatters,
     this.suffix,
+    this.onChanged,
   });
 
   final bool dark;
@@ -191,67 +283,61 @@ class SheetFieldRow extends StatelessWidget {
   final TextInputType? keyboard;
   final List<TextInputFormatter>? inputFormatters;
   final Widget? suffix;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    // 输入区不铺满整行：34 高的浅灰胶囊，标签和胶囊之间留 10，行高 48。
     return SizedBox(
-      height: LuSpace.rowMinHeight,
+      height: 62,
       child: Row(
         children: [
-          const SizedBox(width: LuSpace.rowH),
+          const SizedBox(width: 18),
           SizedBox(
-            width: 56,
+            width: 72,
             child: Text(
               label,
-              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: LuColors.ink(context),
+              ),
             ),
           ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: dark
-                    ? Colors.white.withValues(alpha: 0.07)
-                    : const Color(0xFFEFEFF3),
-                borderRadius: BorderRadius.circular(LuRadius.field),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      obscureText: obscure,
-                      keyboardType: keyboard,
-                      inputFormatters: inputFormatters,
-                      textAlign: TextAlign.right,
-                      textAlignVertical: TextAlignVertical.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: LuColors.ink(context),
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                        border: InputBorder.none,
-                        hintText: hint,
-                        hintStyle: TextStyle(
-                          fontSize: 15,
-                          color: dark
-                              ? Colors.white24
-                              : const Color(0xFFB4B4BA),
-                        ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    obscureText: obscure,
+                    keyboardType: keyboard,
+                    inputFormatters: inputFormatters,
+                    onChanged: onChanged,
+                    textAlign: TextAlign.right,
+                    textAlignVertical: TextAlignVertical.center,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      color: LuColors.ink(context),
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      border: InputBorder.none,
+                      hintText: hint,
+                      hintStyle: TextStyle(
+                        fontSize: 15.5,
+                        color: dark
+                            ? Colors.white38
+                            : LuColors.ink3(context).withValues(alpha: 0.72),
                       ),
                     ),
                   ),
-                  if (suffix != null) suffix!,
-                ],
-              ),
+                ),
+                if (suffix != null) suffix!,
+              ],
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 18),
         ],
       ),
     );
@@ -266,10 +352,12 @@ class SheetSwitchRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.subtitle,
   });
 
   final bool dark;
   final String label;
+  final String? subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -281,11 +369,31 @@ class SheetSwitchRow extends StatelessWidget {
         children: [
           const SizedBox(width: LuSpace.rowH),
           Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: LuColors.ink(context),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: LuColors.ink3(context),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           LuAdaptiveSwitch(value: value, onChanged: onChanged),
@@ -303,6 +411,7 @@ class SheetArrowRow extends StatelessWidget {
     required this.dark,
     required this.label,
     this.value,
+    this.subtitle,
     this.expanded,
     this.onTap,
   });
@@ -310,6 +419,7 @@ class SheetArrowRow extends StatelessWidget {
   final bool dark;
   final String label;
   final String? value;
+  final String? subtitle;
   final bool? expanded;
   final VoidCallback? onTap;
 
@@ -321,9 +431,31 @@ class SheetArrowRow extends StatelessWidget {
         children: [
           const SizedBox(width: LuSpace.rowH),
           Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 15.5, color: LuColors.ink(context)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: LuColors.ink(context),
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: LuColors.ink3(context),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           if (value != null)
@@ -335,7 +467,7 @@ class SheetArrowRow extends StatelessWidget {
                   fontSize: 15,
                   color: dark
                       ? Colors.white.withValues(alpha: 0.4)
-                      : const Color(0xFF8A8A8E),
+                      : LuColors.ink3(context),
                 ),
               ),
             ),
@@ -351,7 +483,7 @@ class SheetArrowRow extends StatelessWidget {
             Icon(
               Icons.chevron_right_rounded,
               size: 20,
-              color: dark ? Colors.white24 : const Color(0xFFC7C7CC),
+              color: LuColors.chev(context),
             ),
           const SizedBox(width: LuSpace.rowH),
         ],
@@ -404,7 +536,7 @@ class SheetNestedSwitchRow extends StatelessWidget {
                     fontSize: 12,
                     color: dark
                         ? Colors.white.withValues(alpha: 0.4)
-                        : const Color(0xFF8A8A8E),
+                        : LuColors.ink3(context),
                   ),
                 ),
               ],
@@ -434,7 +566,7 @@ class SheetHint extends StatelessWidget {
           fontSize: 12,
           color: dark
               ? Colors.white.withValues(alpha: 0.35)
-              : const Color(0xFF8A8A8E),
+              : LuColors.ink3(context),
         ),
       ),
     );

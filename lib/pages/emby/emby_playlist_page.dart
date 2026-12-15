@@ -112,7 +112,7 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
               itemCount: _records.length,
               separatorBuilder: (_, _) => Divider(
                 height: 1,
-                color: dark ? Colors.white10 : const Color(0xFFF0F0F3),
+                color: dark ? Colors.white10 : LuColors.cardRaised(context),
               ),
               itemBuilder: (context, i) {
                 final r = _records[i];
@@ -151,7 +151,7 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
                           value: r.progress <= 0 ? null : r.progress,
                           minHeight: 3,
                           backgroundColor:
-                              dark ? Colors.white12 : const Color(0xFFE8E8EE),
+                              dark ? Colors.white12 : LuColors.cardRaised(context),
                           valueColor: const AlwaysStoppedAnimation(
                             Color(0xFF3A5680),
                           ),

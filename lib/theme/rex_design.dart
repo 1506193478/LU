@@ -21,6 +21,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 
 
 /// 语义色板。
@@ -89,18 +90,18 @@ class RexPalette {
   final bool isDark;
 
   static const RexPalette light = RexPalette(
-    canvas: Color(0xFFE8EBF0),
-    surface: Color(0xFFF5F7FA),
-    surfaceRaised: Color(0xFFEFF2F7),
-    surfaceSunken: Color(0xFFDDE3EC),
-    inkPrimary: Color(0xFF1A1A1C),
-    inkSecondary: Color(0xFF6B6B73),
-    inkTertiary: Color(0xFF9C9CA5),
+    canvas: LuSurfacePalette.lightPage,
+    surface: LuSurfacePalette.lightCard,
+    surfaceRaised: LuSurfacePalette.lightRaised,
+    surfaceSunken: LuSurfacePalette.lightSunken,
+    inkPrimary: LuSurfacePalette.lightInk,
+    inkSecondary: LuSurfacePalette.lightInk2,
+    inkTertiary: LuSurfacePalette.lightInk3,
     inkInverse: Color(0xFFF7F7F9),
-    hairline: Color(0x14000000),
-    hairlineStrong: Color(0x24000000),
-    pill: Color(0xE6F5F7FA),
-    pillBorder: Color(0x1A000000),
+    hairline: LuSurfacePalette.lightHair,
+    hairlineStrong: Color(0x40243A56),
+    pill: Color(0xE6C4D2E4),
+    pillBorder: Color(0x33243A56),
     scrim: Color(0x66000000),
     accent: Color(0xFF1A1A1C),
     accentInk: Color(0xFFFFFFFF),

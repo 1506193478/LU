@@ -64,3 +64,21 @@ bool isOfficialSyncPlayEndPoint(SyncPlayEndPoint endPoint) {
   final normalizedEndPoint = '${endPoint.host.toLowerCase()}:${endPoint.port}';
   return officialSyncPlayEndPoints.contains(normalizedEndPoint);
 }
+
+/// Connection attempts for [current].
+///
+/// Official Syncplay ports are separate public servers, so a closed/refused
+/// connection on one port should not strand the user when another official
+/// port is reachable. Custom servers are respected exactly and never silently
+/// replaced with an official server.
+List<String> syncPlayEndPointCandidates(String current) {
+  final normalized = current.trim();
+  final official = officialSyncPlayEndPoints
+      .where((endpoint) => endpoint == normalized.toLowerCase())
+      .firstOrNull;
+  if (official == null) return [normalized];
+  return [
+    official,
+    ...officialSyncPlayEndPoints.where((endpoint) => endpoint != official),
+  ];
+}

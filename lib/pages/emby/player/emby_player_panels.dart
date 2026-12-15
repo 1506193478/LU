@@ -3,6 +3,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/player/emby_player_controller.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/theme/rex_design.dart';
 import 'package:XL/utils/motion.dart';
 
@@ -20,20 +21,20 @@ import 'package:XL/utils/motion.dart';
 
 /// 面板配色可以切换：
 ///   * 竖屏（底部抽屉）保持深色，跟播放器一体；
-///   * 横屏（画面右侧浮层）按演示视频做成**白色卡片**，深墨字。
+///   * 横屏（画面右侧浮层）使用蓝灰玻璃面，深墨字，不使用白卡。
 /// 面板是模态的，同一时刻只有一个，所以用一个静态开关就够了。
 bool _panelLight = false;
 
 Color get _sheetBg =>
-    _panelLight ? const Color(0xFFFFFFFF) : const Color(0xFF16161A);
+    _panelLight ? LuSurfacePalette.lightCard : const Color(0xFF16161A);
 Color get _sheetBgRaised =>
-    _panelLight ? const Color(0xFFFFFFFF) : const Color(0xFF1F1F24);
+    _panelLight ? LuSurfacePalette.lightRaised : const Color(0xFF1F1F24);
 Color get _ink =>
     _panelLight ? const Color(0xFF0B0B0F) : const Color(0xFFF4F4F7);
 Color get _inkSecondary =>
-    _panelLight ? const Color(0xFF6B6B70) : const Color(0xFFA2A2AC);
+    _panelLight ? LuSurfacePalette.lightInk2 : const Color(0xFFA2A2AC);
 Color get _inkTertiary =>
-    _panelLight ? const Color(0xFF9A9AA0) : const Color(0xFF6E6E78);
+    _panelLight ? LuSurfacePalette.lightInk3 : const Color(0xFF6E6E78);
 Color get _accent =>
     _panelLight ? const Color(0xFF0B0B0F) : const Color(0xFFFFFFFF);
 /// 面板材质跟随双材质开关：液态玻璃开 = 半透明 + 高光描边，
@@ -69,7 +70,7 @@ Future<T?> showEmbyPlayerSheet<T>(
   final Size size = MediaQuery.sizeOf(context);
   final bool desktop = isDesktop || size.width >= 900;
 
-  // 演示视频里播放器是横屏，所有面板都是「画面右侧的白色圆角浮层」，
+  // 横屏面板贴在画面右侧，使用蓝灰玻璃圆角浮层，
   // 不是从底部升起来的。竖屏手机还是用底部抽屉，不然浮层会挤得没法看。
   final bool landscape = size.width > size.height;
   _panelLight = landscape;

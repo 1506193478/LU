@@ -213,7 +213,7 @@ class EmbyPageShell extends StatelessWidget {
     );
 
     return Scaffold(
-      backgroundColor: overlay ? Colors.black : p.canvas,
+      backgroundColor: p.canvas,
       body: overlay
           ? Stack(
               children: [

@@ -33,7 +33,7 @@ class SnapshotBanner extends StatelessWidget {
         margin: margin,
         padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF3A2E14) : const Color(0xFFFAEEDA),
+          color: dark ? const Color(0xFF3A2E14) : const Color(0xFFE3C98F),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(

@@ -52,6 +52,7 @@ Future<T?> showAdaptiveBottomSheet<T>({
   required WidgetBuilder builder,
   double maxHeightFactor = 0.75,
   double compactLandscapeMaxHeightFactor = 0.9,
+  bool enableDrag = true,
   bool useRootNavigator = false,
   RouteSettings? routeSettings,
 }) {
@@ -90,6 +91,7 @@ Future<T?> showAdaptiveBottomSheet<T>({
       compactLandscapeMaxHeightFactor: compactLandscapeMaxHeightFactor,
     ),
     isScrollControlled: true,
+    enableDrag: enableDrag,
     useRootNavigator: useRootNavigator,
     routeSettings: routeSettings,
     showDragHandle: false,

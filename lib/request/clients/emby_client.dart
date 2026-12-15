@@ -353,14 +353,43 @@ class EmbyClient {
   }
 
   /// 媒体库列表。
+  ///
+  /// Emby documents `/Users/{id}/Views`; Jellyfin and newer Emby-compatible
+  /// servers also expose `/UserViews`. Try both: on some servers the first
+  /// route returns only film/TV views (or 404s), which made music/audiobook
+  /// libraries disappear even though the content was there.
   Future<List<EmbyLibrary>> fetchLibraries(String userId) async {
-    final body = await _getJson('/Users/$userId/Views');
-    final items = body['Items'];
-    if (items is! List) return const [];
-    return [
-      for (final item in items)
-        if (item is Map) EmbyLibrary.fromJson(Map<String, dynamic>.from(item)),
-    ].where((library) => library.id.isNotEmpty).toList();
+    List<EmbyLibrary> parse(Map<String, dynamic> body) {
+      final items = body['Items'];
+      if (items is! List) return const [];
+      return [
+        for (final item in items)
+          if (item is Map)
+            EmbyLibrary.fromJson(Map<String, dynamic>.from(item)),
+      ].where((library) => library.id.isNotEmpty).toList();
+    }
+
+    Object? firstError;
+    try {
+      final libraries = parse(await _getJson('/Users/$userId/Views'));
+      if (libraries.any((library) => library.isMediaKindLibrary)) {
+        return libraries;
+      }
+      try {
+        final alternate = parse(
+          await _getJson('/UserViews', query: {'UserId': userId}),
+        );
+        if (alternate.length > libraries.length) return alternate;
+      } catch (_) {}
+      return libraries;
+    } catch (e) {
+      firstError = e;
+    }
+    try {
+      return parse(await _getJson('/UserViews', query: {'UserId': userId}));
+    } catch (_) {
+      throw firstError;
+    }
   }
 
   /// 某个媒体库下的内容（**全量**，内部自动分页）。
@@ -1162,18 +1191,56 @@ class EmbyClient {
   /// （个别服务端回 404），调用方按「无直播」处理，别把整页打成错误态。
   /// 直播本身需要 Emby Premiere + 已配置的直播源（M3U / 调谐器）。
   Future<List<EmbyItem>> fetchLiveChannels({required String userId}) async {
-    final body = await _getJson(
-      '/LiveTv/Channels',
-      query: {
+    Future<List<EmbyItem>> channels(Map<String, dynamic> query) async {
+      final body = await _getJson('/LiveTv/Channels', query: query);
+      return _itemsOf(body);
+    }
+
+    Object? lastError;
+    try {
+      final result = await channels({
         'UserId': userId,
         'EnableImageTypes': 'Primary,Thumb',
         'ImageTypeLimit': '1',
         'AddCurrentProgram': 'true',
         'EnableUserData': 'true',
-        'Fields': 'Overview,Genres',
-      },
-    );
-    return _itemsOf(body);
+        'Fields': 'Overview,Genres,Tags,MediaType,ChannelNumber',
+      });
+      if (result.isNotEmpty) return result;
+    } catch (e) {
+      lastError = e;
+    }
+    // Some servers reject AddCurrentProgram/Fields combinations or return
+    // an empty first page unless a limit is present. A minimal request is
+    // the compatibility path used by other open-source clients.
+    try {
+      final result = await channels({
+        'UserId': userId,
+        'AddCurrentProgram': 'true',
+        'Limit': '1000',
+      });
+      if (result.isNotEmpty) return result;
+    } catch (e) {
+      lastError = e;
+    }
+    // Channels are also ordinary items on Emby/Jellyfin. This catches
+    // servers where LiveTv is enabled for playback/search but the guide
+    // endpoint is disabled or permission-scoped differently.
+    try {
+      final page = await _fetchItemsPageRaw(
+        userId: userId,
+        parentId: '',
+        includeItemTypes: 'TvChannel,LiveTvChannel',
+        startIndex: 0,
+        limit: 1000,
+        fields: 'Overview,Genres,Tags,MediaType,ChannelNumber,UserData',
+      );
+      if (page.items.isNotEmpty) return page.items;
+    } catch (e) {
+      lastError = e;
+    }
+    if (lastError != null) throw lastError;
+    return const [];
   }
 
   /// 节目单：某段时间窗内指定频道的节目（算「正在播 / 下一档」用）。
@@ -1319,11 +1386,91 @@ class EmbyClient {
     required String userId,
     required String parentId,
     bool includeBooks = false,
-  }) => fetchTypedItems(
-    userId: userId,
-    parentId: parentId,
-    includeItemTypes: includeBooks ? 'AudioBook,Book' : 'AudioBook',
-  );
+  }) async {
+    // Older servers use Type=AudioBook. Newer Emby models an audiobook as
+    // a MusicAlbum inside an `audiobooks` collection (the same query the
+    // official web client uses), so both shapes must be merged.
+    final results = await Future.wait([
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: includeBooks ? 'AudioBook,Book' : 'AudioBook',
+      ),
+      fetchTypedItems(
+        userId: userId,
+        parentId: parentId,
+        includeItemTypes: 'MusicAlbum',
+        extraQuery: const {'CollectionTypes': 'audiobooks'},
+      ).catchError((_) => <EmbyItem>[]),
+    ]);
+    final byId = <String, EmbyItem>{};
+    for (final item in [...results[0], ...results[1]]) {
+      byId[item.id] = item;
+    }
+    return byId.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  /// Lightweight content probe used when library CollectionType is missing
+  /// or a server puts music/audiobooks in a mixed library. Each query asks
+  /// for one item only; failures count as “not found”, never as a home error.
+  Future<({bool live, bool music, bool audiobook})> probeMediaKinds({
+    required String userId,
+  }) async {
+    Future<bool> exists(
+      String types, {
+      Map<String, dynamic> extraQuery = const {},
+    }) async {
+      try {
+        final page = await _fetchItemsPageRaw(
+          userId: userId,
+          parentId: '',
+          includeItemTypes: types,
+          startIndex: 0,
+          limit: 1,
+          fields: 'MediaType,CollectionType',
+          extraQuery: extraQuery,
+        );
+        return page.items.isNotEmpty || page.total > 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    Future<bool> liveEnabled() async {
+      try {
+        final body = await _getJson('/LiveTv/Info');
+        if (body['IsEnabled'] == true) return true;
+        final services = body['Services'];
+        return services is List && services.isNotEmpty;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final results = await Future.wait([
+      exists('TvChannel,LiveTvChannel'),
+      liveEnabled(),
+      exists(
+        'MusicAlbum,Audio',
+        extraQuery: const {'CollectionTypes': 'music'},
+      ),
+      exists('AudioBook'),
+      exists('MusicAlbum', extraQuery: const {'CollectionTypes': 'audiobooks'}),
+      exists('Book', extraQuery: const {'CollectionTypes': 'audiobooks,books'}),
+    ]);
+    var music = results[2];
+    if (!music) {
+      // Mixed libraries may not honour CollectionTypes. Only use the broad
+      // audio probe when there is no audiobook-shaped album to confuse it.
+      final anyAlbum = await exists('MusicAlbum,Audio');
+      music = anyAlbum && !results[4];
+    }
+    return (
+      live: results[0] || results[1],
+      music: music,
+      audiobook: results[3] || results[4] || results[5],
+    );
+  }
 
   /// 专辑里的歌 / 有声书的分段文件。按碟号 + 曲号排。
   Future<List<EmbyItem>> fetchAudioChildren({

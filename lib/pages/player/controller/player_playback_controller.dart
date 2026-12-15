@@ -528,6 +528,34 @@ abstract class _PlayerPlaybackController with Store {
           ]);
           await pp.setProperty('deband', 'no');
           break;
+        case SuperResolutionMode.computeEfficiency:
+          await pp.command([
+            'change-list',
+            'glsl-shaders',
+            'set',
+            buildShadersAbsolutePath(
+              shaderAssetService.shadersDirectory.path,
+              (Platform.isIOS || Platform.isAndroid)
+                  ? mpvAnime4KShadersLiteComputeMobile
+                  : mpvAnime4KShadersLiteCompute,
+            ),
+          ]);
+          await pp.setProperty('deband', 'no');
+          break;
+        case SuperResolutionMode.computeQuality:
+          await pp.command([
+            'change-list',
+            'glsl-shaders',
+            'set',
+            buildShadersAbsolutePath(
+              shaderAssetService.shadersDirectory.path,
+              (Platform.isIOS || Platform.isAndroid)
+                  ? mpvAnime4KShadersComputeMobile
+                  : mpvAnime4KShadersCompute,
+            ),
+          ]);
+          await pp.setProperty('deband', 'no');
+          break;
         case SuperResolutionMode.liveAction:
           // 真人影视：Anime4K 会锐化线条、让画面发脏，这里清掉它，
           // 改用 mpv 内置的高质量缩放 + 去色带。

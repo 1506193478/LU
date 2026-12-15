@@ -189,7 +189,7 @@ class _SyncPlayRoomPromptBarState extends State<SyncPlayRoomPromptBar> {
     final bool dark = theme.brightness == Brightness.dark;
     final Color background = dark
         ? const Color(0xE6242630)
-        : const Color(0xF2FFFFFF);
+        : const Color(0xF2C4D2E4);
     final Color foreground =
         dark ? const Color(0xFFEDEEF3) : const Color(0xFF1D1E24);
 

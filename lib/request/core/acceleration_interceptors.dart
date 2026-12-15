@@ -11,6 +11,11 @@ class BangumiAccelerationInterceptor extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final uri = options.uri;
+    if (options.extra['ech'] == true) {
+      // 客户端已决定走 ECH（如带 token 的鉴权请求），拦截器不再改道镜像。
+      handler.next(options);
+      return;
+    }
     if (ApiEndpoints.bangumiPublicApiHosts.contains(uri.host)) {
       switch (BangumiAcceleration.current) {
         case BangumiAcceleration.direct:

@@ -81,13 +81,6 @@ final embyModule = createModule(
       ..route(
         '/rediscover',
         child: (context, state) => const RediscoverLuPage(),
-      )
-      ..route(
-        '/servers/edit',
-        child: (context, state) {
-          final args = state.arguments;
-          return EmbyServerEditPage(server: args is EmbyServer ? args : null);
-        },
       );
   },
 );

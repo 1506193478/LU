@@ -14,6 +14,16 @@ enum SuperResolutionMode {
     label: '质量档',
     description: '默认启用基于Anime4K的超分辨率 (质量优先)',
   ),
+  computeEfficiency(
+    storageValue: 5,
+    label: '计算着色器效率档',
+    description: 'Anime4K Compute Shader，移动端自动使用 Mobile 版',
+  ),
+  computeQuality(
+    storageValue: 6,
+    label: '计算着色器质量档',
+    description: 'Anime4K Compute Shader 质量优先，移动端自动使用 Mobile 版',
+  ),
   liveAction(
     storageValue: 4,
     label: '真人档',

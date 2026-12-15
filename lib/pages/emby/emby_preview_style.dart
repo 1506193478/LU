@@ -8,8 +8,8 @@ import 'package:XL/bean/widget/window_drag.dart';
 
 /// LU 设计令牌与基础组件（颜色 / 字号 / 分组 / 行）。
 ///
-/// 不再使用旧 LU 分组卡：浅色是带蓝灰调的雾面（页面 #E8EBF0、卡面 #F5F7FA，
-/// 无纯分组卡），深色是石墨面；液态玻璃开时分组卡变半透明材质面，
+/// 不再使用旧 LU 分组卡：浅色是明确的蓝灰材质面（页面 #D8E1EE、
+/// 卡面 #C4D2E4，不再是近白雾面），深色是石墨面；液态玻璃开时分组卡变半透明材质面，
 /// 关时是优化实色面，布局、边距、圆角两种材质完全一致。
 /// 间距/圆角/行高统一取 lu_tokens.dart 的 LuSpace / LuRadius。
 /// 页面底部要给「二级导航胶囊」让出的高度。
@@ -24,31 +24,31 @@ class LuColors {
 
   /// 页面底色：浅色蓝灰雾面 / 深色石墨。
   static Color page(BuildContext context) =>
-      isDark(context) ? const Color(0xFF101216) : const Color(0xFFE8EBF0);
+      isDark(context) ? LuSurfacePalette.darkPage : LuSurfacePalette.lightPage;
 
   /// 卡面：浅色带调雾面（不是纯白），深色石墨面。
   static Color card(BuildContext context) =>
-      isDark(context) ? const Color(0xFF1C1F26) : const Color(0xFFF5F7FA);
+      isDark(context) ? LuSurfacePalette.darkCard : LuSurfacePalette.lightCard;
 
   /// 卡面之上的次级面（输入胶囊、选中底、嵌套块）。
   static Color cardRaised(BuildContext context) =>
-      isDark(context) ? const Color(0xFF262A33) : const Color(0xFFE3E8F0);
+      isDark(context) ? LuSurfacePalette.darkRaised : LuSurfacePalette.lightRaised;
 
   /// `--ink` 主文字。
   static Color ink(BuildContext context) =>
-      isDark(context) ? const Color(0xFFF2F2F5) : const Color(0xFF0B0B0F);
+      isDark(context) ? const Color(0xFFF2F2F5) : LuSurfacePalette.lightInk;
 
   /// `--ink2` 次级文字。
   static Color ink2(BuildContext context) =>
-      isDark(context) ? const Color(0xFFA5A5AC) : const Color(0xFF6B6B70);
+      isDark(context) ? const Color(0xFFA5A5AC) : LuSurfacePalette.lightInk2;
 
   /// `--ink3` 弱文字。
   static Color ink3(BuildContext context) =>
-      isDark(context) ? const Color(0xFF74747C) : const Color(0xFF9A9AA0);
+      isDark(context) ? const Color(0xFF74747C) : LuSurfacePalette.lightInk3;
 
   /// `--hair` 分隔线。
   static Color hair(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.09) : const Color(0x1A1B2436);
+      isDark(context) ? Colors.white.withValues(alpha: 0.09) : LuSurfacePalette.lightHair;
 
   /// `--blue` #007AFF。
   static const blue = Color(0xFF007AFF);
@@ -65,7 +65,7 @@ class LuColors {
 
   /// 琥珀底色，跟 [amberInk] 配对使用。
   static Color amberFill(BuildContext context) =>
-      isDark(context) ? const Color(0xFF3A2E14) : const Color(0xFFFAEEDA);
+      isDark(context) ? const Color(0xFF3A2E14) : const Color(0xFFE3C98F);
 
   /// `--dockink` 底栏选中文字 #3A5680。
   static Color dockInk(BuildContext context) =>
@@ -74,12 +74,12 @@ class LuColors {
   /// 底栏选中胶囊 `--capsule` rgba(56,84,128,.13)。
   static Color capsule(BuildContext context) => isDark(context)
       ? Colors.white.withValues(alpha: 0.12)
-      : const Color(0x21385480);
+      : const Color(0x2E385480);
 
   /// 二级导航选中背景 rgba(56,84,128,.15)。
   static Color subCap(BuildContext context) => isDark(context)
       ? Colors.white.withValues(alpha: 0.14)
-      : const Color(0x26385480);
+      : const Color(0x38385480);
 
   /// 二级导航选中文字 #2F4E7A。
   static Color subInk(BuildContext context) =>
@@ -90,15 +90,15 @@ class LuColors {
 
   /// 箭头 #C4C4C9。
   static Color chev(BuildContext context) =>
-      isDark(context) ? const Color(0xFF55555C) : const Color(0xFFC4C4C9);
+      isDark(context) ? const Color(0xFF55555C) : const Color(0xFF7D90A8);
 
   /// 搜索条底 #EFEFF3。
   static Color searchFill(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFDDE3EC);
+      isDark(context) ? Colors.white.withValues(alpha: 0.08) : LuSurfacePalette.lightSunken;
 
   /// 搜索占位字 #8A8A8E。
   static Color searchHint(BuildContext context) =>
-      isDark(context) ? const Color(0xFF77777E) : const Color(0xFF8A8A8E);
+      isDark(context) ? const Color(0xFF77777E) : const Color(0xFF52657E);
 
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
@@ -541,24 +541,24 @@ class LuLibTone {
   LuLibTone._();
 
   static const amber = <Color>[
-    Color(0xFFFFF1D6),
-    Color(0xFFFFE3AE),
-    Color(0xFFF8CE85),
+    Color(0xFFE9D2A0),
+    Color(0xFFDDBB7D),
+    Color(0xFFCFA75F),
   ];
   static const gold = <Color>[
-    Color(0xFFFFEFD2),
-    Color(0xFFFBE0AC),
-    Color(0xFFF5C877),
+    Color(0xFFE7CF9C),
+    Color(0xFFDCBE7E),
+    Color(0xFFCDA65F),
   ];
   static const sky = <Color>[
-    Color(0xFFDCE9FA),
-    Color(0xFFC2D8F5),
-    Color(0xFF9DBFEC),
+    Color(0xFFBFD4EE),
+    Color(0xFFA8C4E6),
+    Color(0xFF8FB2DC),
   ];
   static const green = <Color>[
-    Color(0xFFD8F2E0),
-    Color(0xFFB5E4C6),
-    Color(0xFF8BD3A6),
+    Color(0xFFBFE0CC),
+    Color(0xFFA3D2B4),
+    Color(0xFF84BE9A),
   ];
 }
 

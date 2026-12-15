@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
@@ -42,6 +44,9 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
 
   /// 当前季的剧集。季可以切换，所以单独持有而不是塞进 _DetailData。
   Future<List<EmbyItem>>? _episodesFuture;
+
+  /// 详情接口回来前先用列表条目画 hero+标题，避免黑屏等加载。
+  final _pendingEpisodes = Completer<List<EmbyItem>>().future;
   String? _seasonId;
 
   /// 选中集（0 起算）。集号圆点、集卡、播放、简介前缀都跟着它走。
@@ -225,19 +230,14 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     // 60 秒缓存，播放器起播直接命中。这里再补一发当前集（缓存过期时
     // 请求与路由跳转并行，播放器等的是同一份在途请求）和下一集预热。
     final client = EmbyService.instance.clientFor(server);
-    client.prefetchPlaybackInfo(
-      itemId: items[index].id,
-      userId: server.userId,
-    );
+    client.prefetchPlaybackInfo(itemId: items[index].id, userId: server.userId);
     if (index + 1 < items.length) {
       client.prefetchPlaybackInfo(
         itemId: items[index + 1].id,
         userId: server.userId,
       );
     }
-    KazumiLogger().i(
-      '[Emby秒播] play tap item=${items[index].id} index=$index',
-    );
+    KazumiLogger().i('[Emby秒播] play tap item=${items[index].id} index=$index');
     try {
       // 走 Emby 自己的播放器，不再借番剧那条链路（弹幕/一起看/假插件）。
       await context.pushNamed(
@@ -299,13 +299,38 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
           onTap: _reload,
         ),
       ],
-      body: EmbyFutureView<_DetailData>(
-        future: _future!,
-        onRetry: _reload,
-        emptyTitle: '没有可播放的内容',
-        emptyMessage: '这部剧在 Emby 服务端还没有任何剧集文件。',
-        builder: (context, data) =>
-            ColoredBox(color: RexPalette.of(context).canvas, child: _body(context, data)),
+      body: FutureBuilder<_DetailData>(
+        future: _future,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          if (data != null) {
+            return ColoredBox(
+              color: RexPalette.of(context).canvas,
+              child: _body(context, data),
+            );
+          }
+          if (snapshot.hasError) {
+            return EmbyFutureView<_DetailData>(
+              future: _future!,
+              onRetry: _reload,
+              builder: (context, data) => _body(context, data),
+            );
+          }
+          final server = EmbyService.instance.activeServer;
+          if (server == null) {
+            return ColoredBox(color: RexPalette.of(context).canvas);
+          }
+          _episodesFuture ??= widget.item.isSeries
+              ? _pendingEpisodes
+              : Future.value([widget.item]);
+          return ColoredBox(
+            color: RexPalette.of(context).canvas,
+            child: _body(
+              context,
+              _DetailData(server: server, seasons: const [], similar: const []),
+            ),
+          );
+        },
       ),
     );
   }
@@ -539,8 +564,9 @@ class _InfoColumn extends StatelessWidget {
             ? item.name
             : _currentSeasonName(seasons);
 
-        final wrapAlign =
-            landscape ? WrapAlignment.start : WrapAlignment.center;
+        final wrapAlign = landscape
+            ? WrapAlignment.start
+            : WrapAlignment.center;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -587,8 +613,7 @@ class _InfoColumn extends StatelessWidget {
             Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
               child: Align(
-                alignment:
-                    landscape ? Alignment.centerLeft : Alignment.center,
+                alignment: landscape ? Alignment.centerLeft : Alignment.center,
                 child: SizedBox(
                   width: landscape ? 340 : double.infinity,
                   child: _PlayButton(
@@ -607,16 +632,14 @@ class _InfoColumn extends StatelessWidget {
                 played: played,
                 favorite: favorite,
                 landscape: landscape,
-                hasTrailer:
-                    (item.remoteTrailerUrl ?? '').trim().isNotEmpty,
+                hasTrailer: (item.remoteTrailerUrl ?? '').trim().isNotEmpty,
                 audioStreams: source?.audioStreams ?? const [],
                 onTogglePlayed: onTogglePlayed,
                 onToggleFavorite: onToggleFavorite,
                 onTrailer: () => _openTrailer(context),
                 onAudio: () => _showAudioSheet(context, source),
-                onComment: () => KazumiDialog.showToast(
-                  message: 'Emby 服务端没有评论功能',
-                ),
+                onComment: () =>
+                    KazumiDialog.showToast(message: 'Emby 服务端没有评论功能'),
                 item: item,
                 server: server,
               ),
@@ -737,7 +760,9 @@ class _InfoColumn extends StatelessWidget {
     final label = remaining.inHours >= 1
         ? '剩余 ${remaining.inHours} 小时 ${remaining.inMinutes % 60} 分'
         : '剩余 ${remaining.inMinutes} 分钟';
-    return episodeCount > 1 ? '继续播放 · 第 ${picked + 1} 集 · $label' : '继续播放 · $label';
+    return episodeCount > 1
+        ? '继续播放 · 第 ${picked + 1} 集 · $label'
+        : '继续播放 · $label';
   }
 
   Future<void> _openTrailer(BuildContext context) async {
@@ -812,8 +837,7 @@ class _InfoColumn extends StatelessWidget {
                       if (track.isDefault)
                         Text(
                           '默认',
-                          style:
-                              TextStyle(color: p.inkTertiary, fontSize: 12),
+                          style: TextStyle(color: p.inkTertiary, fontSize: 12),
                         ),
                     ],
                   ),
@@ -838,18 +862,20 @@ class _InfoColumn extends StatelessWidget {
 
   void _openAllEpisodes(BuildContext context, List<EmbyItem> episodes) {
     Navigator.of(context)
-        .push<int>(MaterialPageRoute<int>(
-          builder: (_) => _AllEpisodesPage(
-            seasonName: _currentSeasonName(seasons),
-            server: server,
-            episodes: episodes,
-            descending: descending,
-            pickedIndex: picked,
+        .push<int>(
+          MaterialPageRoute<int>(
+            builder: (_) => _AllEpisodesPage(
+              seasonName: _currentSeasonName(seasons),
+              server: server,
+              episodes: episodes,
+              descending: descending,
+              pickedIndex: picked,
+            ),
           ),
-        ))
+        )
         .then((index) {
-      if (index != null) onPickedFromAllPage(index);
-    });
+          if (index != null) onPickedFromAllPage(index);
+        });
   }
 }
 
@@ -921,7 +947,11 @@ class _LogoTitle extends StatelessWidget {
         height: 1.1,
         letterSpacing: -1.2,
         shadows: const [
-          Shadow(color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 3)),
+          Shadow(
+            color: Color(0x73000000),
+            blurRadius: 18,
+            offset: Offset(0, 3),
+          ),
         ],
       ),
     );
@@ -947,11 +977,11 @@ class _CastRail extends StatelessWidget {
     final sorted = [...people]
       ..sort((a, b) {
         int rank(EmbyPerson person) => switch (person.type) {
-              'Actor' => 0,
-              'GuestStar' => 1,
-              'Director' => 2,
-              _ => 3,
-            };
+          'Actor' => 0,
+          'GuestStar' => 1,
+          'Director' => 2,
+          _ => 3,
+        };
         return rank(a).compareTo(rank(b));
       });
     final shown = sorted.take(20).toList();
@@ -963,8 +993,8 @@ class _CastRail extends StatelessWidget {
         itemCount: shown.length,
         itemBuilder: (context, index) {
           final person = shown[index];
-          final hasImage = person.id.isNotEmpty &&
-              (person.primaryImageTag ?? '').isNotEmpty;
+          final hasImage =
+              person.id.isNotEmpty && (person.primaryImageTag ?? '').isNotEmpty;
           return Padding(
             padding: EdgeInsets.only(right: index == shown.length - 1 ? 0 : 14),
             child: SizedBox(
@@ -992,7 +1022,9 @@ class _CastRail extends StatelessWidget {
                                 child: Text(
                                   person.name.isEmpty
                                       ? '?'
-                                      : String.fromCharCode(person.name.runes.first),
+                                      : String.fromCharCode(
+                                          person.name.runes.first,
+                                        ),
                                   style: TextStyle(
                                     color: p.inkSecondary,
                                     fontSize: 20,
@@ -1044,7 +1076,10 @@ class _RateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final chips = <Widget>[
       if (item.communityRating != null) ...[
-        const Text('★', style: TextStyle(color: Color(0xFFFFD166), fontSize: 14)),
+        const Text(
+          '★',
+          style: TextStyle(color: Color(0xFFFFD166), fontSize: 14),
+        ),
         const SizedBox(width: 3),
         Text(
           item.communityRating!.toStringAsFixed(1),
@@ -1060,12 +1095,19 @@ class _RateRow extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.3),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.85),
+              width: 1.3,
+            ),
             borderRadius: BorderRadius.circular(5),
           ),
           child: Text(
             item.officialRating!,
-            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       if (item.genres.isNotEmpty)
@@ -1145,7 +1187,9 @@ class _MetaRow extends StatelessWidget {
   String _formatRuntime(Duration value) {
     if (value.inHours >= 1) {
       final minutes = value.inMinutes % 60;
-      return minutes == 0 ? '${value.inHours} 小时' : '${value.inHours} 小时 $minutes 分';
+      return minutes == 0
+          ? '${value.inHours} 小时'
+          : '${value.inHours} 小时 $minutes 分';
     }
     return '${value.inMinutes} 分钟';
   }
@@ -1179,7 +1223,11 @@ class _PlayButton extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             boxShadow: const [
-              BoxShadow(color: Color(0x1A141E32), blurRadius: 16, offset: Offset(0, 4)),
+              BoxShadow(
+                color: Color(0x1A141E32),
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
             ],
           ),
           child: Row(
@@ -1191,7 +1239,11 @@ class _PlayButton extends StatelessWidget {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.play_arrow_rounded, size: 22, color: Color(0xFF111111)),
+                  : const Icon(
+                      Icons.play_arrow_rounded,
+                      size: 22,
+                      color: Color(0xFF111111),
+                    ),
               const SizedBox(width: 8),
               Text(
                 label,
@@ -1388,11 +1440,7 @@ class _Overview extends StatelessWidget {
         prefix + text,
         maxLines: expanded ? null : 3,
         overflow: expanded ? null : TextOverflow.ellipsis,
-        style: TextStyle(
-          color: p.inkSecondary,
-          fontSize: 12.5,
-          height: 1.65,
-        ),
+        style: TextStyle(color: p.inkSecondary, fontSize: 12.5, height: 1.65),
       ),
     );
   }
@@ -1431,16 +1479,27 @@ class _SeasonBar extends StatelessWidget {
             PopupMenuButton<String>(
               initialValue: currentSeasonId,
               onSelected: onSwitchSeason,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
               itemBuilder: (context) => [
                 for (final s in seasons)
                   PopupMenuItem<String>(
                     value: s.id,
                     child: Row(
                       children: [
-                        Expanded(child: Text(s.name, style: const TextStyle(fontSize: 14))),
+                        Expanded(
+                          child: Text(
+                            s.name,
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
                         if (s.id == currentSeasonId)
-                          const Icon(Icons.check_rounded, size: 16, color: Color(0xFF0A84FF)),
+                          const Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: Color(0xFF0A84FF),
+                          ),
                       ],
                     ),
                   ),
@@ -1458,7 +1517,11 @@ class _SeasonBar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: p.inkPrimary),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: p.inkPrimary,
+                  ),
                 ],
               ),
             )
@@ -1568,9 +1631,17 @@ class _EpNumButton extends StatelessWidget {
               shape: BoxShape.circle,
               color: selected
                   ? Theme.of(context).colorScheme.surface
-                  : Theme.of(context).colorScheme.surface.withValues(alpha: 0.66),
+                  : Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.66),
               boxShadow: selected
-                  ? const [BoxShadow(color: Color(0x29000000), blurRadius: 8, offset: Offset(0, 2))]
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x29000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ]
                   : const [BoxShadow(color: Color(0x0D000000), blurRadius: 2)],
             ),
             child: Text(
@@ -1580,7 +1651,9 @@ class _EpNumButton extends StatelessWidget {
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 color: selected
                     ? Theme.of(context).colorScheme.onSurface
-                    : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72),
+                    : Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.72),
               ),
             ),
           ),
@@ -1616,7 +1689,9 @@ class _EpisodeRail extends StatelessWidget {
     final bool landscape = size.width > size.height;
     // 卡宽按屏宽算（横滑 ListView 里 LayoutBuilder 拿到的主轴约束
     // 是无限的，不能拿它算比例——旧版就是这么写的，卡宽会变无穷大）。
-    final double cardWidth = landscape ? 300 : (size.width * 0.62).clamp(220.0, 300.0);
+    final double cardWidth = landscape
+        ? 300
+        : (size.width * 0.62).clamp(220.0, 300.0);
     final double imageHeight = cardWidth * 9 / 16;
     return SizedBox(
       // 图 + 标题 + 两行简介 + 一排徽标。
@@ -1699,9 +1774,10 @@ class _EpisodeCard extends StatelessWidget {
               boxShadow: selected
                   ? const [
                       BoxShadow(
-                          color: Color(0x38000000),
-                          blurRadius: 14,
-                          offset: Offset(0, 3)),
+                        color: Color(0x38000000),
+                        blurRadius: 14,
+                        offset: Offset(0, 3),
+                      ),
                     ]
                   : const [],
             ),
@@ -1750,7 +1826,11 @@ class _EpisodeCard extends StatelessWidget {
               item.overview!.trim(),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.inkTertiary, fontSize: 11, height: 1.45),
+              style: TextStyle(
+                color: p.inkTertiary,
+                fontSize: 11,
+                height: 1.45,
+              ),
             ),
           ],
           if (badges.isNotEmpty) ...[
@@ -1791,11 +1871,16 @@ class _MediaInfoScroll extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: p.surface,
                   borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: p.hairlineStrong.withValues(alpha: 0.6)),
+                  border: Border.all(
+                    color: p.hairlineStrong.withValues(alpha: 0.6),
+                  ),
                 ),
                 child: Text(
                   chip,
@@ -1888,32 +1973,35 @@ class _AllEpisodesPage extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: LayoutBuilder(builder: (context, c) {
-                // 跟详情页集卡对齐：图片固定 3:4 竖版，下面留一行集号。
-                final double cardWidth = (c.maxWidth - 40 - 12) / 2;
-                final double extent = cardWidth * 4 / 3 + 7 + 21;
-                return GridView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 34),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: 12,
-                  mainAxisExtent: extent,
-                ),
-                itemCount: episodes.length,
-                itemBuilder: (context, listIndex) {
-                  final int i = _order[listIndex.clamp(0, episodes.length - 1)];
-                  final item = episodes[i];
-                  return _AllEpisodeCard(
-                    item: item,
-                    server: server,
-                    index: i,
-                    selected: i == pickedIndex,
-                    onTap: () => Navigator.of(context).pop(i),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  // 跟详情页集卡对齐：图片固定 3:4 竖版，下面留一行集号。
+                  final double cardWidth = (c.maxWidth - 40 - 12) / 2;
+                  final double extent = cardWidth * 4 / 3 + 7 + 21;
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 34),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 18,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent: extent,
+                    ),
+                    itemCount: episodes.length,
+                    itemBuilder: (context, listIndex) {
+                      final int i =
+                          _order[listIndex.clamp(0, episodes.length - 1)];
+                      final item = episodes[i];
+                      return _AllEpisodeCard(
+                        item: item,
+                        server: server,
+                        index: i,
+                        selected: i == pickedIndex,
+                        onTap: () => Navigator.of(context).pop(i),
+                      );
+                    },
                   );
                 },
-                );
-              }),
+              ),
             ),
           ],
         ),
@@ -1937,7 +2025,10 @@ class _CircleCheck extends StatelessWidget {
         height: 34,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: p.inkPrimary.withValues(alpha: 0.28), width: 1.6),
+          border: Border.all(
+            color: p.inkPrimary.withValues(alpha: 0.28),
+            width: 1.6,
+          ),
         ),
         child: Icon(Icons.check_rounded, size: 17, color: p.inkPrimary),
       ),
@@ -1993,9 +2084,10 @@ class _AllEpisodeCard extends StatelessWidget {
               boxShadow: selected
                   ? const [
                       BoxShadow(
-                          color: Color(0x38000000),
-                          blurRadius: 14,
-                          offset: Offset(0, 3)),
+                        color: Color(0x38000000),
+                        blurRadius: 14,
+                        offset: Offset(0, 3),
+                      ),
                     ]
                   : const [],
             ),

@@ -15,7 +15,7 @@ class _CollectCategories extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
 
-    // 预览稿是「灰色轨道 + 白色选中胶囊」的分段控件，六段等宽铺满一行。
+    // 蓝灰轨道 + 抬升面选中胶囊，六段等宽铺满一行，不使用白胶囊。
     return Container(
       height: 36,
       padding: const EdgeInsets.all(2.5),
@@ -33,7 +33,7 @@ class _CollectCategories extends StatelessWidget {
         indicatorSize: TabBarIndicatorSize.tab,
         indicatorPadding: EdgeInsets.zero,
         indicator: BoxDecoration(
-          color: dark ? const Color(0xFF33353C) : Colors.white,
+          color: dark ? const Color(0xFF33353C) : LuSurfacePalette.lightRaised,
           borderRadius: BorderRadius.circular(9),
           boxShadow: dark
               ? null

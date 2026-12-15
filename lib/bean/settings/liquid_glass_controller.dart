@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/services/storage/storage.dart';
 
 /// LU 的双材质状态：液态玻璃 / 优化实色·毛玻璃。
@@ -53,6 +54,10 @@ class LuGlassState {
 /// 按提取指南复刻的毛玻璃参数映射。
 LiquidGlassSettings luBuildSettings({required bool frostEnabled}) {
   return LiquidGlassSettings(
+    // 包内 iOS 27 浅色预设是近白玻璃；LU 明确改成蓝灰玻璃，
+    // 避免底栏/分段/弹层在浅色页面上重新合成白卡。
+    glassColor: LuSurfacePalette.lightSunken.withValues(alpha: 0.34),
+    whitenStrength: 0,
     thickness: 24,
     blur: frostEnabled ? 10 : 5,
     frost: frostEnabled ? 14 : 0,
@@ -200,7 +205,7 @@ class _SolidSwitch extends StatelessWidget {
                 ? const Color(0xFF34C759)
                 : (dark
                     ? Colors.white.withValues(alpha: 0.16)
-                    : const Color(0xFFE3E3E8)),
+                    : LuSurfacePalette.lightSunken),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: dark
@@ -225,7 +230,7 @@ class _SolidSwitch extends StatelessWidget {
               width: 27,
               height: 27,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: const Color(0xFFDCE7F3),
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
@@ -350,7 +355,7 @@ class LuAdaptiveSlider extends StatelessWidget {
               inactiveTrackColor: dark
                   ? Colors.white.withValues(alpha: 0.22)
                   : Colors.black.withValues(alpha: 0.12),
-              thumbColor: Colors.white,
+              thumbColor: const Color(0xFFDCE7F3),
               overlayColor: active.withValues(alpha: 0.14),
               thumbShape: const RoundSliderThumbShape(
                 enabledThumbRadius: 14,
@@ -456,7 +461,7 @@ class LuAdaptiveSegmented extends StatelessWidget {
                     width: itemWidth,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white : Colors.white,
+                        color: isDark ? const Color(0xFF3A3D46) : LuSurfacePalette.lightRaised,
                         borderRadius:
                             BorderRadius.circular((height - 6) / 2),
                         boxShadow: [
@@ -485,10 +490,12 @@ class LuAdaptiveSegmented extends StatelessWidget {
                                       ? FontWeight.w600
                                       : FontWeight.w400,
                                   color: i == selected
-                                      ? Colors.black
+                                      ? (isDark
+                                          ? Colors.white
+                                          : LuSurfacePalette.lightInk)
                                       : (isDark
                                           ? Colors.white
-                                          : const Color(0xFF3A3A3C)),
+                                          : LuSurfacePalette.lightInk2),
                                 ),
                                 child: Text(
                                   labels[i],
@@ -662,7 +669,7 @@ class LuAdaptiveIconButton extends StatelessWidget {
             decoration: BoxDecoration(
               color: dark
                   ? Colors.white.withValues(alpha: 0.16)
-                  : (isDark ? const Color(0xFF2C2C30) : Colors.white),
+                  : (isDark ? const Color(0xFF2C2C30) : LuSurfacePalette.lightCard),
               shape: BoxShape.circle,
               border: Border.all(
                 color: dark
@@ -781,15 +788,15 @@ class LuAdaptiveSurface extends StatelessWidget {
                             Colors.white.withValues(alpha: 0.07),
                           ]
                         : [
-                            Colors.white.withValues(alpha: 0.72),
-                            Colors.white.withValues(alpha: 0.46),
+                            LuSurfacePalette.lightGlassTop.withValues(alpha: 0.84),
+                            LuSurfacePalette.lightGlassBottom.withValues(alpha: 0.68),
                           ],
                   ),
                   borderRadius: borderRadius,
                   border: Border.all(
                     color: isDark
                         ? Colors.white.withValues(alpha: 0.22)
-                        : Colors.white.withValues(alpha: 0.85),
+                        : Colors.white.withValues(alpha: 0.38),
                     width: 0.8,
                   ),
                   boxShadow: [
@@ -807,7 +814,7 @@ class LuAdaptiveSurface extends StatelessWidget {
         }
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF26262C) : Colors.white,
+            color: isDark ? const Color(0xFF26262C) : LuSurfacePalette.lightCard,
             borderRadius: borderRadius,
             border: Border.all(
               color: isDark

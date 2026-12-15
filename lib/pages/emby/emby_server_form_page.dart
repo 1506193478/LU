@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'dart:ui' show ImageFilter;
 
@@ -7,15 +9,21 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/pages/emby/emby_backup_lines.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/auth/plex_jellyfin_auth.dart';
 import 'package:XL/services/auth/provider_auth.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
+import 'package:XL/services/emby/server_import_parser.dart';
+import 'package:XL/services/emby/server_latency.dart';
 import 'package:XL/services/storage/storage.dart';
 
-/// 资源库「添加来源」用的服务器表单——**卡片式底部弹出**，不是整页跳转。
+/// 唯一的 Emby / Jellyfin 导入与编辑表单——底部玻璃面板。
+///
+/// 资源库导入、Emby 服务器列表新增/编辑、扫码预填都走这里，
+/// 不再保留另一套整页「添加服务器」表单。
 ///
 /// 按 #6~#11 五张设计稿做的：
 ///   Emby / Jellyfin：名称备注 → 服务器地址（主机/路径/端口/https）→ 登录信息
@@ -35,6 +43,10 @@ Future<LuVaultServer?> showEmbyServerSheet(
 
   /// 扫码预填：只填字段，不当编辑处理（保存时生成新 id）。
   LuVaultServer? prefill,
+
+  /// 从 Emby 服务器列表编辑时传入。地址和账号未变且密码留空时，
+  /// 沿用已保存 Token，不强迫用户重填密码。
+  EmbyServer? existingEmbyServer,
 }) {
   return showModalBottomSheet<LuVaultServer>(
     context: context,
@@ -47,17 +59,28 @@ Future<LuVaultServer?> showEmbyServerSheet(
     sheetAnimationStyle: luSheetAnimationStyle(context),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
-      child: _ServerSheet(type: type, existing: existing, prefill: prefill),
+      child: _ServerSheet(
+        type: type,
+        existing: existing,
+        prefill: prefill,
+        existingEmbyServer: existingEmbyServer,
+      ),
     ),
   );
 }
 
 class _ServerSheet extends StatefulWidget {
-  const _ServerSheet({required this.type, this.existing, this.prefill});
+  const _ServerSheet({
+    required this.type,
+    this.existing,
+    this.prefill,
+    this.existingEmbyServer,
+  });
 
   final String type;
   final LuVaultServer? existing;
   final LuVaultServer? prefill;
+  final EmbyServer? existingEmbyServer;
 
   @override
   State<_ServerSheet> createState() => _ServerSheetState();
@@ -73,8 +96,16 @@ class _ServerSheetState extends State<_ServerSheet> {
   late final TextEditingController _password;
 
   bool _https = false;
+  bool _allowBadCertificate = false;
   bool _obscure = true;
   bool _strm = false;
+  bool _reportProgress = true;
+  int _reminderDays = 0;
+  bool _probing = false;
+  bool _portTouched = false;
+  String _latencyLabel = '';
+  Timer? _probeTimer;
+  Timer? _latencyTimer;
   bool _advanced = false;
   bool _preview = true;
   bool _busy = false;
@@ -100,7 +131,10 @@ class _ServerSheetState extends State<_ServerSheet> {
   /// 有「路径 / https / 备用线路 / 高级设置」的只有这几类。
   bool get _hasPath => _type != 'smb';
   bool get _hasHttps =>
-      _type == 'emby' || _type == 'jellyfin' || _type == 'feiniu' || _type == 'webdav';
+      _type == 'emby' ||
+      _type == 'jellyfin' ||
+      _type == 'feiniu' ||
+      _type == 'webdav';
   bool get _hasAdvanced =>
       _type == 'emby' || _type == 'jellyfin' || _type == 'feiniu';
   bool get _hasPreview => _type == 'webdav';
@@ -125,7 +159,188 @@ class _ServerSheetState extends State<_ServerSheet> {
     _user = TextEditingController(text: e?.user ?? '');
     _password = TextEditingController(text: e?.password ?? '');
     _https = e?.https ?? false;
+    _allowBadCertificate =
+        widget.existingEmbyServer?.allowBadCertificate ??
+        GStorage.getSetting(SettingsKeys.allowBadCertificates);
     _lines = List<LuBackupLine>.of(e?.backupLines ?? const <LuBackupLine>[]);
+    _strm = e?.strmDirect ?? false;
+    _reportProgress = e?.reportProgress ?? true;
+    _reminderDays = e?.unplayedReminderDays ?? 0;
+    _portTouched = (e?.port ?? 0) > 0;
+    if (widget.existing == null && widget.existingEmbyServer == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_importClipboard(auto: true));
+      });
+    }
+    _latencyTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_host.text.trim().isNotEmpty) unawaited(_refreshLatency());
+    });
+    if (_host.text.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_refreshLatency());
+      });
+    }
+  }
+
+  Future<void> _importClipboard({bool auto = false}) async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (text.isEmpty) {
+        if (!auto && mounted) {
+          setState(() {
+            _failed = true;
+            _message = '剪贴板里没有可识别的服务器信息';
+          });
+        }
+        return;
+      }
+      final parsed = parseServerImportText(text);
+      if (!parsed.hasAny) {
+        if (!auto && mounted) {
+          setState(() {
+            _failed = true;
+            _message = '剪贴板内容里没识别到服务器地址';
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        if (parsed.name.isNotEmpty) _name.text = parsed.name;
+        if (parsed.note.isNotEmpty) _note.text = parsed.note;
+        if (parsed.hasServer) {
+          _host.text = parsed.host;
+          _path.text = parsed.path;
+          if (parsed.port > 0) {
+            _port.text = '${parsed.port}';
+            _portTouched = true;
+          } else {
+            _portTouched = false;
+          }
+          if (parsed.https != null) _https = parsed.https!;
+        }
+        if (parsed.user.isNotEmpty) _user.text = parsed.user;
+        if (parsed.password.isNotEmpty) _password.text = parsed.password;
+        if (parsed.backupLines.isNotEmpty) {
+          final existing = _lines.map((line) => line.baseUrl).toSet();
+          _lines = [
+            ..._lines,
+            for (final line in parsed.backupLines)
+              if (!existing.contains(line.baseUrl)) line,
+          ];
+        }
+        _failed = false;
+        _message = parsed.backupLines.isEmpty
+            ? '已从剪贴板识别并填入'
+            : '已从剪贴板识别主线路和 ${parsed.backupLines.length} 条备用线路';
+      });
+      if (parsed.hasServer) unawaited(_detectPortAndLatency());
+    } catch (_) {
+      if (!auto && mounted) {
+        setState(() {
+          _failed = true;
+          _message = '读取剪贴板失败，请手动粘贴到地址栏';
+        });
+      }
+    }
+  }
+
+  void _onHostChanged(String value) {
+    final parsed = parseServerImportText(value);
+    if (parsed.hasServer &&
+        (value.contains('://') || value.contains('/') || value.contains('@'))) {
+      _host.text = parsed.host;
+      _host.selection = TextSelection.collapsed(offset: _host.text.length);
+      if (parsed.path.isNotEmpty) _path.text = parsed.path;
+      if (parsed.port > 0) {
+        _port.text = '${parsed.port}';
+        _portTouched = true;
+      }
+      if (parsed.https != null) setState(() => _https = parsed.https!);
+      if (parsed.user.isNotEmpty && _user.text.isEmpty) {
+        _user.text = parsed.user;
+      }
+      if (parsed.password.isNotEmpty && _password.text.isEmpty) {
+        _password.text = parsed.password;
+      }
+    }
+    if (mounted) setState(() {});
+    _probeTimer?.cancel();
+    _probeTimer = Timer(const Duration(milliseconds: 650), () {
+      unawaited(_detectPortAndLatency());
+    });
+  }
+
+  Future<void> _detectPortAndLatency() async {
+    final host = _host.text.trim();
+    if (host.isEmpty || !_isEmbyLike || _probing) return;
+    setState(() {
+      _probing = true;
+      _latencyLabel = '识别端口中…';
+    });
+    try {
+      if (_portTouched && _port.text.trim().isNotEmpty) {
+        await _refreshLatency();
+        return;
+      }
+      final detected = await detectServerEndpoint(
+        host: host,
+        path: _path.text.trim(),
+        preferHttps: _https,
+        allowBadCertificate: _allowBadCertificate,
+      );
+      if (!mounted) return;
+      if (detected == null) {
+        setState(() => _latencyLabel = '未识别到可用端口');
+        return;
+      }
+      setState(() {
+        _https = detected.https;
+        _port.text = '${detected.port}';
+        _latencyLabel = detected.latency.label;
+        if (_name.text.trim().isEmpty &&
+            detected.latency.serverName.isNotEmpty) {
+          _name.text = detected.latency.serverName;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _probing = false);
+    }
+  }
+
+  Future<void> _refreshLatency() async {
+    final host = _host.text.trim();
+    if (host.isEmpty || !_isEmbyLike) return;
+    final urls = <String>[
+      buildBaseUrl(
+        host: host,
+        path: _path.text.trim(),
+        port: int.tryParse(_port.text.trim()) ?? 0,
+        https: _https,
+      ),
+      for (final line in _lines) line.baseUrl,
+    ].where((url) => url.isNotEmpty).toList();
+    if (urls.isEmpty) return;
+    final results = await Future.wait([
+      for (final url in urls)
+        measureServerLatency(url, allowBadCertificate: _allowBadCertificate),
+    ]);
+    if (!mounted) return;
+    final main = results.first;
+    final reachable = results.where((r) => r.reachable).toList()
+      ..sort(
+        (a, b) => (a.duration ?? Duration.zero).compareTo(
+          b.duration ?? Duration.zero,
+        ),
+      );
+    setState(() {
+      _latencyLabel = main.reachable
+          ? main.label
+          : (reachable.isEmpty
+                ? '不可达'
+                : '主线路不可达 · 备用 ${reachable.first.label}');
+    });
   }
 
   /// 打开「备用线路」页。那边的增删会实时回写 [_lines]，下滑关掉也不会丢。
@@ -142,6 +357,8 @@ class _ServerSheetState extends State<_ServerSheet> {
 
   @override
   void dispose() {
+    _probeTimer?.cancel();
+    _latencyTimer?.cancel();
     _name.dispose();
     _note.dispose();
     _host.dispose();
@@ -170,7 +387,9 @@ class _ServerSheetState extends State<_ServerSheet> {
     });
 
     final server = LuVaultServer(
-      id: widget.existing?.id ??
+      id:
+          widget.existing?.id ??
+          widget.existingEmbyServer?.id ??
           'vault-${DateTime.now().millisecondsSinceEpoch}',
       type: _type,
       name: _name.text.trim(),
@@ -185,38 +404,63 @@ class _ServerSheetState extends State<_ServerSheet> {
           ? widget.existing!.addedAt
           : DateTime.now().millisecondsSinceEpoch,
       backupLines: _lines,
+      reportProgress: _reportProgress,
+      strmDirect: _strm,
+      unplayedReminderDays: _reminderDays,
     );
 
     if (_isEmbyLike) {
       try {
-        // 备用线路也交给客户端：主线路连不上时登录会自动换到下一条，
-        // 用户不用先把主线路改对才能存。
-        final client = EmbyClient(
-          serverUrl: server.baseUrl,
-          backupUrls: server.backupUrls,
-          allowBadCertificate:
-              GStorage.getSetting(SettingsKeys.allowBadCertificates),
-          deviceId: EmbyService.instance.deviceId,
-        );
-        EmbyAuthResult auth;
-        try {
-          auth = await client.authenticate(
-            username: server.user,
-            password: server.password,
+        final existingEmby = widget.existingEmbyServer;
+        final bool reuseToken =
+            existingEmby != null &&
+            existingEmby.url == server.baseUrl &&
+            existingEmby.userName == server.user &&
+            server.password.isEmpty;
+        if (existingEmby != null && server.password.isEmpty && !reuseToken) {
+          throw const EmbyApiException('地址或账号已修改，请重新填写密码登录');
+        }
+
+        final String serverName;
+        final String userId;
+        final String userName;
+        final String accessToken;
+        if (reuseToken) {
+          serverName = existingEmby.name;
+          userId = existingEmby.userId;
+          userName = existingEmby.userName;
+          accessToken = existingEmby.accessToken;
+        } else {
+          // 备用线路也交给客户端：主线路连不上时登录会自动换到下一条，
+          // 用户不用先把主线路改对才能存。
+          final client = EmbyClient(
+            serverUrl: server.baseUrl,
+            backupUrls: server.backupUrls,
+            allowBadCertificate: _allowBadCertificate,
+            deviceId: EmbyService.instance.deviceId,
           );
-        } finally {
-          client.close();
+          try {
+            final auth = await client.authenticate(
+              username: server.user,
+              password: server.password,
+            );
+            serverName = auth.serverName;
+            userId = auth.userId;
+            userName = auth.userName;
+            accessToken = auth.accessToken;
+          } finally {
+            client.close();
+          }
         }
         await EmbyService.instance.upsert(
           EmbyServer(
             id: server.id,
-            name: server.name.isEmpty ? auth.serverName : server.name,
+            name: server.name.isEmpty ? serverName : server.name,
             url: server.baseUrl,
-            userId: auth.userId,
-            userName: auth.userName,
-            accessToken: auth.accessToken,
-            allowBadCertificate:
-                GStorage.getSetting(SettingsKeys.allowBadCertificates),
+            userId: userId,
+            userName: userName,
+            accessToken: accessToken,
+            allowBadCertificate: _allowBadCertificate,
             backupUrls: server.backupUrls,
           ),
         );
@@ -281,7 +525,8 @@ class _ServerSheetState extends State<_ServerSheet> {
       if (!mounted) return;
       if (login.servers.isEmpty) {
         throw ProviderAuthException(
-            'Plex 登录成功（${login.username}），但账号下没有可用的 Plex Media Server');
+          'Plex 登录成功（${login.username}），但账号下没有可用的 Plex Media Server',
+        );
       }
       PlexServerChoice? choice = login.servers.first;
       if (login.servers.length > 1) {
@@ -297,7 +542,8 @@ class _ServerSheetState extends State<_ServerSheet> {
                     leading: const Icon(Icons.dns_rounded),
                     title: Text(server.name),
                     subtitle: Text(
-                        '${server.owned ? '我的服务器' : '共享服务器'} · ${server.bestConnection}'),
+                      '${server.owned ? '我的服务器' : '共享服务器'} · ${server.bestConnection}',
+                    ),
                     onTap: () => Navigator.of(sheetContext).pop(server),
                   ),
               ],
@@ -360,7 +606,8 @@ class _ServerSheetState extends State<_ServerSheet> {
       _message = '正在发起 Quick Connect…';
     });
     try {
-      final id = widget.existing?.id ??
+      final id =
+          widget.existing?.id ??
           'vault-${DateTime.now().millisecondsSinceEpoch}';
       final server = await JellyfinQuickConnect.browserLogin(
         serverUrl: baseUrl,
@@ -370,26 +617,29 @@ class _ServerSheetState extends State<_ServerSheet> {
           if (mounted) {
             setState(() {
               _quickConnectCode = code;
-              _message = '在打开的 Jellyfin 页面登录后，'
+              _message =
+                  '在打开的 Jellyfin 页面登录后，'
                   '到「设置 → Quick Connect」输入这个码：$code';
             });
           }
         },
         isCancelled: () => _authCancelled,
       );
-      await LuMediaVault.instance.saveServer(LuVaultServer(
-        id: id,
-        type: 'jellyfin',
-        name: server.name,
-        note: _note.text.trim(),
-        host: host,
-        path: _path.text.trim(),
-        port: int.tryParse(_port.text.trim()) ?? 0,
-        https: _https,
-        user: server.userName,
-        addedAt: DateTime.now().millisecondsSinceEpoch,
-        backupLines: _lines,
-      ));
+      await LuMediaVault.instance.saveServer(
+        LuVaultServer(
+          id: id,
+          type: 'jellyfin',
+          name: server.name,
+          note: _note.text.trim(),
+          host: host,
+          path: _path.text.trim(),
+          port: int.tryParse(_port.text.trim()) ?? 0,
+          https: _https,
+          user: server.userName,
+          addedAt: DateTime.now().millisecondsSinceEpoch,
+          backupLines: _lines,
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -416,217 +666,449 @@ class _ServerSheetState extends State<_ServerSheet> {
     // 布局/字段完全一致。LuGlassBuilder 保证开着表单拨总开关也即时换。
     return LuGlassBuilder(
       builder: (context, glass) => Material(
-      color: glass.enabled
-          ? LuColors.page(context).withValues(alpha: dark ? 0.55 : 0.62)
-          : LuColors.page(context),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-      clipBehavior: Clip.antiAlias,
-      child: BackdropFilter(
-        filter: glass.enabled
-            ? ImageFilter.blur(sigmaX: 24, sigmaY: 24)
-            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-        child: Column(
-        children: [
-          SheetTopBar(
-            title: _title,
-            busy: _busy,
-            onClose: () => Navigator.of(context).maybePop(),
-            onSave: _busy ? null : _save,
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 34),
+        color: glass.enabled
+            ? LuColors.page(context).withValues(alpha: dark ? 0.58 : 0.72)
+            : LuColors.page(context),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        clipBehavior: Clip.antiAlias,
+        child: BackdropFilter(
+          filter: glass.enabled
+              ? ImageFilter.blur(sigmaX: 24, sigmaY: 24)
+              : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: dark
+                    ? const [Color(0xFF171A21), Color(0xFF101216)]
+                    : [
+                        LuSurfacePalette.lightPage.withValues(
+                          alpha: glass.enabled ? 0.78 : 1,
+                        ),
+                        LuSurfacePalette.lightCard.withValues(
+                          alpha: glass.enabled ? 0.72 : 1,
+                        ),
+                      ],
+              ),
+            ),
+            child: Column(
               children: [
-                SheetGroup(dark: dark, children: [
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '名称',
-                    hint: 'Name (可选)',
-                    controller: _name,
+                const SizedBox(height: 8),
+                Container(
+                  width: 38,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: LuColors.ink3(context).withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '备注',
-                    hint: 'Note (可选)',
-                    controller: _note,
-                  ),
-                ]),
-                if (_type == 'plex') ...[
-                  SheetGroupLabel(dark: dark, text: '浏览器授权'),
-                  SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: _busy ? null : _plexBrowserLogin,
-                      icon: const Icon(Icons.open_in_browser_rounded,
-                          size: 19),
-                      label: const Text('浏览器授权登录 Plex'),
-                    ),
-                  ),
-                  SheetHint(
-                    dark: dark,
-                    text: '点击后在应用内打开 Plex 官方登录页，授权后自动返回，'
-                        '再选择要添加的服务器。无需填主机和密码。',
-                  ),
-                  if (_busy)
-                    TextButton(
-                      onPressed: () =>
-                          setState(() => _authCancelled = true),
-                      child: const Text('取消授权'),
-                    ),
-                ],
-                if (_type == 'jellyfin') ...[
-                  SheetGroupLabel(dark: dark, text: '浏览器授权'),
-                  SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: _busy ? null : _jellyfinQuickConnect,
-                      icon: const Icon(Icons.open_in_browser_rounded,
-                          size: 19),
-                      label: const Text('Quick Connect 浏览器授权'),
-                    ),
-                  ),
-                  SheetHint(
-                    dark: dark,
-                    text: _quickConnectCode.isEmpty
-                        ? '先填下方服务器地址，点按钮后在应用内打开服务器 Web 端，'
-                            '登录后输入显示的 6 位码即可；也可继续用账号密码保存。'
-                        : 'Quick Connect 码：$_quickConnectCode'
-                            '（在打开的页面「设置 → Quick Connect」输入）',
-                  ),
-                  if (_busy)
-                    TextButton(
-                      onPressed: () =>
-                          setState(() => _authCancelled = true),
-                      child: const Text('取消授权'),
-                    ),
-                ],
-                if (_type == 'feiniu' ||
-                    _type == 'webdav' ||
-                    _type == 'smb' ||
-                    _type == 'ftp')
-                  SheetHint(
-                    dark: dark,
-                    text: '这类服务没有 OAuth 授权网站，使用下方账号密码连接；'
-                        '保存时会校验连通性（Emby/Jellyfin 类）或保存配置。',
-                  ),
-                SheetGroupLabel(dark: dark, text: '服务器地址'),
-                SheetGroup(dark: dark, children: [
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '主机',
-                    hint: 'Host (必填)',
-                    controller: _host,
-                  ),
-                  if (_hasPath)
-                    SheetFieldRow(
-                      dark: dark,
-                      label: '路径',
-                      hint: 'Path (可选)',
-                      controller: _path,
-                    ),
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '端口',
-                    hint: _hasHttps || _type == 'ftp' ? 'Port (可选)' : 'Port',
-                    controller: _port,
-                    keyboard: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                  if (_hasHttps)
-                    SheetSwitchRow(
-                      dark: dark,
-                      label: 'https',
-                      value: _https,
-                      onChanged: (v) => setState(() => _https = v),
-                    ),
-                ]),
-                if (_type == 'smb')
-                  SheetHint(dark: dark, text: '支持 SMB2 和 SMB3 协议'),
-                SheetGroupLabel(dark: dark, text: '登录信息'),
-                SheetGroup(dark: dark, children: [
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '用户',
-                    hint: 'Username (可选)',
-                    controller: _user,
-                  ),
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '密码',
-                    hint: 'Password (可选)',
-                    controller: _password,
-                    obscure: _obscure,
-                    // 注意别用 IconButton：它自带 48×48 的最小点击区，
-                    // 塞进 34 高的胶囊里会直接溢出。这里用裸图标 + 手势。
-                    suffix: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _obscure = !_obscure),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(
-                          _obscure
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 17,
-                          color: const Color(0xFF007AFF),
+                ),
+                SheetTopBar(
+                  title:
+                      '${widget.existing == null && widget.existingEmbyServer == null ? '添加' : '编辑'} $_title',
+                  busy: _busy,
+                  closeIcon: Icons.close_rounded,
+                  trailingIcon: Icons.content_paste_go_rounded,
+                  onTrailing: () => unawaited(_importClipboard()),
+                  onClose: () => Navigator.of(context).maybePop(),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 34),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                color: LuColors.cardRaised(context),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: LuColors.hair(context),
+                                ),
+                              ),
+                              child: Transform.rotate(
+                                angle: 0.785398,
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF52B54B),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Transform.rotate(
+                                    angle: -0.785398,
+                                    child: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      size: 22,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _title,
+                                    style: TextStyle(
+                                      fontSize: 25,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                      color: LuColors.ink(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _isEmbyLike
+                                        ? '媒体库、元数据与播放进度'
+                                        : '填写连接信息后保存到资源库',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: LuColors.ink2(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-                ]),
-                if (_hasAdvanced)
-                  SheetGroup(dark: dark, children: [
-                    SheetArrowRow(
-                      dark: dark,
-                      label: '备用线路',
-                      value: '${_lines.length}',
-                      onTap: _openLines,
-                    ),
-                    SheetArrowRow(
-                      dark: dark,
-                      label: '高级设置',
-                      expanded: _advanced,
-                      onTap: () => setState(() => _advanced = !_advanced),
-                    ),
-                    if (_advanced)
-                      SheetNestedSwitchRow(
+                      SheetGroup(
                         dark: dark,
-                        title: 'STRM 优先使用原始路径播放',
-                        subtitle: '如果你不清楚作用，请不要开启!',
-                        value: _strm,
-                        onChanged: (v) => setState(() => _strm = v),
+                        children: [
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '名称',
+                            hint: _title,
+                            controller: _name,
+                          ),
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '备注',
+                            hint: '到期时间、账号归属…',
+                            controller: _note,
+                          ),
+                          if (_type == 'plex') ...[
+                            SheetGroupLabel(dark: dark, text: '浏览器授权'),
+                            SizedBox(
+                              height: 50,
+                              child: FilledButton.icon(
+                                onPressed: _busy ? null : _plexBrowserLogin,
+                                icon: const Icon(
+                                  Icons.open_in_browser_rounded,
+                                  size: 19,
+                                ),
+                                label: const Text('浏览器授权登录 Plex'),
+                              ),
+                            ),
+                            SheetHint(
+                              dark: dark,
+                              text:
+                                  '点击后在应用内打开 Plex 官方登录页，授权后自动返回，'
+                                  '再选择要添加的服务器。无需填主机和密码。',
+                            ),
+                            if (_busy)
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _authCancelled = true),
+                                child: const Text('取消授权'),
+                              ),
+                          ],
+                          if (_type == 'jellyfin') ...[
+                            SheetGroupLabel(dark: dark, text: '浏览器授权'),
+                            SizedBox(
+                              height: 50,
+                              child: FilledButton.icon(
+                                onPressed: _busy ? null : _jellyfinQuickConnect,
+                                icon: const Icon(
+                                  Icons.open_in_browser_rounded,
+                                  size: 19,
+                                ),
+                                label: const Text('Quick Connect 浏览器授权'),
+                              ),
+                            ),
+                            SheetHint(
+                              dark: dark,
+                              text: _quickConnectCode.isEmpty
+                                  ? '先填下方服务器地址，点按钮后在应用内打开服务器 Web 端，'
+                                        '登录后输入显示的 6 位码即可；也可继续用账号密码保存。'
+                                  : 'Quick Connect 码：$_quickConnectCode'
+                                        '（在打开的页面「设置 → Quick Connect」输入）',
+                            ),
+                            if (_busy)
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _authCancelled = true),
+                                child: const Text('取消授权'),
+                              ),
+                          ],
+                          if (_type == 'feiniu' ||
+                              _type == 'webdav' ||
+                              _type == 'smb' ||
+                              _type == 'ftp')
+                            SheetHint(
+                              dark: dark,
+                              text:
+                                  '这类服务没有 OAuth 授权网站，使用下方账号密码连接；'
+                                  '保存时会校验连通性（Emby/Jellyfin 类）或保存配置。',
+                            ),
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '地址',
+                            hint: '服务器域名或 IP',
+                            controller: _host,
+                            onChanged: _onHostChanged,
+                          ),
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '端口',
+                            hint: '默认 ${_defaultPort[_type] ?? 8096}',
+                            controller: _port,
+                            onChanged: (_) => _portTouched = true,
+                            keyboard: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                          ),
+                          if (_hasPath)
+                            SheetFieldRow(
+                              dark: dark,
+                              label: '路径',
+                              hint: '可留空，如 /emby',
+                              controller: _path,
+                            ),
+                          if (_hasHttps)
+                            SheetSwitchRow(
+                              dark: dark,
+                              label: 'HTTPS',
+                              subtitle: _https ? 'HTTPS 连接' : 'HTTP 连接',
+                              value: _https,
+                              onChanged: (v) {
+                                setState(() => _https = v);
+                                if (!_portTouched) {
+                                  unawaited(_detectPortAndLatency());
+                                } else {
+                                  unawaited(_refreshLatency());
+                                }
+                              },
+                            ),
+                          if (_type == 'smb')
+                            SheetHint(dark: dark, text: '支持 SMB2 和 SMB3 协议'),
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '用户名',
+                            hint: '用户名',
+                            controller: _user,
+                          ),
+                          SheetFieldRow(
+                            dark: dark,
+                            label: '密码',
+                            hint: widget.existingEmbyServer == null
+                                ? '密码'
+                                : '留空沿用已保存登录',
+                            controller: _password,
+                            obscure: _obscure,
+                            // 注意别用 IconButton：它自带 48×48 的最小点击区，
+                            // 塞进 34 高的胶囊里会直接溢出。这里用裸图标 + 手势。
+                            suffix: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() => _obscure = !_obscure),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Icon(
+                                  _obscure
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 17,
+                                  color: const Color(0xFF007AFF),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                  ]),
-                if (_hasPreview) ...[
-                  SheetGroup(dark: dark, children: [
-                    SheetSwitchRow(
-                      dark: dark,
-                      label: '自动生成预览图',
-                      value: _preview,
-                      onChanged: (v) => setState(() => _preview = v),
-                    ),
-                  ]),
-                  SheetHint(dark: dark, text: '挂载外部网盘，推荐关闭该选项，否则可能导致风控'),
-                ],
-                if (_message.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
-                    child: Text(
-                      _message,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: _failed
-                            ? const Color(0xFFC0392B)
-                            : const Color(0xFF2E7D32),
+                      if (_hasAdvanced) ...[
+                        SheetGroupLabel(dark: dark, text: '播放'),
+                        SheetGroup(
+                          dark: dark,
+                          children: [
+                            SheetArrowRow(
+                              dark: dark,
+                              label: '备用线路',
+                              subtitle: _latencyLabel.isEmpty
+                                  ? '从服务器获取或手动添加'
+                                  : '主线路延迟 $_latencyLabel · 自动刷新',
+                              value: _lines.isEmpty ? '' : '${_lines.length} 条',
+                              onTap: _openLines,
+                            ),
+                          ],
+                        ),
+                        SheetGroupLabel(dark: dark, text: '通知提醒'),
+                        SheetGroup(
+                          dark: dark,
+                          children: [
+                            SheetArrowRow(
+                              dark: dark,
+                              label: '未播放提醒',
+                              subtitle: '这么多天没在这里播放时提醒你',
+                              value: _reminderDays == 0
+                                  ? '关闭'
+                                  : '$_reminderDays 天',
+                              onTap: () => setState(() {
+                                _reminderDays = switch (_reminderDays) {
+                                  0 => 7,
+                                  7 => 14,
+                                  14 => 30,
+                                  _ => 0,
+                                };
+                              }),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        SheetGroup(
+                          dark: dark,
+                          children: [
+                            SheetArrowRow(
+                              dark: dark,
+                              label: '高级设置',
+                              expanded: _advanced,
+                              onTap: () =>
+                                  setState(() => _advanced = !_advanced),
+                            ),
+                            if (_advanced) ...[
+                              SheetNestedSwitchRow(
+                                dark: dark,
+                                title: '数据上报',
+                                subtitle: '向服务器同步播放进度，用于继续观看和已看标记',
+                                value: _reportProgress,
+                                onChanged: (v) =>
+                                    setState(() => _reportProgress = v),
+                              ),
+                              SheetNestedSwitchRow(
+                                dark: dark,
+                                title: '允许自签证书',
+                                subtitle: '局域网自建服务器使用自签 HTTPS 时开启',
+                                value: _allowBadCertificate,
+                                onChanged: (v) =>
+                                    setState(() => _allowBadCertificate = v),
+                              ),
+                              SheetNestedSwitchRow(
+                                dark: dark,
+                                title: 'STRM 直连',
+                                subtitle: '关闭时由服务器提供播放地址，适用于绝大多数服务器',
+                                value: _strm,
+                                onChanged: (v) => setState(() => _strm = v),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                      if (_hasPreview) ...[
+                        SheetGroup(
+                          dark: dark,
+                          children: [
+                            SheetSwitchRow(
+                              dark: dark,
+                              label: '自动生成预览图',
+                              value: _preview,
+                              onChanged: (v) => setState(() => _preview = v),
+                            ),
+                          ],
+                        ),
+                        SheetHint(dark: dark, text: '挂载外部网盘，推荐关闭该选项，否则可能导致风控'),
+                      ],
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        height: 58,
+                        child: FilledButton(
+                          onPressed: _busy || _host.text.trim().isEmpty
+                              ? null
+                              : _save,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: LuColors.blue,
+                            disabledBackgroundColor: LuColors.searchFill(
+                              context,
+                            ),
+                            foregroundColor: Colors.white,
+                            disabledForegroundColor: LuColors.ink3(context),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                          child: Text(
+                            _busy ? '连接中…' : '连接并保存',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (_latencyLabel.isNotEmpty)
+                        SheetHint(
+                          dark: dark,
+                          text: _probing
+                              ? '正在自动识别可用端口…'
+                              : '线路延迟 $_latencyLabel，每 15 秒自动刷新',
+                        ),
+                      if (_message.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(top: 16),
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          decoration: BoxDecoration(
+                            color: _failed
+                                ? const Color(
+                                    0xFFE4B7B2,
+                                  ).withValues(alpha: dark ? 0.22 : 0.72)
+                                : LuColors.green.withValues(
+                                    alpha: dark ? 0.18 : 0.16,
+                                  ),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: LuColors.hair(context)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                _failed
+                                    ? Icons.error_outline_rounded
+                                    : Icons.check_circle_outline_rounded,
+                                size: 19,
+                                color: _failed
+                                    ? const Color(0xFFC0392B)
+                                    : const Color(0xFF2E7D32),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  _message,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.4,
+                                    color: LuColors.ink(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
-        ],
         ),
-      ),
       ),
     );
   }

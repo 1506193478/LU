@@ -309,7 +309,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
                 decoration: BoxDecoration(
                   color: dark
                       ? Colors.white.withValues(alpha: 0.10)
-                      : const Color(0xFFF1F1F4),
+                      : LuColors.cardRaised(context),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Row(
@@ -426,7 +426,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
         height: 1,
         thickness: 1,
         indent: 118,
-        color: dark ? Colors.white12 : const Color(0xFFF0F0F3),
+        color: dark ? Colors.white12 : LuColors.cardRaised(context),
       ),
       itemBuilder: (context, i) {
         final item = _results[i];
@@ -540,7 +540,7 @@ class _ResultRow extends StatelessWidget {
                   height: 60,
                   child: imageUrl.isEmpty
                       ? Container(
-                          color: dark ? Colors.white12 : const Color(0xFFECECF1),
+                          color: dark ? Colors.white12 : LuColors.cardRaised(context),
                           child: const Icon(Icons.movie_outlined, size: 22),
                         )
                       : EmbyImage(url: imageUrl, headers: headers),

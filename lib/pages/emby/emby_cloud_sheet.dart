@@ -617,7 +617,7 @@ class _Group extends StatelessWidget {
                 thickness: 0.6,
                 indent: LuSpace.rowH,
                 endIndent: LuSpace.rowH,
-                color: dark ? Colors.white10 : const Color(0xFFEBEBEF),
+                color: dark ? Colors.white10 : LuColors.cardRaised(context),
               ),
             children[i],
           ],
@@ -666,7 +666,7 @@ class _LabeledInput extends StatelessWidget {
               decoration: BoxDecoration(
                 color: dark
                     ? Colors.white.withValues(alpha: 0.07)
-                    : const Color(0xFFEFEFF3),
+                    : LuColors.searchFill(context),
                 borderRadius: BorderRadius.circular(LuRadius.field),
               ),
               child: Row(

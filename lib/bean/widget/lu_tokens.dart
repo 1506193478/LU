@@ -5,6 +5,34 @@ import 'package:flutter/material.dart';
 /// 历史问题是每个页面各写一套数字：设置页边距 16、Emby 分组 20、
 /// 行内边距 15、分隔线 16、图标盒 28/30 混用，同一屏左右对不齐。
 /// 现在所有设置行、Emby 弹层、分组卡都从这里取数，改一处全 app 跟随。
+/// LU 表面色板：浅色也不使用白卡。
+///
+/// 旧版把浅色卡面做成 #F5F7FA、Material Card 甚至是纯白，
+/// 在真机上仍然读作一整片白卡。这里把页面、卡面、抬升面和凹陷面
+/// 全部压到有明确蓝灰色相的层级；玻璃模式只改变透明度与高光，
+/// 实色模式使用同一组色，布局不随材质开关变化。
+class LuSurfacePalette {
+  LuSurfacePalette._();
+
+  static const lightPage = Color(0xFFD8E1EE);
+  static const lightCard = Color(0xFFC4D2E4);
+  static const lightRaised = Color(0xFFB6C7DC);
+  static const lightSunken = Color(0xFFA9BCD4);
+  static const lightGlassTop = Color(0xFFD3DFEE);
+  static const lightGlassBottom = Color(0xFFB4C6DB);
+  static const lightInk = Color(0xFF101827);
+  static const lightInk2 = Color(0xFF3F5068);
+  static const lightInk3 = Color(0xFF53677F);
+  static const lightHair = Color(0x2B243A56);
+  static const lightOutline = Color(0xFF8FA3BC);
+  static const lightOutlineVariant = Color(0xFFA9BAD0);
+
+  static const darkPage = Color(0xFF101216);
+  static const darkCard = Color(0xFF1C1F26);
+  static const darkRaised = Color(0xFF262A33);
+  static const darkSunken = Color(0xFF15171C);
+}
+
 class LuSpace {
   LuSpace._();
 
@@ -70,19 +98,19 @@ BoxDecoration luGroupDecoration(
   final dark = Theme.of(context).brightness == Brightness.dark;
   return BoxDecoration(
     color: glassEnabled
-        ? card.withValues(alpha: frostEnabled ? 0.78 : 0.9)
+        ? card.withValues(alpha: frostEnabled ? 0.82 : 0.92)
         : card,
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(
       color: glassEnabled
           ? (dark
                 ? Colors.white.withValues(alpha: 0.14)
-                : Colors.white.withValues(alpha: 0.55))
+                : Colors.white.withValues(alpha: 0.34))
           : hair,
     ),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: dark ? 0.24 : 0.05),
+        color: const Color(0xFF243A56).withValues(alpha: dark ? 0.24 : 0.12),
         blurRadius: glassEnabled ? 18 : 14,
         offset: const Offset(0, 4),
       ),

@@ -153,7 +153,7 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
       itemCount: entries.length,
       separatorBuilder: (_, _) => Divider(
         height: 1,
-        color: dark ? Colors.white10 : const Color(0xFFF0F0F3),
+        color: dark ? Colors.white10 : LuColors.cardRaised(context),
       ),
       itemBuilder: (context, i) {
         final e = entries[i];
@@ -221,7 +221,7 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
       itemCount: _dav.length + (_davPath.isEmpty ? 0 : 1),
       separatorBuilder: (_, _) => Divider(
         height: 1,
-        color: dark ? Colors.white10 : const Color(0xFFF0F0F3),
+        color: dark ? Colors.white10 : LuColors.cardRaised(context),
       ),
       itemBuilder: (context, i) {
         if (_davPath.isNotEmpty && i == 0) {

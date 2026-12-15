@@ -1,4 +1,5 @@
 import 'package:XL/modules/collect/collect_module.dart';
+import 'package:XL/modules/collect/collect_rating.dart';
 import 'package:XL/modules/collect/collect_type.dart';
 
 enum CollectSort {
@@ -44,7 +45,8 @@ class CollectLibraryQuery {
               titleOf(b).toLowerCase(),
             ),
         CollectSort.rating =>
-          b.bangumiItem.ratingScore.compareTo(a.bangumiItem.ratingScore),
+          CollectRating.sortScore(b.bangumiItem)
+              .compareTo(CollectRating.sortScore(a.bangumiItem)),
         CollectSort.airDate => _airDate(b).compareTo(_airDate(a)),
       };
       if (comparison != 0) return comparison;

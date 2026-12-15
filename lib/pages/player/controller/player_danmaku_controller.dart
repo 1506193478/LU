@@ -16,11 +16,7 @@ part 'player_danmaku_controller.g.dart';
 class PlayerDanmakuController = _PlayerDanmakuController
     with _$PlayerDanmakuController;
 
-enum DanmakuLoadStatus {
-  success,
-  empty,
-  failed,
-}
+enum DanmakuLoadStatus { success, empty, failed }
 
 class DanmakuLoadResult {
   const DanmakuLoadResult({
@@ -42,9 +38,7 @@ class DanmakuLoadResult {
     );
   }
 
-  factory DanmakuLoadResult.failed({
-    required int bangumiID,
-  }) {
+  factory DanmakuLoadResult.failed({required int bangumiID}) {
     return DanmakuLoadResult(
       danmakus: const [],
       bangumiID: bangumiID,
@@ -66,7 +60,8 @@ class DanmakuTimeline {
     Duration playbackPosition,
     double timelineOffsetSeconds,
   ) {
-    final sourceMilliseconds = playbackPosition.inMilliseconds -
+    final sourceMilliseconds =
+        playbackPosition.inMilliseconds -
         (timelineOffsetSeconds * 1000).round();
     if (sourceMilliseconds < 0) {
       return null;
@@ -164,6 +159,24 @@ abstract class _PlayerDanmakuController with Store {
     );
   }
 
+  /// Entries whose timestamps were crossed between [from] and [to].
+  /// This is the Kazumi upstream behaviour adapted to LU's per-second map:
+  /// fractional timestamps are honoured instead of only whole seconds.
+  List<DanmakuEntry> danmakusPlayedBetween(Duration from, Duration to) {
+    if (to <= from) return const [];
+    final offset = timelineOffsetSeconds;
+    final start = from.inMicroseconds / Duration.microsecondsPerSecond - offset;
+    final end = to.inMicroseconds / Duration.microsecondsPerSecond - offset;
+    final result = <DanmakuEntry>[];
+    for (var second = start.floor(); second <= end.floor(); second++) {
+      for (final entry in danDanmakus[second] ?? const <DanmakuEntry>[]) {
+        if (entry.time > start && entry.time <= end) result.add(entry);
+      }
+    }
+    result.sort((a, b) => a.time.compareTo(b.time));
+    return result;
+  }
+
   List<DanmakuEntry> danmakusForPlaybackPosition(Duration playbackPosition) {
     final danmakuSecond = resolveDanmakuSecond(playbackPosition);
     if (danmakuSecond == null) {
@@ -206,10 +219,7 @@ abstract class _PlayerDanmakuController with Store {
         originalTitle: bangumiOriginalTitle,
       );
     }
-    return await _fetchDanDanmakuByBgmBangumiID(
-      bangumiId,
-      episode,
-    );
+    return await _fetchDanDanmakuByBgmBangumiID(bangumiId, episode);
   }
 
   /// 弹幕源开关。B 站免凭据可用，弹弹play 需要自备开放平台密钥。
@@ -230,21 +240,20 @@ abstract class _PlayerDanmakuController with Store {
       );
     }
     KazumiLogger().i(
-        'PlayerController: attempting bilibili danmaku "$title" ep $episode');
+      'PlayerController: attempting bilibili danmaku "$title" ep $episode',
+    );
     try {
       final res = await BilibiliDanmakuApi.fetchByTitleAndEpisode(
         title: title,
         episode: episode,
         originalTitle: originalTitle.isEmpty ? null : originalTitle,
       );
-      return DanmakuLoadResult.success(
-        danmakus: res,
-        bangumiID: nextBangumiID,
-      );
+      return DanmakuLoadResult.success(danmakus: res, bangumiID: nextBangumiID);
     } catch (e) {
       KazumiLogger().w(
-          'PlayerController: failed to fetch bilibili danmaku for "$title"',
-          error: e);
+        'PlayerController: failed to fetch bilibili danmaku for "$title"',
+        error: e,
+      );
       return DanmakuLoadResult.failed(bangumiID: nextBangumiID);
     }
   }
@@ -280,17 +289,22 @@ abstract class _PlayerDanmakuController with Store {
   void finishDanmakuLoad({bool disableDanmaku = false}) {
     if (disableDanmaku) {
       danDanmakus.clear();
-    _bumpHeatRevision();
+      _bumpHeatRevision();
       danmakuOn = false;
     }
     danmakuLoading = false;
   }
 
   Future<DanmakuLoadResult> _fetchCachedDanmaku(
-      int bangumiId, String pluginName, int episode,
-      {String bangumiTitle = '', String bangumiOriginalTitle = ''}) async {
+    int bangumiId,
+    String pluginName,
+    int episode, {
+    String bangumiTitle = '',
+    String bangumiOriginalTitle = '',
+  }) async {
     KazumiLogger().i(
-        'PlayerController: attempting to load cached danmaku for episode $episode');
+      'PlayerController: attempting to load cached danmaku for episode $episode',
+    );
     var nextBangumiID = bangumiID;
     try {
       final cachedDanmakus = await downloadController.getCachedDanmakus(
@@ -301,14 +315,16 @@ abstract class _PlayerDanmakuController with Store {
 
       if (cachedDanmakus != null && cachedDanmakus.isNotEmpty) {
         KazumiLogger().i(
-            'PlayerController: loaded ${cachedDanmakus.length} cached danmakus');
+          'PlayerController: loaded ${cachedDanmakus.length} cached danmakus',
+        );
         return DanmakuLoadResult.success(
           danmakus: cachedDanmakus,
           bangumiID: nextBangumiID,
         );
       } else {
-        KazumiLogger()
-            .i('PlayerController: no cached danmaku, attempting online fetch');
+        KazumiLogger().i(
+          'PlayerController: no cached danmaku, attempting online fetch',
+        );
         try {
           if (_usesBilibiliSource) {
             final res = await BilibiliDanmakuApi.fetchByTitleAndEpisode(
@@ -320,24 +336,39 @@ abstract class _PlayerDanmakuController with Store {
             );
             if (res.isNotEmpty) {
               KazumiLogger().i(
-                  'PlayerController: fetched ${res.length} bilibili danmakus online');
-              _saveDanmakuToCache(downloadController, bangumiId, pluginName,
-                  episode, res, nextBangumiID);
+                'PlayerController: fetched ${res.length} bilibili danmakus online',
+              );
+              _saveDanmakuToCache(
+                downloadController,
+                bangumiId,
+                pluginName,
+                episode,
+                res,
+                nextBangumiID,
+              );
             }
             return DanmakuLoadResult.success(
               danmakus: res,
               bangumiID: nextBangumiID,
             );
           }
-          nextBangumiID =
-              await DanmakuApi.getDanDanBangumiIDByBgmBangumiID(bangumiId);
+          nextBangumiID = await DanmakuApi.getDanDanBangumiIDByBgmBangumiID(
+            bangumiId,
+          );
           if (nextBangumiID != 0) {
             var res = await DanmakuApi.getDanDanmaku(nextBangumiID, episode);
             if (res.isNotEmpty) {
-              KazumiLogger()
-                  .i('PlayerController: fetched ${res.length} danmakus online');
-              _saveDanmakuToCache(downloadController, bangumiId, pluginName,
-                  episode, res, nextBangumiID);
+              KazumiLogger().i(
+                'PlayerController: fetched ${res.length} danmakus online',
+              );
+              _saveDanmakuToCache(
+                downloadController,
+                bangumiId,
+                pluginName,
+                episode,
+                res,
+                nextBangumiID,
+              );
             }
             return DanmakuLoadResult.success(
               danmakus: res,
@@ -346,14 +377,17 @@ abstract class _PlayerDanmakuController with Store {
           }
         } catch (e) {
           KazumiLogger().w(
-              'PlayerController: failed to fetch danmaku online (may be offline)',
-              error: e);
+            'PlayerController: failed to fetch danmaku online (may be offline)',
+            error: e,
+          );
           return DanmakuLoadResult.failed(bangumiID: nextBangumiID);
         }
       }
     } catch (e) {
-      KazumiLogger()
-          .w('PlayerController: failed to load cached danmaku', error: e);
+      KazumiLogger().w(
+        'PlayerController: failed to load cached danmaku',
+        error: e,
+      );
       return DanmakuLoadResult.failed(bangumiID: nextBangumiID);
     }
     return DanmakuLoadResult.success(
@@ -363,12 +397,13 @@ abstract class _PlayerDanmakuController with Store {
   }
 
   void _saveDanmakuToCache(
-      DownloadController downloadController,
-      int bangumiId,
-      String pluginName,
-      int episode,
-      List<DanmakuEntry> danmakus,
-      int danDanID) {
+    DownloadController downloadController,
+    int bangumiId,
+    String pluginName,
+    int episode,
+    List<DanmakuEntry> danmakus,
+    int danDanID,
+  ) {
     try {
       downloadController.updateCachedDanmakus(
         bangumiId,
@@ -377,22 +412,29 @@ abstract class _PlayerDanmakuController with Store {
         danmakus,
         danDanID,
       );
-      KazumiLogger()
-          .i('PlayerController: saved ${danmakus.length} danmakus to cache');
+      KazumiLogger().i(
+        'PlayerController: saved ${danmakus.length} danmakus to cache',
+      );
     } catch (e) {
-      KazumiLogger()
-          .w('PlayerController: failed to save danmaku to cache', error: e);
+      KazumiLogger().w(
+        'PlayerController: failed to save danmaku to cache',
+        error: e,
+      );
     }
   }
 
   Future<DanmakuLoadResult> _fetchDanDanmakuByBgmBangumiID(
-      int bgmBangumiID, int episode) async {
+    int bgmBangumiID,
+    int episode,
+  ) async {
     KazumiLogger().i(
-        'PlayerController: attempting to get danmaku [BgmBangumiID] $bgmBangumiID');
+      'PlayerController: attempting to get danmaku [BgmBangumiID] $bgmBangumiID',
+    );
     var nextBangumiID = bangumiID;
     try {
-      nextBangumiID =
-          await DanmakuApi.getDanDanBangumiIDByBgmBangumiID(bgmBangumiID);
+      nextBangumiID = await DanmakuApi.getDanDanBangumiIDByBgmBangumiID(
+        bgmBangumiID,
+      );
       if (nextBangumiID == 0) {
         return DanmakuLoadResult.success(
           danmakus: const [],
@@ -400,14 +442,12 @@ abstract class _PlayerDanmakuController with Store {
         );
       }
       var res = await DanmakuApi.getDanDanmaku(nextBangumiID, episode);
-      return DanmakuLoadResult.success(
-        danmakus: res,
-        bangumiID: nextBangumiID,
-      );
+      return DanmakuLoadResult.success(danmakus: res, bangumiID: nextBangumiID);
     } catch (e) {
       KazumiLogger().w(
-          'PlayerController: failed to get danmaku [BgmBangumiID] $bgmBangumiID',
-          error: e);
+        'PlayerController: failed to get danmaku [BgmBangumiID] $bgmBangumiID',
+        error: e,
+      );
     }
     return DanmakuLoadResult.failed(bangumiID: nextBangumiID);
   }
@@ -418,7 +458,7 @@ abstract class _PlayerDanmakuController with Store {
     danmakuLoading = true;
     try {
       danDanmakus.clear();
-    _bumpHeatRevision();
+      _bumpHeatRevision();
       var res = await DanmakuApi.getDanDanmakuByEpisodeID(episodeID);
       addDanmakus(res);
       return res.isNotEmpty;
@@ -437,13 +477,15 @@ abstract class _PlayerDanmakuController with Store {
     danmakuLoading = true;
     try {
       danDanmakus.clear();
-    _bumpHeatRevision();
+      _bumpHeatRevision();
       final res = await BilibiliDanmakuApi.getDanmaku(cid);
       addDanmakus(res);
       return res.isNotEmpty;
     } catch (e) {
-      KazumiLogger()
-          .w('PlayerController: failed to get bilibili danmaku', error: e);
+      KazumiLogger().w(
+        'PlayerController: failed to get bilibili danmaku',
+        error: e,
+      );
       rethrow;
     } finally {
       danmakuLoading = false;
@@ -451,8 +493,9 @@ abstract class _PlayerDanmakuController with Store {
   }
 
   void addDanmakus(List<DanmakuEntry> danmakus) {
-    final bool danmakuDeduplicationEnable =
-        GStorage.getSetting(SettingsKeys.danmakuDeduplication);
+    final bool danmakuDeduplicationEnable = GStorage.getSetting(
+      SettingsKeys.danmakuDeduplication,
+    );
 
     final List<DanmakuEntry> listToAdd = danmakuDeduplicationEnable
         ? mergeDuplicateDanmakus(danmakus, timeWindowSeconds: 5)
@@ -470,7 +513,8 @@ abstract class _PlayerDanmakuController with Store {
     final followSpeed = GStorage.getSetting(SettingsKeys.danmakuFollowSpeed);
 
     final duration = followSpeed ? (baseDuration / playerSpeed) : baseDuration;
-    canvasController
-        .updateOption(canvasController.option.copyWith(duration: duration));
+    canvasController.updateOption(
+      canvasController.option.copyWith(duration: duration),
+    );
   }
 }

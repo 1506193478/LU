@@ -276,3 +276,22 @@ final Map<String, String> shortcutsChineseName = {
   'speedup': '倍速加',
   'speeddown': '倍速减',
 };
+
+const List<String> mpvAnime4KShadersCompute = [
+  'Anime4K_Clamp_Highlights.glsl',
+  'Anime4K_Restore_CNN_VL_Compute.glsl',
+];
+const List<String> mpvAnime4KShadersLiteCompute = [
+  'Anime4K_Clamp_Highlights.glsl',
+  'Anime4K_Restore_CNN_M_Compute.glsl',
+  'Anime4K_Restore_CNN_S_Compute.glsl',
+];
+const List<String> mpvAnime4KShadersComputeMobile = [
+  'Anime4K_Clamp_Highlights.glsl',
+  'Anime4K_Restore_CNN_VL_Compute_Mobile.glsl',
+];
+const List<String> mpvAnime4KShadersLiteComputeMobile = [
+  'Anime4K_Clamp_Highlights.glsl',
+  'Anime4K_Restore_CNN_M_Compute_Mobile.glsl',
+  'Anime4K_Restore_CNN_S_Compute_Mobile.glsl',
+];

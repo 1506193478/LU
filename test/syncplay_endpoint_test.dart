@@ -41,6 +41,22 @@ void main() {
     });
   });
 
+  test('official endpoint falls back to every other official port', () {
+    expect(syncPlayEndPointCandidates(' SYNCPLAY.PL:8996 '), [
+      'syncplay.pl:8996',
+      'syncplay.pl:8995',
+      'syncplay.pl:8997',
+      'syncplay.pl:8998',
+      'syncplay.pl:8999',
+    ]);
+  });
+
+  test('custom endpoint is never silently replaced', () {
+    expect(syncPlayEndPointCandidates('example.com:8996'), [
+      'example.com:8996',
+    ]);
+  });
+
   test('parseSyncPlayEndPoint rejects invalid endpoints', () {
     expect(parseSyncPlayEndPoint('syncplay.pl'), isNull);
     expect(parseSyncPlayEndPoint(''), isNull);

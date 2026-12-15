@@ -69,37 +69,37 @@ class EmbyServer {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'url': url,
-        'userId': userId,
-        'userName': userName,
-        'accessToken': accessToken,
-        'allowBadCertificate': allowBadCertificate,
-        'backupUrls': backupUrls,
-      };
+    'id': id,
+    'name': name,
+    'url': url,
+    'userId': userId,
+    'userName': userName,
+    'accessToken': accessToken,
+    'allowBadCertificate': allowBadCertificate,
+    'backupUrls': backupUrls,
+  };
 
   /// 落 Hive 的 JSON：默认不带 accessToken（token 在安全存储里，
   /// 见 SecretStore.embyTokenKey）。仅当安全存储不可用时才
   /// [includeToken] 回退明文，避免凭据丢失。
   Map<String, dynamic> toStorageJson({bool includeToken = false}) => {
-        ...toJson(),
-        if (!includeToken) 'accessToken': '',
-      };
+    ...toJson(),
+    if (!includeToken) 'accessToken': '',
+  };
 
   factory EmbyServer.fromJson(Map<String, dynamic> json) => EmbyServer(
-        id: json['id']?.toString() ?? '',
-        name: json['name']?.toString() ?? '',
-        url: json['url']?.toString() ?? '',
-        userId: json['userId']?.toString() ?? '',
-        userName: json['userName']?.toString() ?? '',
-        accessToken: json['accessToken']?.toString() ?? '',
-        allowBadCertificate: json['allowBadCertificate'] == true,
-        backupUrls: [
-          for (final item in (json['backupUrls'] as List<dynamic>? ?? const []))
-            if (item?.toString().trim().isNotEmpty ?? false) item.toString(),
-        ],
-      );
+    id: json['id']?.toString() ?? '',
+    name: json['name']?.toString() ?? '',
+    url: json['url']?.toString() ?? '',
+    userId: json['userId']?.toString() ?? '',
+    userName: json['userName']?.toString() ?? '',
+    accessToken: json['accessToken']?.toString() ?? '',
+    allowBadCertificate: json['allowBadCertificate'] == true,
+    backupUrls: [
+      for (final item in (json['backupUrls'] as List<dynamic>? ?? const []))
+        if (item?.toString().trim().isNotEmpty ?? false) item.toString(),
+    ],
+  );
 }
 
 /// 媒体库（Emby 里叫 View）。`collectionType` 决定怎么取内容。
@@ -119,21 +119,44 @@ class EmbyLibrary {
   final String collectionType;
   final String? imageTag;
 
-  bool get isLiveTv => collectionType == 'livetv';
-  bool get isMusic => collectionType == 'music';
-  bool get isAudiobooks => collectionType == 'audiobooks';
-  bool get isBooks => collectionType == 'books';
-  bool get isPlaylists => collectionType == 'playlists';
+  String get normalizedCollectionType =>
+      collectionType.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+
+  String get _nameHint => name.toLowerCase();
+  bool get _typeUnknown =>
+      normalizedCollectionType.isEmpty ||
+      normalizedCollectionType == 'mixed' ||
+      normalizedCollectionType == 'folders' ||
+      normalizedCollectionType == 'homevideos';
+
+  bool get isLiveTv =>
+      normalizedCollectionType == 'livetv' ||
+      (_typeUnknown &&
+          (_nameHint.contains('直播') || _nameHint.contains('live tv')));
+  bool get isMusic =>
+      normalizedCollectionType == 'music' ||
+      (_typeUnknown && (_nameHint.contains('音乐') || _nameHint == 'music'));
+  bool get isAudiobooks =>
+      normalizedCollectionType == 'audiobooks' ||
+      normalizedCollectionType == 'audiobook' ||
+      (_typeUnknown &&
+          (_nameHint.contains('有声') || _nameHint.contains('audiobook')));
+  bool get isBooks => normalizedCollectionType == 'books';
+  bool get isPlaylists => normalizedCollectionType == 'playlists';
 
   /// 不是影视库、要用专用页面打开的库（直播 / 音乐 / 有声书 / 书籍）。
   bool get isMediaKindLibrary => isLiveTv || isMusic || isAudiobooks || isBooks;
 
   factory EmbyLibrary.fromJson(Map<String, dynamic> json) => EmbyLibrary(
-        id: json['Id']?.toString() ?? '',
-        name: json['Name']?.toString() ?? '',
-        collectionType: json['CollectionType']?.toString() ?? '',
-        imageTag: _imageTagOf(json),
-      );
+    id: json['Id']?.toString() ?? '',
+    name: json['Name']?.toString() ?? '',
+    // Some Emby-compatible servers put the real kind only in
+    // OriginalCollectionType; Jellyfin/Emby views use CollectionType.
+    collectionType:
+        (json['CollectionType'] ?? json['OriginalCollectionType'] ?? '')
+            .toString(),
+    imageTag: _imageTagOf(json),
+  );
 }
 
 /// 服务器内容统计（`/Items/Counts`），媒体库页统计条用。
@@ -155,13 +178,13 @@ class EmbyItemCounts {
   final int artists;
 
   factory EmbyItemCounts.fromJson(Map<String, dynamic> json) => EmbyItemCounts(
-        movies: (json['MovieCount'] as num?)?.toInt() ?? 0,
-        series: (json['SeriesCount'] as num?)?.toInt() ?? 0,
-        episodes: (json['EpisodeCount'] as num?)?.toInt() ?? 0,
-        songs: (json['SongCount'] as num?)?.toInt() ?? 0,
-        albums: (json['AlbumCount'] as num?)?.toInt() ?? 0,
-        artists: (json['ArtistCount'] as num?)?.toInt() ?? 0,
-      );
+    movies: (json['MovieCount'] as num?)?.toInt() ?? 0,
+    series: (json['SeriesCount'] as num?)?.toInt() ?? 0,
+    episodes: (json['EpisodeCount'] as num?)?.toInt() ?? 0,
+    songs: (json['SongCount'] as num?)?.toInt() ?? 0,
+    albums: (json['AlbumCount'] as num?)?.toInt() ?? 0,
+    artists: (json['ArtistCount'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// 媒体条目：剧集（Series）、电影（Movie）、单集（Episode）都用它。
@@ -203,6 +226,9 @@ class EmbyItem {
     this.currentProgram,
     this.chapters = const [],
     this.providerIds = const {},
+    this.mediaType,
+    this.collectionType,
+    this.tags = const [],
   });
 
   /// 直接可播的地址（本地文件、相册视频、网络链接、网盘直链）。
@@ -304,6 +330,7 @@ class EmbyItem {
 
   /// 章节标记（有声书 / 长音频详情才有，列表接口一般不带）。
   final List<EmbyChapter> chapters;
+
   /// 有没有可用的标题 Logo（自己的或父剧的），以及该拿哪个条目 id 取图。
   bool get hasLogo =>
       (logoImageTag?.isNotEmpty ?? false) ||
@@ -314,9 +341,19 @@ class EmbyItem {
 
   String? get effectiveLogoTag =>
       (logoImageTag?.isNotEmpty ?? false) ? logoImageTag : parentLogoImageTag;
+
   /// 外部元数据 id（`Tmdb` / `Imdb` / `Tvdb`…），服务端刮削后才有。
   /// 发现页靠它把 TMDB 条目和库内条目精确对上；没有时退回标题+年份匹配。
   final Map<String, String> providerIds;
+
+  /// `Audio` / `Video` / `Book` …; radio channels are live channels whose
+  /// media type is audio on many servers.
+  final String? mediaType;
+
+  /// Library kind copied onto some items. Newer Emby represents an
+  /// audiobook as a MusicAlbum in an `audiobooks` collection.
+  final String? collectionType;
+  final List<String> tags;
 
   int? get tmdbId => int.tryParse(providerIds['Tmdb'] ?? '');
 
@@ -324,11 +361,14 @@ class EmbyItem {
   bool get isMovie => type == 'Movie';
   bool get isEpisode => type == 'Episode';
   bool get isSeason => type == 'Season';
-  bool get isLiveChannel => type == 'TvChannel';
+  bool get isLiveChannel => type == 'TvChannel' || type == 'LiveTvChannel';
   bool get isMusicAlbum => type == 'MusicAlbum';
   bool get isMusicArtist => type == 'MusicArtist';
   bool get isSong => type == 'Audio';
-  bool get isAudioBook => type == 'AudioBook';
+  bool get isAudioBook =>
+      type == 'AudioBook' ||
+      (type == 'MusicAlbum' &&
+          (collectionType ?? '').toLowerCase() == 'audiobooks');
   bool get isBook => type == 'Book';
   bool get isPlaylist => type == 'Playlist';
 
@@ -394,6 +434,9 @@ class EmbyItem {
       mediaSources: mediaSources,
       remoteTrailerUrl: remoteTrailerUrl,
       providerIds: providerIds,
+      mediaType: mediaType,
+      collectionType: collectionType,
+      tags: tags,
     );
   }
 
@@ -430,7 +473,8 @@ class EmbyItem {
   }
 
   /// 有进度但没看完——「继续观看」的判定条件。
-  bool get isInProgress => !played && watchedRatio > 0.01 && watchedRatio < 0.98;
+  bool get isInProgress =>
+      !played && watchedRatio > 0.01 && watchedRatio < 0.98;
 
   /// 卡片副标题：电影给年份，单集给「S01E03 · 剧名」。
   String get cardSubtitle {
@@ -502,19 +546,24 @@ class EmbyItem {
           : const [],
       remoteTrailerUrl: trailers is List && trailers.isNotEmpty
           ? (trailers.first is Map
-              ? (trailers.first as Map)['Url']?.toString()
-              : null)
+                ? (trailers.first as Map)['Url']?.toString()
+                : null)
           : null,
       runTimeTicks: _intOrNull(json['RunTimeTicks']),
       genres: genres is List
-          ? [for (final g in genres) g.toString()].where((g) => g.isNotEmpty).toList()
+          ? [
+              for (final g in genres) g.toString(),
+            ].where((g) => g.isNotEmpty).toList()
           : const [],
       officialRating: json['OfficialRating']?.toString(),
       played: userData is Map && userData['Played'] == true,
-      playbackPositionTicks:
-          userData is Map ? _intOrNull(userData['PlaybackPositionTicks']) : null,
+      playbackPositionTicks: userData is Map
+          ? _intOrNull(userData['PlaybackPositionTicks'])
+          : null,
       isFavorite: userData is Map && userData['IsFavorite'] == true,
-      childCount: _intOrNull(json['ChildCount']) ?? _intOrNull(json['RecursiveItemCount']),
+      childCount:
+          _intOrNull(json['ChildCount']) ??
+          _intOrNull(json['RecursiveItemCount']),
       album: json['Album']?.toString(),
       albumId: json['AlbumId']?.toString(),
       albumArtist: json['AlbumArtist']?.toString(),
@@ -523,7 +572,8 @@ class EmbyItem {
       channelNumber: (json['ChannelNumber'] ?? json['Number'])?.toString(),
       currentProgram: json['CurrentProgram'] is Map
           ? EmbyProgram.fromJson(
-              Map<String, dynamic>.from(json['CurrentProgram'] as Map))
+              Map<String, dynamic>.from(json['CurrentProgram'] as Map),
+            )
           : null,
       chapters: json['Chapters'] is List
           ? [
@@ -538,6 +588,10 @@ class EmbyItem {
                 e.key.toString(): e.value.toString(),
             }
           : const {},
+      mediaType: json['MediaType']?.toString(),
+      collectionType: (json['CollectionType'] ?? json['OriginalCollectionType'])
+          ?.toString(),
+      tags: _stringListOf(json['Tags']),
     );
   }
 }
@@ -569,15 +623,15 @@ class EmbyProgram {
   final DateTime? endDate;
 
   factory EmbyProgram.fromJson(Map<String, dynamic> json) => EmbyProgram(
-        id: json['Id']?.toString() ?? '',
-        name: json['Name']?.toString() ?? '',
-        channelId: json['ChannelId']?.toString(),
-        overview: json['Overview']?.toString(),
-        startDate: DateTime.tryParse(json['StartDate']?.toString() ?? '')
-            ?.toLocal(),
-        endDate:
-            DateTime.tryParse(json['EndDate']?.toString() ?? '')?.toLocal(),
-      );
+    id: json['Id']?.toString() ?? '',
+    name: json['Name']?.toString() ?? '',
+    channelId: json['ChannelId']?.toString(),
+    overview: json['Overview']?.toString(),
+    startDate: DateTime.tryParse(
+      json['StartDate']?.toString() ?? '',
+    )?.toLocal(),
+    endDate: DateTime.tryParse(json['EndDate']?.toString() ?? '')?.toLocal(),
+  );
 
   bool get isOnAir {
     final start = startDate;
@@ -651,12 +705,12 @@ class EmbyPerson {
   final String? primaryImageTag;
 
   factory EmbyPerson.fromJson(Map<String, dynamic> json) => EmbyPerson(
-        id: json['Id']?.toString() ?? '',
-        name: json['Name']?.toString() ?? '',
-        role: json['Role']?.toString() ?? '',
-        type: json['Type']?.toString() ?? '',
-        primaryImageTag: json['PrimaryImageTag']?.toString(),
-      );
+    id: json['Id']?.toString() ?? '',
+    name: json['Name']?.toString() ?? '',
+    role: json['Role']?.toString() ?? '',
+    type: json['Type']?.toString() ?? '',
+    primaryImageTag: json['PrimaryImageTag']?.toString(),
+  );
 }
 
 /// Emby 的章节标记（用于「章节」面板）。
@@ -667,9 +721,9 @@ class EmbyChapter {
   final int startTicks;
 
   factory EmbyChapter.fromJson(Map<String, dynamic> json) => EmbyChapter(
-        name: json['Name']?.toString() ?? '章节',
-        startTicks: _intOrNull(json['StartPositionTicks']) ?? 0,
-      );
+    name: json['Name']?.toString() ?? '章节',
+    startTicks: _intOrNull(json['StartPositionTicks']) ?? 0,
+  );
 
   Duration get start => Duration(microseconds: startTicks ~/ 10);
 }
@@ -756,23 +810,23 @@ class EmbyMediaSource {
   /// 用在「PlaybackInfo 没给 MediaStreams、条目详情给了」这种情况：容器、
   /// 时长、章节还是 PlaybackInfo 那份（它有真实的媒体源 id），只有流补进来。
   EmbyMediaSource withStreamsFrom(EmbyMediaSource other) => EmbyMediaSource(
-        id: id,
-        name: name.isEmpty ? other.name : name,
-        container: container.isEmpty ? other.container : container,
-        bitrate: bitrate ?? other.bitrate,
-        sizeBytes: sizeBytes ?? other.sizeBytes,
-        supportsDirectPlay: supportsDirectPlay || other.supportsDirectPlay,
-        supportsDirectStream: supportsDirectStream || other.supportsDirectStream,
-        runTimeTicks: runTimeTicks ?? other.runTimeTicks,
-        introStartTicks: introStartTicks,
-        introEndTicks: introEndTicks,
-        outroStartTicks: outroStartTicks,
-        chapters: chapters.isEmpty ? other.chapters : chapters,
-        mediaStreams: other.mediaStreams,
-        liveStreamId: liveStreamId ?? other.liveStreamId,
-        transcodingUrl: transcodingUrl ?? other.transcodingUrl,
-        directStreamUrl: directStreamUrl ?? other.directStreamUrl,
-      );
+    id: id,
+    name: name.isEmpty ? other.name : name,
+    container: container.isEmpty ? other.container : container,
+    bitrate: bitrate ?? other.bitrate,
+    sizeBytes: sizeBytes ?? other.sizeBytes,
+    supportsDirectPlay: supportsDirectPlay || other.supportsDirectPlay,
+    supportsDirectStream: supportsDirectStream || other.supportsDirectStream,
+    runTimeTicks: runTimeTicks ?? other.runTimeTicks,
+    introStartTicks: introStartTicks,
+    introEndTicks: introEndTicks,
+    outroStartTicks: outroStartTicks,
+    chapters: chapters.isEmpty ? other.chapters : chapters,
+    mediaStreams: other.mediaStreams,
+    liveStreamId: liveStreamId ?? other.liveStreamId,
+    transcodingUrl: transcodingUrl ?? other.transcodingUrl,
+    directStreamUrl: directStreamUrl ?? other.directStreamUrl,
+  );
 
   List<EmbyMediaStream> get subtitleStreams =>
       mediaStreams.where((s) => s.isSubtitle).toList();
@@ -780,8 +834,9 @@ class EmbyMediaSource {
   Duration? get introStart => introStartTicks == null
       ? null
       : Duration(microseconds: introStartTicks! ~/ 10);
-  Duration? get introEnd =>
-      introEndTicks == null ? null : Duration(microseconds: introEndTicks! ~/ 10);
+  Duration? get introEnd => introEndTicks == null
+      ? null
+      : Duration(microseconds: introEndTicks! ~/ 10);
   Duration? get outroStart => outroStartTicks == null
       ? null
       : Duration(microseconds: outroStartTicks! ~/ 10);
@@ -792,8 +847,7 @@ class EmbyMediaSource {
     final parsedChapters = chapters is List
         ? [
             for (final c in chapters)
-              if (c is Map)
-                EmbyChapter.fromJson(Map<String, dynamic>.from(c)),
+              if (c is Map) EmbyChapter.fromJson(Map<String, dynamic>.from(c)),
           ]
         : const <EmbyChapter>[];
     return EmbyMediaSource(
@@ -815,7 +869,8 @@ class EmbyMediaSource {
       mediaStreams: streams is List
           ? [
               for (final s in streams)
-                if (s is Map) EmbyMediaStream.fromJson(Map<String, dynamic>.from(s)),
+                if (s is Map)
+                  EmbyMediaStream.fromJson(Map<String, dynamic>.from(s)),
             ]
           : const [],
     );
@@ -897,7 +952,17 @@ class EmbyMediaStream {
   /// 文本字幕：`IsTextSubtitleStream` 有就用，没有就按编码猜。
   bool get textLike {
     if (isTextSubtitle != null) return isTextSubtitle!;
-    const text = {'subrip', 'srt', 'ass', 'ssa', 'webvtt', 'vtt', 'mov_text', 'mp4', 'text'};
+    const text = {
+      'subrip',
+      'srt',
+      'ass',
+      'ssa',
+      'webvtt',
+      'vtt',
+      'mov_text',
+      'mp4',
+      'text',
+    };
     return text.contains(codec.toLowerCase());
   }
 
@@ -911,7 +976,8 @@ class EmbyMediaStream {
     return parts.isEmpty ? '轨道 ${index + 1}' : parts.join(' · ');
   }
 
-  factory EmbyMediaStream.fromJson(Map<String, dynamic> json) => EmbyMediaStream(
+  factory EmbyMediaStream.fromJson(Map<String, dynamic> json) =>
+      EmbyMediaStream(
         index: _intOrNull(json['Index']) ?? 0,
         type: json['Type']?.toString() ?? '',
         codec: json['Codec']?.toString() ?? '',
@@ -932,7 +998,8 @@ class EmbyMediaStream {
         profile: json['Profile']?.toString() ?? '',
         videoRange: json['VideoRange']?.toString() ?? '',
         videoRangeType: json['VideoRangeType']?.toString() ?? '',
-        frameRate: _doubleOrNull(json['RealFrameRate']) ??
+        frameRate:
+            _doubleOrNull(json['RealFrameRate']) ??
             _doubleOrNull(json['AverageFrameRate']),
       );
 }

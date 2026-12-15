@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:XL/bean/dialog/lu_context_panel.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_cloud_browse_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
 import 'package:XL/pages/emby/emby_favorites_page.dart';
@@ -951,9 +952,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
                   Color(0xFF12141C),
                 ]
               : const [
-                  Color(0xFFF8F1E9),
-                  Color(0xFFF3F1F2),
-                  Color(0xFFEBF1FA),
+                  Color(0xFFE6D2B8),
+                  LuSurfacePalette.lightPage,
+                  Color(0xFFC9D9EC),
                 ],
           stops: const [0, 0.45, 1],
         ),
@@ -1258,10 +1259,10 @@ class _Entry {
 enum _Tone { amber, gold, sky, green }
 
 const Map<_Tone, List<Color>> _toneLight = {
-  _Tone.amber: [Color(0xFFFFFFFF), Color(0xFFFEF6E6), Color(0xFFFBE7BE)],
-  _Tone.gold: [Color(0xFFFFFFFF), Color(0xFFFDF3DF), Color(0xFFF8E0B4)],
-  _Tone.sky: [Color(0xFFFFFFFF), Color(0xFFEDF3FD), Color(0xFFD8E6F8)],
-  _Tone.green: [Color(0xFFFFFFFF), Color(0xFFEAF8EE), Color(0xFFCDEEDA)],
+  _Tone.amber: [Color(0xFFE9D2A0), Color(0xFFDDBB7D), Color(0xFFCFA75F)],
+  _Tone.gold: [Color(0xFFE7CF9C), Color(0xFFDCBE7E), Color(0xFFCDA65F)],
+  _Tone.sky: [Color(0xFFBFD4EE), Color(0xFFA8C4E6), Color(0xFF8FB2DC)],
+  _Tone.green: [Color(0xFFBFE0CC), Color(0xFFA3D2B4), Color(0xFF84BE9A)],
 };
 
 const Map<_Tone, Color> _toneDark = {
@@ -1396,7 +1397,7 @@ BoxDecoration _cardDecoration(_Tone tone, bool dark, {bool lifted = false}) {
     border: Border.all(
       color: dark
           ? Colors.white.withValues(alpha: lifted ? 0.22 : 0.07)
-          : Colors.white.withValues(alpha: 0.75),
+          : Colors.white.withValues(alpha: 0.38),
     ),
     boxShadow: [
       BoxShadow(

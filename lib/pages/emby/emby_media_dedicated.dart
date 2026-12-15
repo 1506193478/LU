@@ -53,17 +53,22 @@ class LuMediaAvailability {
   factory LuMediaAvailability.detect({
     required List<EmbyLibrary> libraries,
     required List<EmbyItem> liveChannels,
+    bool probedLive = false,
+    bool probedMusic = false,
+    bool probedAudiobook = false,
   }) {
     final radioChannels = liveChannels
         .where(luIsRadioChannel)
         .toList(growable: false);
     return LuMediaAvailability(
       live:
+          probedLive ||
           liveChannels.length > radioChannels.length ||
           (liveChannels.isNotEmpty && radioChannels.isEmpty),
-      music: libraries.any((l) => l.isMusic),
+      music: probedMusic || libraries.any((l) => l.isMusic),
       radio: radioChannels.isNotEmpty,
-      audiobook: libraries.any((l) => l.isAudiobooks || l.isBooks),
+      audiobook:
+          probedAudiobook || libraries.any((l) => l.isAudiobooks || l.isBooks),
     );
   }
 }
@@ -73,16 +78,22 @@ class LuMediaAvailability {
 /// 只能按 Genres / 名称识别；识别不到就不出现电台入口。
 bool luIsRadioChannel(EmbyItem channel) {
   if (!channel.isLiveChannel) return false;
+  if ((channel.mediaType ?? '').toLowerCase() == 'audio') return true;
   final haystack = [
     channel.name,
     ...channel.genres,
+    ...channel.tags,
+    channel.overview ?? '',
+    channel.channelNumber ?? '',
     channel.currentProgram?.name ?? '',
+    channel.currentProgram?.overview ?? '',
   ].join(' ').toLowerCase();
   return haystack.contains('电台') ||
       haystack.contains('广播') ||
       haystack.contains('radio') ||
       haystack.contains('fm ') ||
-      haystack.endsWith('fm');
+      haystack.endsWith('fm') ||
+      RegExp(r'\b(?:fm\s*)?\d{2,3}\.\d\s*(?:fm|mhz)?\b').hasMatch(haystack);
 }
 
 String luMediaKindLabel(LuMediaKind kind) => switch (kind) {
@@ -140,7 +151,9 @@ class LuMediaCapsule extends StatelessWidget {
               color: glass.enabled
                   ? (dark
                         ? Colors.black.withValues(alpha: 0.42)
-                        : Colors.white.withValues(alpha: 0.58))
+                        : LuSurfacePalette.lightGlassTop.withValues(
+                            alpha: 0.72,
+                          ))
                   : LuColors.card(context),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
@@ -193,8 +206,8 @@ class LuMediaCapsule extends StatelessWidget {
                                                   alpha: 0.95,
                                                 ),
                                                 const Color(
-                                                  0xFFDCE9FA,
-                                                ).withValues(alpha: 0.75),
+                                                  0xFFBFD4EE,
+                                                ).withValues(alpha: 0.82),
                                               ],
                                       )
                                     : null,
@@ -729,7 +742,7 @@ class _LuMusicPageState extends State<LuMusicPage> {
       }
       if (!mounted) return;
       setState(() {
-        _albums = results[0];
+        _albums = results[0].where((album) => !album.isAudioBook).toList();
         _songs = results[1];
         _playlists = results[2];
         _favorites = favorites;
@@ -1436,7 +1449,8 @@ class _LuRadioPageState extends State<LuRadioPage> {
                 padding: const EdgeInsets.all(24),
                 child: GeneralErrorWidget(
                   title: '没有检索到电台',
-                  errMsg: '这台服务器的直播频道里没有识别到电台。电台需要在服务端直播源里以广播/电台分类下发。',
+                  errMsg:
+                      '这台服务器的直播频道里没有识别到电台。已按音频频道、广播/电台分类、标签和 FM 频率识别；如果电台和电视混在同一组且没有任何标记，仍会保留在直播页播放。',
                   icon: Icons.radio_outlined,
                   onRetry: _reload,
                 ),
@@ -1656,9 +1670,10 @@ class _LuAudiobookShelfPageState extends State<LuAudiobookShelfPage> {
     try {
       final books = await EmbyService.instance
           .clientFor(widget.server)
-          .fetchTypedItems(
+          .fetchAudiobooks(
             userId: widget.server.userId,
-            includeItemTypes: 'AudioBook,Book',
+            parentId: '',
+            includeBooks: true,
           );
       if (!mounted) return;
       setState(() {

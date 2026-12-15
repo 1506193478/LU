@@ -21,7 +21,7 @@ enum MyDestination {
   emby,
   report,
   settings,
-  // TASK D：发现 / 想看票根 / 更新日历 / 观看统计。
+  // 更新日历 / 观看统计。发现已移入 Emby 胶囊，想看票根入口已删。
   discover,
   watchlist,
   calendar,
@@ -31,38 +31,40 @@ enum MyDestination {
 const _tileRadius = BorderRadius.all(Radius.circular(28));
 
 class MySpaceView extends StatelessWidget {
-  const MySpaceView({
-    super.key,
-    required this.stats,
-    required this.onOpen,
-  });
+  const MySpaceView({super.key, required this.stats, required this.onOpen});
 
   final WatchStats stats;
   final ValueChanged<MyDestination> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final inset = constraints.maxWidth < 600 ? 16.0 : 32.0;
-      final width = constraints.maxWidth - inset * 2;
-      final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
-      final wide = width >= 840 && !largeText;
-      return SingleChildScrollView(
-        key: const PageStorageKey('my-space'),
-        padding: EdgeInsets.fromLTRB(
-            inset, 12, inset, 32 + immersiveTabBarInset(context)),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: wide
-                ? _WideSpaceLayout(stats: stats, onOpen: onOpen)
-                // 手机端严格按 LU_3.9.19_预览.html 的「我的」页：
-                // LU 账号 + 内容 + 通用 三组 iOS 分组列表。
-                : _PreviewSpaceLayout(onOpen: onOpen),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inset = constraints.maxWidth < 600 ? 16.0 : 32.0;
+        final width = constraints.maxWidth - inset * 2;
+        final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
+        final wide = width >= 840 && !largeText;
+        return SingleChildScrollView(
+          key: const PageStorageKey('my-space'),
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            12,
+            inset,
+            32 + immersiveTabBarInset(context),
           ),
-        ),
-      );
-    });
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: wide
+                  ? _WideSpaceLayout(stats: stats, onOpen: onOpen)
+                  // 手机端严格按 LU_3.9.19_预览.html 的「我的」页：
+                  // LU 账号 + 内容 + 通用 三组 iOS 分组列表。
+                  : _PreviewSpaceLayout(onOpen: onOpen),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -106,20 +108,6 @@ class _PreviewSpaceLayout extends StatelessWidget {
               iconColor: const Color(0xFF64D2FF),
               title: '下载管理',
               onTap: () => onOpen(MyDestination.downloads),
-            ),
-            LuRow(
-              icon: Icons.explore_rounded,
-              iconColor: const Color(0xFF7A5EA8),
-              title: '发现',
-              subtitle: 'TMDB 趋势与推荐',
-              onTap: () => onOpen(MyDestination.discover),
-            ),
-            LuRow(
-              icon: Icons.confirmation_number_outlined,
-              iconColor: const Color(0xFFFF6482),
-              title: '想看票根',
-              subtitle: '一张票收好想看的',
-              onTap: () => onOpen(MyDestination.watchlist),
             ),
             LuRow(
               icon: Icons.calendar_month_outlined,
@@ -222,8 +210,9 @@ class _ProfileTileState extends State<_ProfileTile> {
                     _nickname,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: LuText.rowTitle(context)
-                        .copyWith(fontSize: 16.5, fontWeight: FontWeight.w600),
+                    style: LuText.rowTitle(
+                      context,
+                    ).copyWith(fontSize: 16.5, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 3),
                   Text(
@@ -236,8 +225,11 @@ class _ProfileTileState extends State<_ProfileTile> {
               ),
             ),
             const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded,
-                size: 17, color: LuColors.chev(context)),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 17,
+              color: LuColors.chev(context),
+            ),
           ],
         ),
       ),
@@ -267,14 +259,19 @@ class _ProfileAvatar extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: path.isEmpty
-          ? Icon(Icons.person_rounded,
-              size: size * 0.56, color: Colors.white.withValues(alpha: 0.92))
+          ? Icon(
+              Icons.person_rounded,
+              size: size * 0.56,
+              color: Colors.white.withValues(alpha: 0.92),
+            )
           : Image(
               image: FileImage(File(path)),
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Icon(Icons.person_rounded,
-                  size: size * 0.56,
-                  color: Colors.white.withValues(alpha: 0.92)),
+              errorBuilder: (_, __, ___) => Icon(
+                Icons.person_rounded,
+                size: size * 0.56,
+                color: Colors.white.withValues(alpha: 0.92),
+              ),
             ),
     );
   }
@@ -305,8 +302,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   @override
   void initState() {
     super.initState();
-    _nameController =
-        TextEditingController(text: LuProfile.instance.nickname);
+    _nameController = TextEditingController(text: LuProfile.instance.nickname);
     _avatarPath = LuProfile.instance.avatarPath;
   }
 
@@ -410,8 +406,11 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                         shape: BoxShape.circle,
                         color: LuColors.searchFill(context),
                       ),
-                      child: Icon(Icons.close_rounded,
-                          size: 16, color: LuColors.ink2(context)),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: LuColors.ink2(context),
+                      ),
                     ),
                   ),
               ],
@@ -454,8 +453,10 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                 hintText: '昵称',
                 hintStyle: TextStyle(color: LuColors.ink3(context)),
                 isCollapsed: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 13,
+                ),
                 filled: true,
                 fillColor: LuColors.searchFill(context),
                 border: OutlineInputBorder(
@@ -473,12 +474,19 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   backgroundColor: const Color(0xFF4A6CF7),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13)),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
                 ),
-                onPressed: _dirty ? _save : () => Navigator.of(context).pop(false),
-                child: Text(_dirty ? '保存' : '完成',
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w600)),
+                onPressed: _dirty
+                    ? _save
+                    : () => Navigator.of(context).pop(false),
+                child: Text(
+                  _dirty ? '保存' : '完成',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ],
@@ -489,8 +497,11 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
 }
 
 class _SheetChip extends StatelessWidget {
-  const _SheetChip(
-      {required this.icon, required this.label, required this.onTap});
+  const _SheetChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
@@ -511,11 +522,14 @@ class _SheetChip extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: LuColors.ink2(context)),
             const SizedBox(width: 6),
-            Text(label,
-                style: TextStyle(
-                    color: LuColors.ink(context),
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              label,
+              style: TextStyle(
+                color: LuColors.ink(context),
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       ),
@@ -591,30 +605,11 @@ class _WideSpaceLayout extends StatelessWidget {
             onTap: () => onOpen(MyDestination.settings),
           ),
           second: _ToolTile(
-            icon: Icons.explore_rounded,
-            title: '发现',
-            caption: 'TMDB 趋势与推荐',
-            color: colors.secondaryContainer,
-            foreground: colors.onSecondaryContainer,
-            onTap: () => onOpen(MyDestination.discover),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _AdaptivePair(
-          first: _ToolTile(
-            icon: Icons.confirmation_number_outlined,
-            title: '想看票根',
-            caption: '一张票收好想看的',
-            color: colors.tertiaryContainer,
-            foreground: colors.onTertiaryContainer,
-            onTap: () => onOpen(MyDestination.watchlist),
-          ),
-          second: _ToolTile(
             icon: Icons.calendar_month_outlined,
             title: '更新日历',
             caption: '本周哪天更新',
-            color: colors.surfaceContainer,
-            foreground: colors.onSurface,
+            color: colors.secondaryContainer,
+            foreground: colors.onSecondaryContainer,
             onTap: () => onOpen(MyDestination.calendar),
           ),
         ),
@@ -622,7 +617,6 @@ class _WideSpaceLayout extends StatelessWidget {
     );
   }
 }
-
 
 /// 时间表入口：底栏里挪走之后，这里就是它唯一的家。
 class _TimelineTile extends StatelessWidget {
@@ -670,76 +664,81 @@ class _WatchStatsPanel extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (compact)
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (compact)
+                Row(
+                  children: [
+                    _ShapeIcon(
+                      shape: _SpaceShape.sun,
+                      icon: Icons.sentiment_satisfied_alt_rounded,
+                      size: 32,
+                      color: colors.primary,
+                      foreground: colors.onPrimary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          '观看足迹',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: colors.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  '观看统计',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              const SizedBox(height: 8),
               Row(
                 children: [
-                  _ShapeIcon(
-                    shape: _SpaceShape.sun,
-                    icon: Icons.sentiment_satisfied_alt_rounded,
-                    size: 32,
-                    color: colors.primary,
-                    foreground: colors.onPrimary,
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text('观看足迹',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(
-                                  color: colors.onPrimaryContainer,
-                                  fontWeight: FontWeight.w700)),
+                    child: _StatCount(
+                      value: bangumiCount,
+                      label: '看过番剧',
+                      foreground: compact ? colors.onPrimaryContainer : null,
+                    ),
+                  ),
+                  if (compact)
+                    SizedBox(
+                      height: 32,
+                      child: VerticalDivider(
+                        width: 24,
+                        color: colors.onPrimaryContainer.withValues(alpha: .16),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Icon(
+                        Icons.auto_awesome_rounded,
+                        color: colors.primary,
+                        size: 20,
+                      ),
+                    ),
+                  Expanded(
+                    child: _StatCount(
+                      value: episodeCount,
+                      label: '观看集数',
+                      foreground: compact ? colors.onPrimaryContainer : null,
                     ),
                   ),
                 ],
-              )
-            else
-              Text('观看统计',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
-                      ?.copyWith(color: colors.onSurfaceVariant)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _StatCount(
-                    value: bangumiCount,
-                    label: '看过番剧',
-                    foreground: compact ? colors.onPrimaryContainer : null,
-                  ),
-                ),
-                if (compact)
-                  SizedBox(
-                    height: 32,
-                    child: VerticalDivider(
-                      width: 24,
-                      color: colors.onPrimaryContainer.withValues(alpha: .16),
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Icon(Icons.auto_awesome_rounded,
-                        color: colors.primary, size: 20),
-                  ),
-                Expanded(
-                  child: _StatCount(
-                    value: episodeCount,
-                    label: '观看集数',
-                    foreground: compact ? colors.onPrimaryContainer : null,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -761,17 +760,23 @@ class _StatCount extends StatelessWidget {
         // Scale large totals without shrinking their labels.
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text('$value',
-              style: theme.textTheme.displaySmall?.copyWith(
-                  color: foreground ?? theme.colorScheme.onSurface,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
+          child: Text(
+            '$value',
+            style: theme.textTheme.displaySmall?.copyWith(
+              color: foreground ?? theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
         const SizedBox(height: 2),
-        Text(label,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.labelMedium?.copyWith(
-                color: foreground ?? theme.colorScheme.onSurfaceVariant)),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: foreground ?? theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
       ],
     );
   }
@@ -789,10 +794,10 @@ class _SpaceHeading extends StatelessWidget {
           child: Text(
             '个人中心',
             style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: colors.onSurface,
-                  height: 1.2,
-                ),
+              fontWeight: FontWeight.w800,
+              color: colors.onSurface,
+              height: 1.2,
+            ),
           ),
         ),
         const SizedBox(width: 12),
@@ -807,7 +812,6 @@ class _SpaceHeading extends StatelessWidget {
     );
   }
 }
-
 
 class _ToolTile extends StatelessWidget {
   const _ToolTile({
@@ -849,21 +853,24 @@ class _ToolTile extends StatelessWidget {
               ],
             ),
             SizedBox(height: compact ? 12 : 26),
-            Text(title,
-                style: text.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700, color: foreground)),
+            Text(
+              title,
+              style: text.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: foreground,
+              ),
+            ),
             SizedBox(height: compact ? 4 : 6),
-            Text(caption,
-                style:
-                    text.bodySmall?.copyWith(color: foreground, height: 1.4)),
+            Text(
+              caption,
+              style: text.bodySmall?.copyWith(color: foreground, height: 1.4),
+            ),
           ],
         ),
       ),
     );
   }
 }
-
-
 
 class MySettingsButton extends StatelessWidget {
   const MySettingsButton({super.key, required this.onTap});
@@ -891,7 +898,6 @@ class MySettingsButton extends StatelessWidget {
   }
 }
 
-
 enum _SpaceShape { sun, clover }
 
 class _ShapeIcon extends StatelessWidget {
@@ -911,17 +917,17 @@ class _ShapeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: ClipPath(
-          clipper: _SpaceShapeClipper(shape),
-          child: ColoredBox(
-            color: color,
-            child: SizedBox.square(
-              dimension: size,
-              child: Icon(icon, color: foreground, size: size * .44),
-            ),
-          ),
+    child: ClipPath(
+      clipper: _SpaceShapeClipper(shape),
+      child: ColoredBox(
+        color: color,
+        child: SizedBox.square(
+          dimension: size,
+          child: Icon(icon, color: foreground, size: size * .44),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _SpaceShapeClipper extends CustomClipper<Path> {
@@ -934,8 +940,9 @@ class _SpaceShapeClipper extends CustomClipper<Path> {
   };
 
   @override
-  Path getClip(Size size) => _paths[shape]!
-      .transform(Matrix4.diagonal3Values(size.width, size.height, 1).storage);
+  Path getClip(Size size) => _paths[shape]!.transform(
+    Matrix4.diagonal3Values(size.width, size.height, 1).storage,
+  );
 
   @override
   bool shouldReclip(_SpaceShapeClipper oldClipper) => oldClipper.shape != shape;
@@ -1001,9 +1008,9 @@ class _ExpressiveActionState extends State<_ExpressiveAction> {
               child: IconTheme.merge(
                 data: IconThemeData(color: widget.foreground),
                 child: DefaultTextStyle.merge(
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: widget.foreground,
-                      ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelLarge?.copyWith(color: widget.foreground),
                   child: widget.child,
                 ),
               ),
@@ -1033,7 +1040,11 @@ class _AdaptivePair extends StatelessWidget {
     if (stack) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [first, SizedBox(height: gap), second],
+        children: [
+          first,
+          SizedBox(height: gap),
+          second,
+        ],
       );
     }
     return IntrinsicHeight(

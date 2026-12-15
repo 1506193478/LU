@@ -31,10 +31,7 @@ import 'package:XL/services/storage/storage.dart';
 
 /// 一个服务器的延迟实测结果。
 class SyncPlayLatencyResult {
-  const SyncPlayLatencyResult({
-    required this.endPoint,
-    required this.duration,
-  });
+  const SyncPlayLatencyResult({required this.endPoint, required this.duration});
 
   final String endPoint;
 
@@ -51,13 +48,10 @@ class SyncPlayLatencyResult {
 /// 只区分「确定死了」和「拿不准」两种：拿不准一律按能播处理，
 /// 因为播放器里的 WebView 带着真实会话去取流，这里拦下来会误伤。
 class SyncPlaySourceProbe {
-  const SyncPlaySourceProbe.ok()
-      : isOk = true,
-        statusCode = null,
-        message = '';
+  const SyncPlaySourceProbe.ok() : isOk = true, statusCode = null, message = '';
 
   const SyncPlaySourceProbe.failed({this.statusCode, required this.message})
-      : isOk = false;
+    : isOk = false;
 
   final bool isOk;
   final int? statusCode;
@@ -96,8 +90,7 @@ class SyncPlayController extends ChangeNotifier {
   final Map<String, SyncPlayLatencyResult> _latency = {};
 
   /// 服务器地址 -> 延迟结果。
-  Map<String, SyncPlayLatencyResult> get latency =>
-      Map.unmodifiable(_latency);
+  Map<String, SyncPlayLatencyResult> get latency => Map.unmodifiable(_latency);
 
   bool _isProbing = false;
 
@@ -136,23 +129,20 @@ class SyncPlayController extends ChangeNotifier {
   final SyncPlayPlayRequestAssembler _playRequestAssembler =
       SyncPlayPlayRequestAssembler();
 
-  final SyncPlayStickerAssembler _stickerAssembler =
-      SyncPlayStickerAssembler();
+  final SyncPlayStickerAssembler _stickerAssembler = SyncPlayStickerAssembler();
 
   /// 远端成员头像：按用户名索引，存解码后的内存字节。
   ///
   /// SyncPlay 协议不传头像，头像走 Chat 通道上的缩略图协议传过来（`LUSAV1|`）。
   /// 进房后双方各自广播一次；新人进来时现有成员会再广播一次，确保他能看到我们。
-  final SyncPlayAvatarAssembler _avatarAssembler =
-      SyncPlayAvatarAssembler();
+  final SyncPlayAvatarAssembler _avatarAssembler = SyncPlayAvatarAssembler();
   final Map<String, Uint8List> _avatarBytes = {};
 
   /// 头像广播准备器（编码 + 分片上限 + 30 秒冷却，与播放器侧共用）。
   final SyncPlayAvatarBroadcaster _avatarBroadcaster =
       SyncPlayAvatarBroadcaster();
 
-  Stream<SyncPlayPlayRequest> get playRequests =>
-      _playRequestController.stream;
+  Stream<SyncPlayPlayRequest> get playRequests => _playRequestController.stream;
 
   /// 本次会话里被屏蔽的成员。只在内存里，退出房间即清空。
   final Set<String> _blocked = <String>{};
@@ -243,9 +233,9 @@ class SyncPlayController extends ChangeNotifier {
 
   /// 除自己以外的成员。
   List<SyncPlayUserInfo> get otherMembers => <SyncPlayUserInfo>[
-        for (final SyncPlayUserInfo member in _members)
-          if (member.username != _username) member,
-      ];
+    for (final SyncPlayUserInfo member in _members)
+      if (member.username != _username) member,
+  ];
 
   /// 其他成员里已经报到的数量。
   int get readyCount =>
@@ -262,8 +252,7 @@ class SyncPlayController extends ChangeNotifier {
   }
 
   /// 你是不是房主。房主离场、控场权转给你时这条会从 false 翻成 true。
-  bool get isHost =>
-      _username.isNotEmpty && host?.username == _username;
+  bool get isHost => _username.isNotEmpty && host?.username == _username;
 
   /// 当前房主用户名，拿不到标记时退回名单第一个人。用于成员名单刷新前后对比，
   /// 判断房主有没有换人。
@@ -349,9 +338,9 @@ class SyncPlayController extends ChangeNotifier {
   }
 
   static String generateRoomNumber() => List.generate(
-        kSyncPlayRoomNumberLength,
-        (_) => _random.nextInt(10),
-      ).join();
+    kSyncPlayRoomNumberLength,
+    (_) => _random.nextInt(10),
+  ).join();
 
   static String generateUserName() {
     const String consonants = 'bcdfghjklmnpqrstvwxyz';
@@ -408,7 +397,10 @@ class SyncPlayController extends ChangeNotifier {
   Future<void> _probeOne(String endPoint) async {
     final parsed = parseSyncPlayEndPoint(endPoint);
     if (parsed == null) {
-      _latency[endPoint] = SyncPlayLatencyResult(endPoint: endPoint, duration: null);
+      _latency[endPoint] = SyncPlayLatencyResult(
+        endPoint: endPoint,
+        duration: null,
+      );
       return;
     }
     try {
@@ -417,12 +409,19 @@ class SyncPlayController extends ChangeNotifier {
         port: parsed.port,
         enableTLS: isOfficialSyncPlayEndPoint(parsed),
       );
-      _latency[endPoint] =
-          SyncPlayLatencyResult(endPoint: endPoint, duration: duration);
+      _latency[endPoint] = SyncPlayLatencyResult(
+        endPoint: endPoint,
+        duration: duration,
+      );
     } catch (e) {
-      KazumiLogger()
-          .w('SyncPlay: latency probe failed for $endPoint', error: e);
-      _latency[endPoint] = SyncPlayLatencyResult(endPoint: endPoint, duration: null);
+      KazumiLogger().w(
+        'SyncPlay: latency probe failed for $endPoint',
+        error: e,
+      );
+      _latency[endPoint] = SyncPlayLatencyResult(
+        endPoint: endPoint,
+        duration: null,
+      );
     }
     if (!_isProbing) {
       notifyListeners();
@@ -442,8 +441,7 @@ class SyncPlayController extends ChangeNotifier {
   /// 返回是否成功加入；失败时 [error] 会带上原因。
   Future<bool> joinRoom(String room, String username) async {
     await leaveRoom();
-    final parsed = parseSyncPlayEndPoint(_endPoint);
-    if (parsed == null) {
+    if (parseSyncPlayEndPoint(_endPoint) == null) {
       _setError('服务器地址不合法：$_endPoint');
       return false;
     }
@@ -470,50 +468,57 @@ class SyncPlayController extends ChangeNotifier {
     _setError(null);
     notifyListeners();
 
-    final client = SyncplayClient(host: parsed.host, port: parsed.port);
-    _client = client;
-    _listen(client);
-
-    try {
-      await client.connect(
-        enableTLS: isOfficialSyncPlayEndPoint(parsed),
-      );
-      if (!identical(_client, client)) {
-        return false;
+    final candidates = syncPlayEndPointCandidates(_endPoint);
+    Object? lastError;
+    for (final candidate in candidates) {
+      final parsed = parseSyncPlayEndPoint(candidate)!;
+      final client = SyncplayClient(host: parsed.host, port: parsed.port);
+      _client = client;
+      _listen(client);
+      try {
+        await client.connect(enableTLS: isOfficialSyncPlayEndPoint(parsed));
+        if (!identical(_client, client)) return false;
+        await client.joinRoom(room, username);
+        if (!identical(_client, client)) return false;
+        if (candidate != _endPoint) {
+          // Remember the official port that actually worked so the player
+          // path and the next lobby visit do not repeat the dead route.
+          setEndPoint(candidate);
+        }
+        _room = room;
+        _phase = SyncPlayPhase.inRoom;
+        _reconnectAttempt = 0;
+        _recentRooms = SyncPlayRecentRoom.record(
+          room: room,
+          endPoint: _endPoint,
+          title: _selected == null
+              ? ''
+              : (_selected!.nameCn.isNotEmpty
+                    ? _selected!.nameCn
+                    : _selected!.name),
+        );
+        notifyListeners();
+        unawaited(broadcastAvatar());
+        return true;
+      } catch (e) {
+        if (!identical(_client, client)) return false;
+        lastError = e;
+        KazumiLogger().w('SyncPlay: join via $candidate failed', error: e);
+        await _closeClient();
+        if (e is! SyncplayConnectionException) break;
       }
-      await client.joinRoom(room, username);
-      if (!identical(_client, client)) {
-        return false;
-      }
-      _room = room;
-      _phase = SyncPlayPhase.inRoom;
-      _reconnectAttempt = 0;
-      // 进房成功就记一条，下次在大厅能一键重回。
-      _recentRooms = SyncPlayRecentRoom.record(
-        room: room,
-        endPoint: _endPoint,
-        title: _selected == null
-            ? ''
-            : (_selected!.nameCn.isNotEmpty
-                ? _selected!.nameCn
-                : _selected!.name),
-      );
-      notifyListeners();
-      // 进房成功就广播一次自己的头像；对方据此显示真实头像，而不是首字色块。
-      unawaited(broadcastAvatar());
-      return true;
-    } catch (e) {
-      if (!identical(_client, client)) {
-        return false;
-      }
-      final message = e is SyncplayException ? e.message : e.toString();
-      KazumiLogger().e('SyncPlay: join room failed', error: e);
-      _setError('连接失败：$message');
-      await _closeClient();
-      _phase = SyncPlayPhase.lobby;
-      notifyListeners();
-      return false;
     }
+
+    final message = lastError is SyncplayException
+        ? lastError.message
+        : '$lastError';
+    final tried = candidates.length > 1
+        ? '已自动尝试 ${candidates.length} 个官方服务器仍未连通。'
+        : '';
+    _setError('连接失败：$message。$tried请检查网络，或在「一起看设置」里换服务器。');
+    _phase = SyncPlayPhase.lobby;
+    notifyListeners();
+    return false;
   }
 
   void _listen(SyncplayClient client) {
@@ -521,8 +526,13 @@ class SyncPlayController extends ChangeNotifier {
       null,
       onError: (Object error) {
         if (!identical(_client, client)) return;
-        final message =
-            error is SyncplayException ? error.message : error.toString();
+        // During the initial join, joinRoom owns failure handling so it can
+        // fall back to another official endpoint. Handling the same socket
+        // error here would close the attempt and cancel that fallback.
+        if (_phase == SyncPlayPhase.connecting) return;
+        final message = error is SyncplayException
+            ? error.message
+            : error.toString();
         KazumiLogger().e('SyncPlay: session error $message', error: error);
         unawaited(_handleConnectionLost(client, message));
       },
@@ -640,8 +650,10 @@ class SyncPlayController extends ChangeNotifier {
         return;
       }
       if (SyncPlayStickerMessage.isSticker(text)) {
-        final SyncPlayStickerMessage? sticker =
-            _stickerAssembler.add(sender, text);
+        final SyncPlayStickerMessage? sticker = _stickerAssembler.add(
+          sender,
+          text,
+        );
         // 分片没收齐就先不显示，免得聊天里冒出一串半截协议。
         if (sticker == null) return;
         _appendMessage(
@@ -654,11 +666,7 @@ class SyncPlayController extends ChangeNotifier {
         return;
       }
       _appendMessage(
-        SyncPlayChatMessage(
-          username: sender,
-          message: text,
-          fromRemote: true,
-        ),
+        SyncPlayChatMessage(username: sender, message: text, fromRemote: true),
       );
     });
     client.onRoomMessage.listen((message) {
@@ -832,8 +840,7 @@ class SyncPlayController extends ChangeNotifier {
     try {
       // 服务器把单条聊天截到 150 字符，必须按分片逐条发。
       final String messageId = SyncPlayPlayRequest.randomMessageId();
-      final List<String> chunks =
-          request.encodeChunks(messageId: messageId);
+      final List<String> chunks = request.encodeChunks(messageId: messageId);
       Future<void> sendRounds() async {
         for (final String chunk in chunks) {
           await sendClient.sendChatMessage(chunk);
@@ -845,18 +852,20 @@ class SyncPlayController extends ChangeNotifier {
       // 稍等片刻再重发一轮，给服务端丢片留出被接收方察觉的时间。
       // 不能等太久：房主广播完很快就会离开大厅去起播，重发窗口一旦
       // 关了就再也发不出去了。
-      unawaited(Future<void>(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-        if (!identical(_client, sendClient) || !isInRoom) return;
-        try {
-          await sendRounds();
-        } catch (e) {
-          KazumiLogger().w(
-            'SyncPlay: announce playback retry failed',
-            error: e,
-          );
-        }
-      }));
+      unawaited(
+        Future<void>(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          if (!identical(_client, sendClient) || !isInRoom) return;
+          try {
+            await sendRounds();
+          } catch (e) {
+            KazumiLogger().w(
+              'SyncPlay: announce playback retry failed',
+              error: e,
+            );
+          }
+        }),
+      );
       return true;
     } catch (e) {
       KazumiLogger().w('SyncPlay: announce playback failed', error: e);
@@ -900,8 +909,9 @@ class SyncPlayController extends ChangeNotifier {
   Future<void> broadcastAvatar() async {
     final client = _client;
     if (client == null || !isInRoom) return;
-    final String path =
-        GStorage.getSetting<String>(SettingsKeys.userAvatarPath);
+    final String path = GStorage.getSetting<String>(
+      SettingsKeys.userAvatarPath,
+    );
     final List<String>? chunks = await _avatarBroadcaster.prepareChunks(path);
     if (chunks == null) return;
     try {
@@ -955,9 +965,7 @@ class SyncPlayController extends ChangeNotifier {
     _reconnectAttempt++;
     final int attempt = _reconnectAttempt;
     final int delayMs = 600 * (1 << (attempt - 1));
-    _setError(
-      '连接断开，${(delayMs / 1000).toStringAsFixed(1)} 秒后重连（第 $attempt 次）',
-    );
+    _setError('连接断开，${(delayMs / 1000).toStringAsFixed(1)} 秒后重连（第 $attempt 次）');
     notifyListeners();
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(Duration(milliseconds: delayMs), () async {
@@ -1129,22 +1137,20 @@ class SyncPlayController extends ChangeNotifier {
       await PluginSiteClient.instance
           .requestText(target, method: 'GET', cancelToken: token)
           .timeout(
-        const Duration(seconds: 8),
-        onTimeout: () {
-          token.cancel('source probe timeout');
-          throw TimeoutException('source probe timeout');
-        },
-      );
+            const Duration(seconds: 8),
+            onTimeout: () {
+              token.cancel('source probe timeout');
+              throw TimeoutException('source probe timeout');
+            },
+          );
       return const SyncPlaySourceProbe.ok();
     } on TimeoutException {
       KazumiLogger().w('SyncPlay: source probe timeout -> $target');
       return const SyncPlaySourceProbe.failed(message: '源站 8 秒没响应');
     } on NetworkException catch (e) {
       final int? status = e.statusCode;
-      final bool aliveButGuarded = status == 401 ||
-          status == 403 ||
-          status == 405 ||
-          status == 429;
+      final bool aliveButGuarded =
+          status == 401 || status == 403 || status == 405 || status == 429;
       if (aliveButGuarded) {
         KazumiLogger().w('SyncPlay: source probe got $status, let it pass');
         return const SyncPlaySourceProbe.ok();
@@ -1152,10 +1158,7 @@ class SyncPlayController extends ChangeNotifier {
       KazumiLogger().w(
         'SyncPlay: source probe failed (${e.type}$status) -> $target',
       );
-      return SyncPlaySourceProbe.failed(
-        statusCode: status,
-        message: e.message,
-      );
+      return SyncPlaySourceProbe.failed(statusCode: status, message: e.message);
     } catch (e) {
       // 探针本身出错不该拦住开播，按「拿不准」放行。
       KazumiLogger().w('SyncPlay: source probe crashed, ignored', error: e);

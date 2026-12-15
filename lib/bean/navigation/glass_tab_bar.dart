@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/utils/immersive_theme.dart';
 import 'package:XL/utils/motion.dart';
 
@@ -127,7 +128,7 @@ class _SolidTabBar extends StatelessWidget {
         child: Container(
           height: KazumiTabBar.height,
           decoration: BoxDecoration(
-            color: dark ? const Color(0xFF232228) : Colors.white,
+            color: dark ? const Color(0xFF232228) : LuSurfacePalette.lightCard,
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: dark

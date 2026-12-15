@@ -183,7 +183,7 @@ class _LuCloudBrowsePageState extends State<LuCloudBrowsePage> {
         height: 1,
         thickness: 1,
         indent: 52,
-        color: dark ? Colors.white12 : const Color(0xFFF0F0F3),
+        color: dark ? Colors.white12 : LuColors.cardRaised(context),
       ),
       itemBuilder: (context, i) {
         final f = _files[i];

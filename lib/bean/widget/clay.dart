@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 
 import 'package:XL/utils/immersive_theme.dart';
 import 'package:XL/utils/motion.dart';
@@ -77,9 +78,9 @@ class ClayToneColors {
               fg: Color(0xFFD6D6DD),
             )
           : const ClayToneColors(
-              light: Color(0xFFF7F8FB),
-              dark: Color(0xFFE3E5EC),
-              fg: Color(0xFF3A3B44),
+              light: LuSurfacePalette.lightCard,
+              dark: LuSurfacePalette.lightSunken,
+              fg: LuSurfacePalette.lightInk2,
             ),
       ClayTone.surface => darkMode
           ? const ClayToneColors(
@@ -88,9 +89,9 @@ class ClayToneColors {
               fg: Color(0xFFEDEDF2),
             )
           : const ClayToneColors(
-              light: Color(0xFFFFFFFF),
-              dark: Color(0xFFE9EAF0),
-              fg: Color(0xFF1B1C22),
+              light: LuSurfacePalette.lightGlassTop,
+              dark: LuSurfacePalette.lightRaised,
+              fg: LuSurfacePalette.lightInk,
             ),
     };
   }
@@ -118,10 +119,10 @@ class ClayToneColors {
     }
     // 0.55：再淡一点（0.62 以上）主操作按钮在浅色页面上就像禁用态了，
     // 再深一点白字规则又得推翻。这一档深墨字仍有 9:1 左右。
-    final Color pastel = Color.lerp(seed, Colors.white, 0.55)!;
+    final Color pastel = Color.lerp(seed, LuSurfacePalette.lightCard, 0.42)!;
     return ClayToneColors(
-      light: Color.lerp(pastel, Colors.white, 0.12)!,
-      dark: Color.lerp(pastel, Colors.black, 0.12)!,
+      light: Color.lerp(pastel, LuSurfacePalette.lightGlassTop, 0.18)!,
+      dark: Color.lerp(pastel, Colors.black, 0.18)!,
       fg: const Color(0xFF16121F),
       strong: Color.lerp(seed, Colors.black, 0.06)!,
     );
@@ -396,8 +397,8 @@ class GlassPanel extends StatelessWidget {
                   Colors.white.withValues(alpha: opacity * 0.6),
                 ]
               : [
-                  Colors.white.withValues(alpha: 0.88),
-                  Colors.white.withValues(alpha: 0.64),
+                  LuSurfacePalette.lightGlassTop.withValues(alpha: 0.86),
+                  LuSurfacePalette.lightGlassBottom.withValues(alpha: 0.72),
                 ],
         ),
         borderRadius: BorderRadius.circular(radius),
@@ -1086,7 +1087,7 @@ class _ClaySwitchState extends State<ClaySwitch> {
                     gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [Color(0xFFFDFDFF), Color(0xFFD6D9E2)],
+                      colors: [Color(0xFFDCE7F3), Color(0xFFAFC2D8)],
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -1320,7 +1321,7 @@ class _ClaySliderState extends State<ClaySlider> {
                         gradient: const LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color(0xFFFDFDFF), Color(0xFFD3D6E0)],
+                          colors: [Color(0xFFDCE7F3), Color(0xFFA9BCD4)],
                         ),
                         boxShadow: [
                           BoxShadow(

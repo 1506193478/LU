@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +7,8 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
+import 'package:XL/services/emby/server_import_parser.dart';
+import 'package:XL/services/emby/server_latency.dart';
 
 /// 服务器表单里「备用线路」那一行的落地页。
 ///
@@ -46,11 +48,75 @@ class _BackupLinesSheet extends StatefulWidget {
 
 class _BackupLinesSheetState extends State<_BackupLinesSheet> {
   late List<LuBackupLine> _lines;
+  final Map<String, ServerLatencyResult> _latencies = {};
+  bool _refreshing = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _lines = List<LuBackupLine>.of(widget.initial);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_refreshLatencies());
+    });
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      unawaited(_refreshLatencies());
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshLatencies() async {
+    if (_refreshing || _lines.isEmpty) return;
+    _refreshing = true;
+    try {
+      final results = await Future.wait([
+        for (final line in _lines) measureServerLatency(line.baseUrl),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        for (var i = 0; i < _lines.length; i++) {
+          _latencies[_lines[i].id] = results[i];
+        }
+      });
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<void> _importClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final parsed = parseServerImportText(data?.text ?? '');
+    if (!mounted) return;
+    final incoming = <LuBackupLine>[
+      if (parsed.hasServer)
+        LuBackupLine(
+          id: 'clip-${DateTime.now().microsecondsSinceEpoch}-main',
+          name: parsed.name,
+          host: parsed.host,
+          path: parsed.path,
+          port: parsed.port,
+          https: parsed.https ?? false,
+        ),
+      ...parsed.backupLines,
+    ];
+    if (incoming.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('剪贴板里没识别到线路地址')));
+      return;
+    }
+    final existing = _lines.map((line) => line.baseUrl).toSet();
+    _apply([
+      ..._lines,
+      for (final line in incoming)
+        if (!existing.contains(line.baseUrl)) line,
+    ]);
+    unawaited(_refreshLatencies());
   }
 
   void _apply(List<LuBackupLine> next) {
@@ -62,6 +128,7 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
     final result = await showBackupLineSheet(context);
     if (result == null || !result.saved || !mounted) return;
     _apply([..._lines, result.line!]);
+    unawaited(_refreshLatencies());
   }
 
   Future<void> _edit(int index) async {
@@ -100,7 +167,7 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
                   ),
                 ),
                 Positioned(
-                  right: 4,
+                  left: 4,
                   top: 0,
                   bottom: 0,
                   child: Row(
@@ -110,10 +177,29 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
                         size: 19,
                         onTap: () => Navigator.of(context).maybePop(),
                       ),
+                      Text(
+                        '添加 Emby',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: LuColors.blue,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  right: 4,
+                  top: 0,
+                  bottom: 0,
+                  child: Row(
+                    children: [
                       _BarIcon(
-                        icon: Icons.add_rounded,
-                        size: 24,
-                        onTap: _add,
+                        icon: _refreshing
+                            ? Icons.hourglass_top_rounded
+                            : Icons.refresh_rounded,
+                        size: 23,
+                        onTap: () => unawaited(_refreshLatencies()),
                       ),
                     ],
                   ),
@@ -122,21 +208,90 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
             ),
           ),
           Expanded(
-            child: _lines.isEmpty
-                ? _NoContent(dark: dark)
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 34),
-                    children: [
-                      for (var i = 0; i < _lines.length; i++)
-                        _LineTile(
-                          dark: dark,
-                          line: _lines[i],
-                          index: i,
-                          onTap: () => _edit(i),
-                          onDelete: () => _apply([..._lines]..removeAt(i)),
-                        ),
-                    ],
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 34),
+              children: [
+                Text(
+                  '同一台服务器的其它入口地址。当前线路不可用时会自动切换到下一条。延迟每 15 秒自动刷新。',
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: LuColors.ink2(context),
                   ),
+                ),
+                const SizedBox(height: 18),
+                if (_lines.isEmpty)
+                  SheetGroup(
+                    dark: dark,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 30,
+                        ),
+                        child: Text(
+                          '还没有线路，先添加一条或从服务器获取。',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: LuColors.ink2(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  for (var i = 0; i < _lines.length; i++)
+                    _LineTile(
+                      dark: dark,
+                      line: _lines[i],
+                      index: i,
+                      latency: _latencies[_lines[i].id],
+                      onTap: () => _edit(i),
+                      onDelete: () => _apply([..._lines]..removeAt(i)),
+                    ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: FilledButton.tonalIcon(
+                          onPressed: _add,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('添加线路'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: LuColors.card(context),
+                            foregroundColor: LuColors.ink(context),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: SizedBox(
+                        height: 56,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => unawaited(_importClipboard()),
+                          icon: const Icon(Icons.content_paste_go_rounded),
+                          label: const Text('从剪贴板导入'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: LuColors.card(context),
+                            foregroundColor: LuColors.ink(context),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -148,11 +303,7 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
 ///
 /// 不能用 IconButton：它自带 48×48 的最小点击区，两颗并排就把标题挤偏了。
 class _BarIcon extends StatelessWidget {
-  const _BarIcon({
-    required this.icon,
-    required this.size,
-    required this.onTap,
-  });
+  const _BarIcon({required this.icon, required this.size, required this.onTap});
 
   final IconData icon;
   final double size;
@@ -180,10 +331,12 @@ class _LineTile extends StatelessWidget {
     required this.index,
     required this.onTap,
     required this.onDelete,
+    this.latency,
   });
 
   final bool dark;
   final LuBackupLine line;
+  final ServerLatencyResult? latency;
   final int index;
   final VoidCallback onTap;
   final VoidCallback onDelete;
@@ -193,11 +346,11 @@ class _LineTile extends StatelessWidget {
     final card = Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: dark ? const Color(0xFF1F1E22) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: LuColors.card(context),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
@@ -250,6 +403,26 @@ class _LineTile extends StatelessWidget {
                   ],
                 ),
               ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: (latency?.reachable ?? false)
+                      ? LuColors.green.withValues(alpha: 0.16)
+                      : LuColors.searchFill(context),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  latency?.label ?? '测速中',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: (latency?.reachable ?? false)
+                        ? const Color(0xFF2E7D32)
+                        : LuColors.ink3(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
@@ -288,63 +461,10 @@ class _LineTile extends StatelessWidget {
   }
 }
 
-/// 「无内容」空状态：空心圆环 + 斜杠。
-class _NoContent extends StatelessWidget {
-  const _NoContent({required this.dark});
-
-  final bool dark;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = dark
-        ? Colors.white.withValues(alpha: 0.38)
-        : const Color(0xFF9A9AA0);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: color, width: 3.5),
-            ),
-            child: Center(
-              child: Transform.rotate(
-                angle: math.pi / 4,
-                child: Container(
-                  width: 48,
-                  height: 3.5,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            '无内容',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: LuColors.ink(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 「线路」编辑页的结果：保存了一条，或者删掉了这条。
 class LineSheetResult {
   const LineSheetResult.saved(LuBackupLine this.line) : deleted = false;
-  const LineSheetResult.deleted()
-      : line = null,
-        deleted = true;
+  const LineSheetResult.deleted() : line = null, deleted = true;
 
   final LuBackupLine? line;
   final bool deleted;
@@ -390,6 +510,8 @@ class _LineSheetState extends State<_LineSheet> {
   bool _https = false;
   bool _failed = false;
   String _message = '';
+  Timer? _probeTimer;
+  bool _portTouched = false;
 
   @override
   void initState() {
@@ -400,10 +522,43 @@ class _LineSheetState extends State<_LineSheet> {
     _path = TextEditingController(text: e?.path ?? '');
     _port = TextEditingController(text: (e?.port ?? 0) > 0 ? '${e!.port}' : '');
     _https = e?.https ?? false;
+    _portTouched = (e?.port ?? 0) > 0;
+  }
+
+  void _onHostChanged(String value) {
+    final parsed = parseServerImportText(value);
+    if (parsed.hasServer &&
+        (value.contains('://') || value.contains('/') || value.contains('@'))) {
+      _host.text = parsed.host;
+      _host.selection = TextSelection.collapsed(offset: _host.text.length);
+      if (parsed.path.isNotEmpty) _path.text = parsed.path;
+      if (parsed.port > 0) {
+        _port.text = '${parsed.port}';
+        _portTouched = true;
+      }
+      if (parsed.https != null) setState(() => _https = parsed.https!);
+    }
+    _probeTimer?.cancel();
+    _probeTimer = Timer(const Duration(milliseconds: 650), () async {
+      if (_portTouched || _host.text.trim().isEmpty) return;
+      final detected = await detectServerEndpoint(
+        host: _host.text.trim(),
+        path: _path.text.trim(),
+        preferHttps: _https,
+      );
+      if (!mounted || detected == null) return;
+      setState(() {
+        _https = detected.https;
+        _port.text = '${detected.port}';
+        _failed = false;
+        _message = '已自动识别端口 ${detected.port} · 延迟 ${detected.latency.label}';
+      });
+    });
   }
 
   @override
   void dispose() {
+    _probeTimer?.cancel();
     _name.dispose();
     _host.dispose();
     _path.dispose();
@@ -433,7 +588,8 @@ class _LineSheetState extends State<_LineSheet> {
     Navigator.of(context).pop(
       LineSheetResult.saved(
         LuBackupLine(
-          id: widget.existing?.id ??
+          id:
+              widget.existing?.id ??
               'line-${DateTime.now().microsecondsSinceEpoch}',
           name: _name.text.trim(),
           host: _host.text.trim(),
@@ -467,43 +623,52 @@ class _LineSheetState extends State<_LineSheet> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 34),
               children: [
-                SheetGroup(dark: dark, children: [
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '名称',
-                    hint: 'Name (必填)',
-                    controller: _name,
-                  ),
-                ]),
+                SheetGroup(
+                  dark: dark,
+                  children: [
+                    SheetFieldRow(
+                      dark: dark,
+                      label: '名称',
+                      hint: '线路名称',
+                      controller: _name,
+                    ),
+                  ],
+                ),
                 SheetGroupLabel(dark: dark, text: '服务器地址'),
-                SheetGroup(dark: dark, children: [
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '主机',
-                    hint: 'Host (必填)',
-                    controller: _host,
-                  ),
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '路径',
-                    hint: 'Path (可选)',
-                    controller: _path,
-                  ),
-                  SheetFieldRow(
-                    dark: dark,
-                    label: '端口',
-                    hint: '8096',
-                    controller: _port,
-                    keyboard: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                  SheetSwitchRow(
-                    dark: dark,
-                    label: 'https',
-                    value: _https,
-                    onChanged: (v) => setState(() => _https = v),
-                  ),
-                ]),
+                SheetGroup(
+                  dark: dark,
+                  children: [
+                    SheetFieldRow(
+                      dark: dark,
+                      label: '地址',
+                      hint: '服务器域名或 IP',
+                      controller: _host,
+                      onChanged: _onHostChanged,
+                    ),
+                    SheetFieldRow(
+                      dark: dark,
+                      label: '端口',
+                      hint: '8096',
+                      controller: _port,
+                      onChanged: (_) => _portTouched = true,
+                      keyboard: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    ),
+                    SheetFieldRow(
+                      dark: dark,
+                      label: '路径',
+                      hint: '可留空，如 /emby',
+                      controller: _path,
+                    ),
+                    SheetSwitchRow(
+                      dark: dark,
+                      label: 'HTTPS',
+                      subtitle: _https ? 'HTTPS 连接' : 'HTTP 连接',
+                      value: _https,
+                      onChanged: (v) => setState(() => _https = v),
+                    ),
+                  ],
+                ),
                 if (_message.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
@@ -519,26 +684,30 @@ class _LineSheetState extends State<_LineSheet> {
                   ),
                 if (widget.existing != null) ...[
                   const SizedBox(height: 22),
-                  SheetGroup(dark: dark, children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _delete,
-                      child: SizedBox(
-                        height: 48,
-                        child: Center(
-                          child: Text(
-                            '删除线路',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFFE5484D)
-                                  .withValues(alpha: dark ? 0.9 : 1),
+                  SheetGroup(
+                    dark: dark,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _delete,
+                        child: SizedBox(
+                          height: 48,
+                          child: Center(
+                            child: Text(
+                              '删除线路',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: const Color(
+                                  0xFFE5484D,
+                                ).withValues(alpha: dark ? 0.9 : 1),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                 ],
               ],
             ),

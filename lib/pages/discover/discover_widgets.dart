@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/modules/tmdb/tmdb_config.dart';
 import 'package:XL/modules/tmdb/tmdb_models.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
@@ -46,12 +47,12 @@ class LuGlassCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: dark
                       ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.white.withValues(alpha: 0.55),
+                      : LuSurfacePalette.lightGlassTop.withValues(alpha: 0.78),
                   borderRadius: borderRadius,
                   border: Border.all(
                     color: dark
                         ? Colors.white.withValues(alpha: 0.16)
-                        : Colors.white.withValues(alpha: 0.7),
+                        : Colors.white.withValues(alpha: 0.38),
                     width: 0.8,
                   ),
                 ),

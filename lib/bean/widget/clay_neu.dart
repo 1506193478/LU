@@ -17,6 +17,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 
 import 'package:XL/pages/emby/emby_preview_style.dart';
 
@@ -148,20 +149,20 @@ class NeuTokens {
   );
 
   static const NeuTokens light = NeuTokens(
-    base: Color(0xFFE8EAF0),
+    base: LuSurfacePalette.lightPage,
     // 用户原本调的是 0%（凸起面和底色同色），桌面大卡片靠阴影还能撑住，
     // 但手机上底部导航条和 3 列小卡片只有 ~110px 宽，纯靠阴影会「看不见」。
     // 这里给到约 3% 提亮：肉眼能分出「这是块浮起来的板」，又不破坏干净感。
-    raised: Color(0xFFEFF1F6),
-    recess: Color(0xFFDDDFE5),
+    raised: LuSurfacePalette.lightCard,
+    recess: LuSurfacePalette.lightSunken,
     // 柔蓝灰，不能用偏硬的 #C3C9D6，不然会糊出脏边。
     shadowDark: Color(0x3196A1B5),
     shadowLight: Color(0x4CFFFFFF),
     insetDark: Color(0x3896A1B5),
     insetLight: Color(0x3DFFFFFF),
-    edgeTop: Color(0x8CFFFFFF),
+    edgeTop: Color(0x47FFFFFF),
     edgeBottom: Color(0x0B141828),
-    mediaLine: Color(0x99FFFFFF),
+    mediaLine: Color(0x59FFFFFF),
   );
 
   static NeuTokens of(BuildContext context) =>

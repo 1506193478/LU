@@ -83,6 +83,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   /// 别人发起「开始一起看」时自动跟播用的订阅。
   StreamSubscription<SyncPlayPlayRequest>? _playRequestSubscription;
   bool _isFollowingRemotePlay = false;
+
   /// 上一次处理的播放请求签名 + 时间。发送方会用同一个消息 id 原样重发
   /// 一轮来补丢失的分片，收齐的组会重复解出同一个请求；同一部片短时间
   /// 内只处理一次，免得重复弹 toast（15 秒足够盖过重发窗口）。
@@ -160,11 +161,13 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     _usernameController.text = controller.username;
     _roomController.text = '';
     _chatDanmaku = GStorage.getSetting<bool>(SettingsKeys.syncPlayChatDanmaku);
-    _presenceNotice =
-        GStorage.getSetting<bool>(SettingsKeys.syncPlayPresenceNotice);
+    _presenceNotice = GStorage.getSetting<bool>(
+      SettingsKeys.syncPlayPresenceNotice,
+    );
     unawaited(_readClipboardRoom());
-    _playRequestSubscription =
-        controller.playRequests.listen(_followRemotePlay);
+    _playRequestSubscription = controller.playRequests.listen(
+      _followRemotePlay,
+    );
     _nudgeSubscription = controller.nudges.listen((from) {
       if (!mounted) return;
       KazumiHaptics.select();
@@ -294,10 +297,9 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                           const SizedBox(height: 2),
                           Text(
                             subtitle,
-                            style: Theme.of(ctx)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: colors.onSurfaceVariant),
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
@@ -316,20 +318,13 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  tile(
-                    '自动跟播',
-                    '别人开始播放时自动进入同一部番',
-                    _autoFollow,
-                    (v) {
-                      setDialogState(() => _autoFollow = v);
-                      if (mounted) setState(() {});
-                    },
-                  ),
+                  tile('自动跟播', '别人开始播放时自动进入同一部番', _autoFollow, (v) {
+                    setDialogState(() => _autoFollow = v);
+                    if (mounted) setState(() {});
+                  }),
                   tile(
                     '聊天弹幕',
-                    _chatDanmaku
-                        ? '房间里的聊天飘在播放画面上'
-                        : '只在聊天记录里显示',
+                    _chatDanmaku ? '房间里的聊天飘在播放画面上' : '只在聊天记录里显示',
                     _chatDanmaku,
                     (v) {
                       setDialogState(() => _chatDanmaku = v);
@@ -341,9 +336,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   ),
                   tile(
                     '进出提醒',
-                    _presenceNotice
-                        ? '有人进出房间时在顶部提示'
-                        : '不提示，聊天记录里还留着',
+                    _presenceNotice ? '有人进出房间时在顶部提示' : '不提示，聊天记录里还留着',
                     _presenceNotice,
                     (v) {
                       setDialogState(() => _presenceNotice = v);
@@ -441,8 +434,9 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
 
   /// 编辑置顶公告。留空 = 取消置顶。
   Future<void> _editPin() async {
-    final TextEditingController textController =
-        TextEditingController(text: controller.pinnedNotice ?? '');
+    final TextEditingController textController = TextEditingController(
+      text: controller.pinnedNotice ?? '',
+    );
     final String? result = await KazumiDialog.show<String>(
       context: context,
       builder: (ctx) => ClayDialog(
@@ -531,8 +525,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 latency == null
                     ? '还没测，点下面的「重新测速」'
                     : (latency.reachable
-                        ? '${latency.milliseconds} ms'
-                        : '连不上，换一台服务器试试'),
+                          ? '${latency.milliseconds} ms'
+                          : '连不上，换一台服务器试试'),
               ),
               (
                 controller.isInRoom,
@@ -622,8 +616,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     final title = controller.selected == null
         ? ''
         : (controller.selected!.nameCn.isNotEmpty
-            ? controller.selected!.nameCn
-            : controller.selected!.name);
+              ? controller.selected!.nameCn
+              : controller.selected!.name);
     final buffer = StringBuffer()
       ..writeln(title.isEmpty ? '来一起看番！' : '一起来看《$title》')
       ..writeln('房间号：${controller.room}')
@@ -679,10 +673,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     if (controller.isInRoom) {
       _startWatching();
     } else {
-      KazumiDialog.showToast(
-        message: '已选择来源，创建或加入房间后即可开始',
-        context: context,
-      );
+      KazumiDialog.showToast(message: '已选择来源，创建或加入房间后即可开始', context: context);
     }
   }
 
@@ -748,21 +739,23 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     await Future<void>.delayed(kCircularRevealDuration);
     if (!mounted) return;
     KazumiHaptics.success();
-    context.pushNamed(
-      '/video/',
-      arguments: OnlineVideoPlaybackArgs(
-        bangumiItem: args.bangumiItem,
-        plugin: args.plugin,
-        title: args.title,
-        src: args.src,
-        roads: args.roads,
-        syncPlayRoom: room,
-        syncPlayUserName: username,
-      ),
-    ).then((_) {
-      // 从播放器回来后把遮罩收掉。
-      if (mounted) setState(() => _revealOrigin = null);
-    });
+    context
+        .pushNamed(
+          '/video/',
+          arguments: OnlineVideoPlaybackArgs(
+            bangumiItem: args.bangumiItem,
+            plugin: args.plugin,
+            title: args.title,
+            src: args.src,
+            roads: args.roads,
+            syncPlayRoom: room,
+            syncPlayUserName: username,
+          ),
+        )
+        .then((_) {
+          // 从播放器回来后把遮罩收掉。
+          if (mounted) setState(() => _revealOrigin = null);
+        });
   }
 
   /// 房间里有人点了「开始一起看」，自动跟播同一部番、同一个片源。
@@ -826,7 +819,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
           KazumiDialog.showToast(
             message: plugin == null
                 ? '房间里有人在看《$title》，但你没有装规则源「${request.pluginName}」，'
-                    '你自己的源里也没搜到这部'
+                      '你自己的源里也没搜到这部'
                 : '对方选的片源已失效，你自己的源里也没搜到这部',
             context: context,
             duration: const Duration(seconds: 4),
@@ -853,10 +846,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
       );
     }
 
-    KazumiDialog.showToast(
-      message: '正在加入《$title》',
-      context: context,
-    );
+    KazumiDialog.showToast(message: '正在加入《$title》', context: context);
     try {
       // 播放器会重新加入同一个房间，先把大厅这条连接让出来。
       await controller.leaveRoom();
@@ -956,7 +946,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
           ListenableBuilder(
             listenable: controller,
             builder: (context, _) {
-              final bool inRoom = controller.isInRoom &&
+              final bool inRoom =
+                  controller.isInRoom &&
                   controller.phase != SyncPlayPhase.connecting;
               return Stack(
                 children: [
@@ -971,8 +962,8 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                         child: controller.phase == SyncPlayPhase.connecting
                             ? _buildConnectingBody(context)
                             : inRoom
-                                ? _buildRoomBody(context)
-                                : _buildLobbyBody(context),
+                            ? _buildRoomBody(context)
+                            : _buildLobbyBody(context),
                       ),
                     ],
                   ),
@@ -1015,9 +1006,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text('一起看', style: LuText.pageTitle(context)),
-          ),
+          Expanded(child: Text('一起看', style: LuText.pageTitle(context))),
           if (inRoom) ...[
             Padding(
               padding: const EdgeInsets.only(top: 9, right: 2),
@@ -1069,16 +1058,18 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     return ListView(
       padding: EdgeInsets.only(bottom: bottom),
       children: [
-        LuGroup(children: [
-          _SyncFieldRow(
-            label: '昵称',
-            hint: '房间内可见',
-            controller: _usernameController,
-            onChanged: controller.setUsername,
-            onSubmitted: (_) => _showJoinField ? _joinRoom() : _createRoom(),
-            showDivider: false,
-          ),
-        ]),
+        LuGroup(
+          children: [
+            _SyncFieldRow(
+              label: '昵称',
+              hint: '房间内可见',
+              controller: _usernameController,
+              onChanged: controller.setUsername,
+              onSubmitted: (_) => _showJoinField ? _joinRoom() : _createRoom(),
+              showDivider: false,
+            ),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: _SyncPrimaryButton(
@@ -1087,48 +1078,79 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
             onTap: _createRoom,
           ),
         ),
-        LuGroup(children: [
-          _SyncTapRow(
-            title: '加入房间',
-            subtitle: '输入好友分享的 8 位房号',
-            showDivider: false,
-            onTap: () {
-              KazumiHaptics.select();
-              setState(() => _showJoinField = !_showJoinField);
-            },
-          ),
-        ]),
+        LuGroup(
+          children: [
+            _SyncTapRow(
+              title: '加入房间',
+              subtitle: '输入好友分享的 8 位房号',
+              showDivider: false,
+              onTap: () {
+                KazumiHaptics.select();
+                setState(() => _showJoinField = !_showJoinField);
+              },
+            ),
+          ],
+        ),
         if (_showJoinField) _buildJoinCard(context),
         if (showClip) _buildClipboardTip(context, clipRoom),
         if (controller.recentRooms.isNotEmpty) ...[
           LuGroupLabel('最近进过'),
-          LuGroup(children: [
-            for (var i = 0; i < controller.recentRooms.length; i++)
-              _SyncRecentRow(
-                recent: controller.recentRooms[i],
-                showDivider: i > 0,
-                onTap: () => _rejoinRecent(controller.recentRooms[i]),
-                onRemove: () {
-                  KazumiHaptics.tap();
-                  controller.removeRecentRoom(controller.recentRooms[i].room);
-                },
-              ),
-          ]),
-        ],
-        LuGroup(children: [
-          _SyncTapRow(
-            title: '一起看设置',
-            value: '弹幕 · 提醒 · 跟播',
-            showDivider: false,
-            onTap: _showSyncPlaySettings,
+          LuGroup(
+            children: [
+              for (var i = 0; i < controller.recentRooms.length; i++)
+                _SyncRecentRow(
+                  recent: controller.recentRooms[i],
+                  showDivider: i > 0,
+                  onTap: () => _rejoinRecent(controller.recentRooms[i]),
+                  onRemove: () {
+                    KazumiHaptics.tap();
+                    controller.removeRecentRoom(controller.recentRooms[i].room);
+                  },
+                ),
+            ],
           ),
-        ]),
+        ],
+        LuGroup(
+          children: [
+            _SyncTapRow(
+              title: '一起看设置',
+              value: '弹幕 · 提醒 · 跟播',
+              showDivider: false,
+              onTap: _showSyncPlaySettings,
+            ),
+          ],
+        ),
         if (controller.error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 2, 24, 0),
-            child: Text(
-              controller.error!,
-              style: TextStyle(fontSize: 13, color: LuColors.red),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              decoration: BoxDecoration(
+                color: LuColors.red.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: LuColors.red.withValues(alpha: 0.28)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.cloud_off_rounded, size: 19, color: LuColors.red),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      controller.error!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: LuColors.ink(context),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _showSyncPlaySettings,
+                    child: const Text('换服务器'),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
@@ -1136,52 +1158,56 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   }
 
   Widget _buildJoinCard(BuildContext context) {
-    return LuGroup(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(15, 12, 15, 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _roomController,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(kSyncPlayRoomNumberLength),
-              ],
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 4,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: LuColors.ink(context),
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: '房间号',
-                hintStyle: TextStyle(
-                  fontSize: 15,
-                  letterSpacing: 0,
-                  color: LuColors.searchHint(context),
+    return LuGroup(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(15, 12, 15, 13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _roomController,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(kSyncPlayRoomNumberLength),
+                ],
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 4,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: LuColors.ink(context),
                 ),
-                filled: true,
-                fillColor: LuColors.searchFill(context),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: '房间号',
+                  hintStyle: TextStyle(
+                    fontSize: 15,
+                    letterSpacing: 0,
+                    color: LuColors.searchHint(context),
+                  ),
+                  filled: true,
+                  fillColor: LuColors.searchFill(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                onSubmitted: (_) => _joinRoom(),
               ),
-              onSubmitted: (_) => _joinRoom(),
-            ),
-            const SizedBox(height: 10),
-            _SyncPrimaryButton(label: '加入', height: 44, onTap: _joinRoom),
-          ],
+              const SizedBox(height: 10),
+              _SyncPrimaryButton(label: '加入', height: 44, onTap: _joinRoom),
+            ],
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   /// 剪贴板里有 8 位房号时给一条快捷入口。
@@ -1206,8 +1232,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.content_paste_rounded,
-                  size: 16, color: LuColors.blue),
+              const Icon(
+                Icons.content_paste_rounded,
+                size: 16,
+                color: LuColors.blue,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1215,8 +1244,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   style: const TextStyle(fontSize: 13, color: LuColors.blue),
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded,
-                  size: 17, color: LuColors.blue),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 17,
+                color: LuColors.blue,
+              ),
             ],
           ),
         ),
@@ -1233,27 +1265,26 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         bottom: MediaQuery.paddingOf(context).bottom + 28,
       ),
       children: [
-        LuGroup(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15, 16, 15, 16),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 10),
-                Text('正在连接', style: LuText.rowTitle(context)),
-                const Spacer(),
-                Text(
-                  controller.endPoint,
-                  style: LuText.rowSub(context),
-                ),
-              ],
+        LuGroup(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(15, 16, 15, 16),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Text('正在连接', style: LuText.rowTitle(context)),
+                  const Spacer(),
+                  Text(controller.endPoint, style: LuText.rowSub(context)),
+                ],
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
           child: _SyncPrimaryButton(
@@ -1349,10 +1380,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 )
               else
                 ColoredBox(
-                  color: dark ? const Color(0xFF26252A) : const Color(0xFFDCDAE0),
+                  color: dark
+                      ? const Color(0xFF26252A)
+                      : const Color(0xFFDCDAE0),
                 ),
-              if (hasCover)
-                const ColoredBox(color: Color(0x57000000)),
+              if (hasCover) const ColoredBox(color: Color(0x57000000)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 12, 0),
                 child: Row(
@@ -1383,7 +1415,9 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                       onTap: () {
                         Clipboard.setData(ClipboardData(text: controller.room));
                         KazumiDialog.showToast(
-                            message: '已复制房间号', context: context);
+                          message: '已复制房间号',
+                          context: context,
+                        );
                       },
                     ),
                     const SizedBox(width: 6),
@@ -1415,106 +1449,109 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
     final int? remoteEpisode = controller.currentEpisode;
     final bool showingNow = hasSource || remotePlaying;
 
-    return LuGroup(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(15, 13, 15, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildMemberRow(context),
-            if (controller.pinnedNotice != null) ...[
-              const SizedBox(height: 10),
-              _PinnedNoticeBar(
-                text: controller.pinnedNotice!,
-                by: controller.pinnedBy,
-                onTap: _editPin,
-                onClear: () => controller.announcePin(''),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Container(height: 0.8, color: LuColors.hair(context)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(
-                  showingNow ? '正在看' : '选择番剧',
-                  style: LuText.rowTitle(context)
-                      .copyWith(fontWeight: FontWeight.w600),
+    return LuGroup(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(15, 13, 15, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMemberRow(context),
+              if (controller.pinnedNotice != null) ...[
+                const SizedBox(height: 10),
+                _PinnedNoticeBar(
+                  text: controller.pinnedNotice!,
+                  by: controller.pinnedBy,
+                  onTap: _editPin,
+                  onClear: () => controller.announcePin(''),
                 ),
-                const Spacer(),
-                if (hasSource)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: controller.clearSelection,
-                    child: const Text(
-                      '换一部',
-                      style: TextStyle(fontSize: 13, color: LuColors.blue),
-                    ),
-                  ),
               ],
-            ),
-            const SizedBox(height: 8),
-            // 「加入一起看」：房主已经开播、你后进来的时候，这一颗就是入口。
-            // 原来它只是标题右边一个 13px 的「拉取播放」文字链，藏得太深，
-            // 后进房间的人根本不知道能点——这次改成整宽按钮，文案也说清楚
-            // 对方在看第几话。
-            if (remotePlaying) ...[
+              const SizedBox(height: 12),
+              Container(height: 0.8, color: LuColors.hair(context)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text(
+                    showingNow ? '正在看' : '选择番剧',
+                    style: LuText.rowTitle(
+                      context,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  if (hasSource)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: controller.clearSelection,
+                      child: const Text(
+                        '换一部',
+                        style: TextStyle(fontSize: 13, color: LuColors.blue),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // 「加入一起看」：房主已经开播、你后进来的时候，这一颗就是入口。
+              // 原来它只是标题右边一个 13px 的「拉取播放」文字链，藏得太深，
+              // 后进房间的人根本不知道能点——这次改成整宽按钮，文案也说清楚
+              // 对方在看第几话。
+              if (remotePlaying) ...[
+                if (!hasSource)
+                  _SyncPrimaryButton(
+                    label: '加入一起看',
+                    icon: Icons.play_arrow_rounded,
+                    height: 46,
+                    onTap: _requestPlaybackSync,
+                  )
+                else
+                  _SyncPrimaryButton(
+                    label: '跟上对方的播放',
+                    icon: Icons.sync_rounded,
+                    height: 44,
+                    tone: _SyncButtonTone.subtle,
+                    onTap: _requestPlaybackSync,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    remoteEpisode == null
+                        ? '房间正在播放，点一下把画面拉过来'
+                        : '对方正在看第 $remoteEpisode 话，点一下把画面拉过来',
+                    textAlign: TextAlign.center,
+                    style: LuText.rowSub(context).copyWith(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (!hasSource) ...[
+                _buildSearchField(context),
+                const SizedBox(height: 10),
+                _buildPosterDeck(context),
+              ] else
+                _buildSelectedSource(context),
+              const SizedBox(height: 12),
+              _SyncPrimaryButton(
+                key: _startButtonKey,
+                label: _isProbingSource
+                    ? '正在检查片源'
+                    : (hasSource ? '开始一起看' : '先选一部番'),
+                enabled: hasSource && controller.isInRoom,
+                busy: _isProbingSource,
+                onTap: _startWatching,
+              ),
               if (!hasSource)
-                _SyncPrimaryButton(
-                  label: '加入一起看',
-                  icon: Icons.play_arrow_rounded,
-                  height: 46,
-                  onTap: _requestPlaybackSync,
-                )
-              else
-                _SyncPrimaryButton(
-                  label: '跟上对方的播放',
-                  icon: Icons.sync_rounded,
-                  height: 44,
-                  tone: _SyncButtonTone.subtle,
-                  onTap: _requestPlaybackSync,
+                Padding(
+                  padding: const EdgeInsets.only(top: 9),
+                  child: Text(
+                    '点海报挑播放来源，选好后这里会出现开始按钮',
+                    textAlign: TextAlign.center,
+                    style: LuText.rowSub(context).copyWith(fontSize: 12),
+                  ),
                 ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  remoteEpisode == null
-                      ? '房间正在播放，点一下把画面拉过来'
-                      : '对方正在看第 $remoteEpisode 话，点一下把画面拉过来',
-                  textAlign: TextAlign.center,
-                  style: LuText.rowSub(context).copyWith(fontSize: 12),
-                ),
-              ),
-              const SizedBox(height: 10),
             ],
-            if (!hasSource) ...[
-              _buildSearchField(context),
-              const SizedBox(height: 10),
-              _buildPosterDeck(context),
-            ] else
-              _buildSelectedSource(context),
-            const SizedBox(height: 12),
-            _SyncPrimaryButton(
-              key: _startButtonKey,
-              label: _isProbingSource
-                  ? '正在检查片源'
-                  : (hasSource ? '开始一起看' : '先选一部番'),
-              enabled: hasSource && controller.isInRoom,
-              busy: _isProbingSource,
-              onTap: _startWatching,
-            ),
-            if (!hasSource)
-              Padding(
-                padding: const EdgeInsets.only(top: 9),
-                child: Text(
-                  '点海报挑播放来源，选好后这里会出现开始按钮',
-                  textAlign: TextAlign.center,
-                  style: LuText.rowSub(context).copyWith(fontSize: 12),
-                ),
-              ),
-          ],
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   /// 成员头像行：点一下敲他，长按屏蔽。
@@ -1604,12 +1641,12 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
       decoration: InputDecoration(
         isDense: true,
         hintText: '搜索番剧',
-        hintStyle: TextStyle(
-          fontSize: 15,
+        hintStyle: TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          size: 19,
           color: LuColors.searchHint(context),
         ),
-        prefixIcon: Icon(Icons.search_rounded,
-            size: 19, color: LuColors.searchHint(context)),
         suffixIcon: controller.keyword.isEmpty
             ? null
             : GestureDetector(
@@ -1617,8 +1654,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   _searchController.clear();
                   controller.clearSearch();
                 },
-                child: Icon(Icons.cancel_rounded,
-                    size: 17, color: LuColors.searchHint(context)),
+                child: Icon(
+                  Icons.cancel_rounded,
+                  size: 17,
+                  color: LuColors.searchHint(context),
+                ),
               ),
         filled: true,
         fillColor: LuColors.searchFill(context),
@@ -1645,9 +1685,7 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Text(
-          controller.keyword.isEmpty
-              ? '搜一部番剧，房间里所有人会同步看同一集'
-              : '没有找到相关番剧',
+          controller.keyword.isEmpty ? '搜一部番剧，房间里所有人会同步看同一集' : '没有找到相关番剧',
           textAlign: TextAlign.center,
           style: LuText.rowSub(context).copyWith(fontSize: 12),
         ),
@@ -1680,8 +1718,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 turns: _deckExpanded ? 0.5 : 0,
                 duration: duration,
                 curve: KazumiMotion.spring,
-                child: Icon(Icons.expand_more_rounded,
-                    size: 18, color: LuColors.ink3(context)),
+                child: Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: LuColors.ink3(context),
+                ),
               ),
             ],
           ),
@@ -1797,15 +1838,17 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
         ? (controller.isProbing ? '探测中…' : '未探测')
         : '$ms ms';
 
-    return LuGroup(children: [
-      _SyncTapRow(
-        title: '同步服务器',
-        subtitle: controller.endPoint,
-        value: value,
-        showDivider: false,
-        onTap: () => _showSyncServerSheet(context),
-      ),
-    ]);
+    return LuGroup(
+      children: [
+        _SyncTapRow(
+          title: '同步服务器',
+          subtitle: controller.endPoint,
+          value: value,
+          showDivider: false,
+          onTap: () => _showSyncServerSheet(context),
+        ),
+      ],
+    );
   }
 
   // ---------------------------------------------------------------- 房间操作
@@ -1869,14 +1912,14 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: Row(
                     children: [
-                      Text('同步服务器',
-                          style: LuText.section(context)),
+                      Text('同步服务器', style: LuText.section(context)),
                       const Spacer(),
                       GestureDetector(
                         onTap: () => Navigator.of(sheetContext).maybePop(),
-                        child: const Text('完成',
-                            style:
-                                TextStyle(fontSize: 15, color: LuColors.blue)),
+                        child: const Text(
+                          '完成',
+                          style: TextStyle(fontSize: 15, color: LuColors.blue),
+                        ),
                       ),
                     ],
                   ),
@@ -1886,16 +1929,18 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.only(bottom: 12),
                     children: [
-                      LuGroup(children: [
-                        for (var i = 0; i < endPoints.length; i++)
-                          _EndPointTile(
-                            endPoint: endPoints[i],
-                            selected: endPoints[i] == controller.endPoint,
-                            result: controller.latency[endPoints[i]],
-                            showDivider: i > 0,
-                            onTap: () => controller.setEndPoint(endPoints[i]),
-                          ),
-                      ]),
+                      LuGroup(
+                        children: [
+                          for (var i = 0; i < endPoints.length; i++)
+                            _EndPointTile(
+                              endPoint: endPoints[i],
+                              selected: endPoints[i] == controller.endPoint,
+                              result: controller.latency[endPoints[i]],
+                              showDivider: i > 0,
+                              onTap: () => controller.setEndPoint(endPoints[i]),
+                            ),
+                        ],
+                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
                         child: Text(
@@ -1903,17 +1948,19 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                           style: LuText.rowSub(context).copyWith(fontSize: 12),
                         ),
                       ),
-                      LuGroup(children: [
-                        _SyncTapRow(
-                          title: '网络诊断',
-                          subtitle: '连不上时先跑一遍',
-                          showDivider: false,
-                          onTap: () {
-                            Navigator.of(sheetContext).maybePop();
-                            _showDiagnostics();
-                          },
-                        ),
-                      ]),
+                      LuGroup(
+                        children: [
+                          _SyncTapRow(
+                            title: '网络诊断',
+                            subtitle: '连不上时先跑一遍',
+                            showDivider: false,
+                            onTap: () {
+                              Navigator.of(sheetContext).maybePop();
+                              _showDiagnostics();
+                            },
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1930,8 +1977,9 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
   /// 常驻的输入条：左边是打开历史的按钮（带未读数），中间输入，右边发送。
   Widget _buildChatBar(BuildContext context) {
     final int total = controller.messages.length;
-    final int unread =
-        _chatSheetOpen ? 0 : (total - _seenChatCount).clamp(0, 999);
+    final int unread = _chatSheetOpen
+        ? 0
+        : (total - _seenChatCount).clamp(0, 999);
     return Container(
       height: 46,
       decoration: BoxDecoration(
@@ -1957,15 +2005,20 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  Icon(Icons.forum_outlined,
-                      size: 20, color: LuColors.ink2(context)),
+                  Icon(
+                    Icons.forum_outlined,
+                    size: 20,
+                    color: LuColors.ink2(context),
+                  ),
                   if (unread > 0)
                     Positioned(
                       right: 2,
                       top: 10,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 1),
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
                         constraints: const BoxConstraints(minWidth: 15),
                         decoration: BoxDecoration(
                           color: LuColors.red,
@@ -2019,8 +2072,11 @@ class _SyncPlayPageState extends State<SyncPlayPage> {
                 color: LuColors.blue,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.arrow_upward_rounded,
-                  size: 19, color: Colors.white),
+              child: const Icon(
+                Icons.arrow_upward_rounded,
+                size: 19,
+                color: Colors.white,
+              ),
             ),
           ),
           const SizedBox(width: 3),
@@ -2215,16 +2271,17 @@ class _SyncTapRow extends StatelessWidget {
               Text(value!, style: LuText.rowSub(context)),
             ],
             const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded,
-                size: 17, color: LuColors.chev(context)),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 17,
+              color: LuColors.chev(context),
+            ),
           ],
         ),
       ),
     );
 
-    final body = onTap == null
-        ? row
-        : InkWell(onTap: onTap, child: row);
+    final body = onTap == null ? row : InkWell(onTap: onTap, child: row);
 
     if (!showDivider) return body;
     return Column(
@@ -2464,13 +2521,21 @@ class _SyncRecentRow extends StatelessWidget {
                 onTap: onRemove,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 10),
-                  child: Icon(Icons.close_rounded,
-                      size: 16, color: LuColors.ink3(context)),
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: LuColors.ink3(context),
+                  ),
                 ),
               ),
-            Icon(Icons.chevron_right_rounded,
-                size: 17, color: LuColors.chev(context)),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 17,
+              color: LuColors.chev(context),
+            ),
           ],
         ),
       ),
@@ -2600,7 +2665,12 @@ class _ChatPanelState extends State<_ChatPanel> {
           children: [
             if (widget.showGrabber) const _SheetGrabber(),
             Padding(
-              padding: EdgeInsets.fromLTRB(16, widget.showGrabber ? 2 : 14, 14, 8),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                widget.showGrabber ? 2 : 14,
+                14,
+                8,
+              ),
               child: Row(
                 children: [
                   Text('聊天', style: LuText.section(context)),
@@ -2613,8 +2683,11 @@ class _ChatPanelState extends State<_ChatPanel> {
                       onTap: () => Navigator.of(context).maybePop(),
                       child: const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(Icons.expand_more_rounded,
-                            size: 24, color: LuColors.blue),
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          size: 24,
+                          color: LuColors.blue,
+                        ),
                       ),
                     ),
                 ],
@@ -2622,9 +2695,7 @@ class _ChatPanelState extends State<_ChatPanel> {
             ),
             Expanded(
               child: messages.isEmpty
-                  ? Center(
-                      child: Text('说点什么吧', style: LuText.rowSub(context)),
-                    )
+                  ? Center(child: Text('说点什么吧', style: LuText.rowSub(context)))
                   : ListView.builder(
                       controller: _scroll,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -2689,10 +2760,9 @@ class _ChatPanelState extends State<_ChatPanel> {
                       ),
                       child: Text(
                         phrase,
-                        style: LuText.rowSub(context).copyWith(
-                          fontSize: 13,
-                          color: LuColors.ink2(context),
-                        ),
+                        style: LuText.rowSub(
+                          context,
+                        ).copyWith(fontSize: 13, color: LuColors.ink2(context)),
                       ),
                     ),
                   );
@@ -2715,8 +2785,11 @@ class _ChatPanelState extends State<_ChatPanel> {
                       child: SizedBox(
                         width: 40,
                         height: 40,
-                        child: Icon(Icons.emoji_emotions_outlined,
-                            size: 22, color: LuColors.ink2(context)),
+                        child: Icon(
+                          Icons.emoji_emotions_outlined,
+                          size: 22,
+                          color: LuColors.ink2(context),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -2734,7 +2807,9 @@ class _ChatPanelState extends State<_ChatPanel> {
                           minLines: 1,
                           maxLines: 3,
                           style: TextStyle(
-                              fontSize: 15, color: LuColors.ink(context)),
+                            fontSize: 15,
+                            color: LuColors.ink(context),
+                          ),
                           textInputAction: TextInputAction.send,
                           decoration: InputDecoration(
                             isDense: true,
@@ -2748,8 +2823,9 @@ class _ChatPanelState extends State<_ChatPanel> {
                           ),
                           onSubmitted: (_) {
                             widget.onSend();
-                            WidgetsBinding.instance
-                                .addPostFrameCallback((_) => _toBottom());
+                            WidgetsBinding.instance.addPostFrameCallback(
+                              (_) => _toBottom(),
+                            );
                           },
                         ),
                       ),
@@ -2759,8 +2835,9 @@ class _ChatPanelState extends State<_ChatPanel> {
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
                         widget.onSend();
-                        WidgetsBinding.instance
-                            .addPostFrameCallback((_) => _toBottom());
+                        WidgetsBinding.instance.addPostFrameCallback(
+                          (_) => _toBottom(),
+                        );
                       },
                       child: Container(
                         width: 40,
@@ -2769,8 +2846,11 @@ class _ChatPanelState extends State<_ChatPanel> {
                           color: LuColors.blue,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.arrow_upward_rounded,
-                            size: 20, color: Colors.white),
+                        child: const Icon(
+                          Icons.arrow_upward_rounded,
+                          size: 20,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ],
@@ -2939,8 +3019,9 @@ class _ChatBubble extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               Column(
-                crossAxisAlignment:
-                    mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                crossAxisAlignment: mine
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
                 children: [
                   if (!mine)
                     Padding(
@@ -2977,8 +3058,8 @@ class _ChatBubble extends StatelessWidget {
         color: mine
             ? ClayToneColors.of(context, ClayTone.accent).tintSurface(context)
             : (dark
-                ? Colors.white.withValues(alpha: 0.07)
-                : theme.colorScheme.surfaceContainerHigh),
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : theme.colorScheme.surfaceContainerHigh),
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(14),
           topRight: const Radius.circular(14),
@@ -2987,8 +3068,9 @@ class _ChatBubble extends StatelessWidget {
         ),
       ),
       child: Column(
-        crossAxisAlignment:
-            mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           if (!mine)
             Text(
@@ -3032,7 +3114,7 @@ class _ChatBubble extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        children: [
           SyncPlayAvatar(
             name: message.username,
             isSelf: isSelf,
@@ -3084,11 +3166,14 @@ class _PosterCard extends StatelessWidget {
                       child: ColoredBox(
                         // 压在封面上的选中遮罩要够重，白勾才浮得出来：
                         // 浅色模式的粘土色是浅紫，直接用会在封面上糊成一片。
-                        color: ClayToneColors.of(context, ClayTone.accent)
-                            .strong
-                            .withValues(alpha: 0.55),
-                        child: const Icon(Icons.check_rounded,
-                            color: Colors.white),
+                        color: ClayToneColors.of(
+                          context,
+                          ClayTone.accent,
+                        ).strong.withValues(alpha: 0.55),
+                        child: const Icon(
+                          Icons.check_rounded,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                 ],
@@ -3134,8 +3219,8 @@ class _EndPointTile extends StatelessWidget {
       latencyColor = ms < 120
           ? (dark ? const Color(0xFF7BD88A) : const Color(0xFF2E7D32))
           : ms < 300
-              ? (dark ? const Color(0xFFFFC46B) : const Color(0xFFA86200))
-              : (dark ? const Color(0xFFFF9A8F) : const Color(0xFFB3261E));
+          ? (dark ? const Color(0xFFFFC46B) : const Color(0xFFA86200))
+          : (dark ? const Color(0xFFFF9A8F) : const Color(0xFFB3261E));
     }
 
     final row = InkWell(
@@ -3150,9 +3235,7 @@ class _EndPointTile extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                selected
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
+                selected ? Icons.check_circle_rounded : Icons.circle_outlined,
                 size: 18,
                 color: selected ? LuColors.blue : LuColors.chev(context),
               ),
@@ -3163,8 +3246,7 @@ class _EndPointTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: LuText.rowTitle(context).copyWith(
-                    fontWeight:
-                        selected ? FontWeight.w600 : FontWeight.w400,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),
               ),
@@ -3172,8 +3254,8 @@ class _EndPointTile extends StatelessWidget {
                 result == null
                     ? '未测速'
                     : (result!.reachable
-                        ? '${result!.milliseconds} ms'
-                        : '连接失败'),
+                          ? '${result!.milliseconds} ms'
+                          : '连接失败'),
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -3294,8 +3376,9 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
                     children: [
                       Text(
                         '等待房间',
-                        style: LuText.section(context)
-                            .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+                        style: LuText.section(
+                          context,
+                        ).copyWith(fontSize: 17, fontWeight: FontWeight.w700),
                       ),
                       const Spacer(),
                       Text(
@@ -3345,11 +3428,7 @@ class _ReadyCheckSheetState extends State<_ReadyCheckSheet> {
                       ),
                     ),
                   const SizedBox(height: 14),
-                  _SyncPrimaryButton(
-                    label: '现在开始',
-                    height: 46,
-                    onTap: _finish,
-                  ),
+                  _SyncPrimaryButton(label: '现在开始', height: 46, onTap: _finish),
                 ],
               );
             },

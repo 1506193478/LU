@@ -38,6 +38,42 @@ void main() {
       expect(availability.kinds, [LuMediaKind.music]);
     });
 
+    test('content probe finds resources in mixed libraries', () {
+      final availability = LuMediaAvailability.detect(
+        libraries: [lib('movies'), lib('')],
+        liveChannels: const [],
+        probedLive: true,
+        probedMusic: true,
+        probedAudiobook: true,
+      );
+      expect(availability.live, isTrue);
+      expect(availability.music, isTrue);
+      expect(availability.audiobook, isTrue);
+    });
+
+    test('library kind variants and names are recognized', () {
+      expect(
+        EmbyLibrary.fromJson({
+          'Id': '1',
+          'Name': '有声书',
+          'OriginalCollectionType': 'AudioBooks',
+        }).isAudiobooks,
+        isTrue,
+      );
+      expect(
+        const EmbyLibrary(id: '2', name: '音乐', collectionType: '').isMusic,
+        isTrue,
+      );
+      expect(
+        const EmbyLibrary(
+          id: '3',
+          name: '直播',
+          collectionType: 'mixed',
+        ).isLiveTv,
+        isTrue,
+      );
+    });
+
     test('radio-only channels do not create a live entry', () {
       final availability = LuMediaAvailability.detect(
         libraries: [lib('movies')],
@@ -55,6 +91,28 @@ void main() {
       expect(luIsRadioChannel(channel('某台', genres: ['电台'])), isTrue);
       expect(luIsRadioChannel(channel('AsiaFM 亚洲电台')), isTrue);
       expect(luIsRadioChannel(channel('CCTV5', genres: ['体育'])), isFalse);
+      expect(
+        luIsRadioChannel(
+          const EmbyItem(
+            id: 'a',
+            name: '城市之声',
+            type: 'LiveTvChannel',
+            mediaType: 'Audio',
+          ),
+        ),
+        isTrue,
+      );
+      expect(luIsRadioChannel(channel('101.7 城市频道')), isTrue);
     });
+  });
+  test('newer Emby audiobook album shape is recognized', () {
+    final item = EmbyItem.fromJson({
+      'Id': 'book1',
+      'Name': '三体',
+      'Type': 'MusicAlbum',
+      'CollectionType': 'audiobooks',
+      'MediaType': 'Audio',
+    });
+    expect(item.isAudioBook, isTrue);
   });
 }

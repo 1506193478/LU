@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/bean/settings/settings_detail_scaffold.dart';
 import 'package:XL/bean/widget/clay.dart';
-import 'package:XL/bean/widget/clay_neu.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/pages/emby/emby_preview_style.dart';
+import 'package:XL/pages/emby/emby_server_form_page.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
-import 'package:XL/request/clients/emby_client.dart';
+import 'package:XL/services/emby/lu_media_vault.dart';
 import 'package:XL/services/emby/emby_service.dart';
-import 'package:XL/services/logging/logger.dart';
 
 /// 服务器列表：切换、编辑、删除。
 class EmbyServerPage extends StatelessWidget {
@@ -20,10 +21,17 @@ class EmbyServerPage extends StatelessWidget {
     return SettingsDetailScaffold(
       title: const Text('Emby 服务器'),
       actions: [
-        IconButton(
-          tooltip: '添加服务器',
-          onPressed: () => _edit(context, null),
-          icon: const Icon(Icons.add_rounded),
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: Center(
+            child: LuAdaptiveIconButton(
+              icon: Icons.add_rounded,
+              iconSize: 20,
+              size: 36,
+              semanticLabel: '添加服务器',
+              onTap: () => _edit(context, null),
+            ),
+          ),
         ),
       ],
       body: ValueListenableBuilder<int>(
@@ -37,62 +45,152 @@ class EmbyServerPage extends StatelessWidget {
     final service = EmbyService.instance;
     final servers = service.servers;
     final active = service.activeServer;
-    if (servers.isEmpty) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        child: Center(
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
+      children: [
+        Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: 680),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const EmbyIntro(
-                  icon: Icons.dns_rounded,
-                  title: '还没有服务器',
-                  description: '添加一个 Emby 或 Jellyfin 服务器，就能浏览上面的媒体库。',
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: () => _edit(context, null),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('添加服务器'),
-                ),
+                _ServerSummary(count: servers.length, activeName: active?.name),
+                const SizedBox(height: 18),
+                if (servers.isEmpty) ...[
+                  const EmbyIntro(
+                    icon: Icons.dns_rounded,
+                    title: '还没有服务器',
+                    description: '添加一个 Emby 或 Jellyfin 服务器，就能浏览上面的媒体库。',
+                  ),
+                  const SizedBox(height: 20),
+                ] else ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          '已保存的服务器',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                            color: LuColors.ink2(context),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '点按编辑 · 菜单切换',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: LuColors.ink3(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  LuGlassBuilder(
+                    builder: (context, glass) => Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: luGroupDecoration(
+                        context,
+                        card: LuColors.card(context),
+                        hair: LuColors.hair(context),
+                        glassEnabled: glass.enabled,
+                        frostEnabled: glass.frostEnabled,
+                        radius: 24,
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < servers.length; i++) ...[
+                            if (i > 0)
+                              Divider(
+                                height: 1,
+                                thickness: 0.7,
+                                indent: 74,
+                                endIndent: 16,
+                                color: LuColors.hair(context),
+                              ),
+                            _ServerTile(
+                              server: servers[i],
+                              isActive: active?.id == servers[i].id,
+                              onTap: () => _edit(context, servers[i]),
+                              onActivate: () async {
+                                await service.setActive(servers[i].id);
+                                if (context.mounted) {
+                                  Navigator.of(context).maybePop();
+                                }
+                              },
+                              onDelete: () => _delete(context, servers[i]),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                _AddServerButton(onTap: () => _edit(context, null)),
               ],
             ),
           ),
-        ),
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      children: [
-        for (final server in servers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _ServerTile(
-              server: server,
-              isActive: active?.id == server.id,
-              onTap: () => _edit(context, server),
-              onActivate: () async {
-                await service.setActive(server.id);
-                if (context.mounted) Navigator.of(context).maybePop();
-              },
-              onDelete: () => _delete(context, server),
-            ),
-          ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: () => _edit(context, null),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('添加服务器'),
         ),
       ],
     );
   }
 
   Future<void> _edit(BuildContext context, EmbyServer? server) async {
-    await context.pushNamed('/emby/servers/edit', arguments: server);
+    // 新增和编辑都进入唯一的导入表单；不再保留整页「添加服务器」。
+    if (server == null) {
+      await showEmbyServerSheet(context, type: 'emby');
+      return;
+    }
+
+    LuVaultServer? vault;
+    for (final item in LuMediaVault.instance.servers) {
+      if (item.id == server.id) {
+        vault = item;
+        break;
+      }
+    }
+    final existing = vault ?? _vaultFromEmbyServer(server);
+    await showEmbyServerSheet(
+      context,
+      type: existing.type,
+      existing: existing,
+      existingEmbyServer: server,
+    );
+  }
+
+  LuVaultServer _vaultFromEmbyServer(EmbyServer server) {
+    final uri = Uri.tryParse(server.url);
+    final host = uri?.host ?? server.url;
+    return LuVaultServer(
+      id: server.id,
+      type: 'emby',
+      name: server.name,
+      host: host.contains(':') ? '[$host]' : host,
+      path: uri?.path ?? '',
+      port: uri?.hasPort == true ? uri!.port : 0,
+      https: uri?.scheme == 'https',
+      user: server.userName,
+      backupLines: [
+        for (var i = 0; i < server.backupUrls.length; i++)
+          _backupLineFromUrl(server.id, i, server.backupUrls[i]),
+      ],
+    );
+  }
+
+  LuBackupLine _backupLineFromUrl(String serverId, int index, String url) {
+    final uri = Uri.tryParse(url);
+    final host = uri?.host ?? url;
+    return LuBackupLine(
+      id: '$serverId-backup-$index',
+      host: host.contains(':') ? '[$host]' : host,
+      path: uri?.path ?? '',
+      port: uri?.hasPort == true ? uri!.port : 0,
+      https: uri?.scheme == 'https',
+    );
   }
 
   Future<void> _delete(BuildContext context, EmbyServer server) async {
@@ -106,6 +204,170 @@ class EmbyServerPage extends StatelessWidget {
     );
     if (confirmed != true) return;
     await EmbyService.instance.remove(server.id);
+  }
+}
+
+class _ServerSummary extends StatelessWidget {
+  const _ServerSummary({required this.count, required this.activeName});
+
+  final int count;
+  final String? activeName;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = LuColors.isDark(context);
+    return LuGlassBuilder(
+      builder: (context, glass) => Container(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? const [Color(0xFF2A2D38), Color(0xFF1C1F26)]
+                : const [
+                    LuSurfacePalette.lightGlassTop,
+                    LuSurfacePalette.lightRaised,
+                  ],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: dark
+                ? Colors.white.withValues(alpha: 0.10)
+                : Colors.white.withValues(alpha: glass.enabled ? 0.38 : 0.24),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(
+                0xFF243A56,
+              ).withValues(alpha: dark ? 0.28 : 0.12),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    theme.colorScheme.primary,
+                    Color.lerp(theme.colorScheme.primary, LuColors.blue, 0.45)!,
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: const Icon(
+                Icons.dns_rounded,
+                color: Colors.white,
+                size: 23,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    activeName == null ? '尚未连接服务器' : '当前：$activeName',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      color: LuColors.ink(context),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    count == 0 ? '添加后可浏览媒体库' : '共 $count 台已保存服务器',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: LuColors.ink2(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: LuColors.searchFill(context).withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: LuColors.hair(context)),
+              ),
+              child: Text(
+                '$count 台',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: LuColors.ink2(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddServerButton extends StatelessWidget {
+  const _AddServerButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LuPressScale(
+      onTap: onTap,
+      scale: 0.985,
+      semanticLabel: '添加服务器',
+      child: Container(
+        height: 54,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              theme.colorScheme.primary,
+              Color.lerp(theme.colorScheme.primary, LuColors.blue, 0.42)!,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: theme.colorScheme.primary.withValues(alpha: 0.28),
+              blurRadius: 18,
+              offset: const Offset(0, 7),
+            ),
+          ],
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.add_rounded, color: Colors.white, size: 20),
+            SizedBox(width: 7),
+            Text(
+              '添加服务器',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -127,357 +389,130 @@ class _ServerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Icon(
-            isActive ? Icons.check_circle_rounded : Icons.dns_outlined,
-            color: isActive
-                ? theme.colorScheme.primary
-                : theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  server.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${server.userName} · ${server.url}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: '更多',
-            onSelected: (value) {
-              if (value == 'activate') onActivate();
-              if (value == 'delete') onDelete();
-            },
-            itemBuilder: (context) => [
-              if (!isActive)
-                const PopupMenuItem(value: 'activate', child: Text('设为当前服务器')),
-              const PopupMenuItem(value: 'delete', child: Text('删除')),
-            ],
-          ),
-        ],
-      ),
-    );
-
-    if (isNeuLayout(context)) {
-      return NeuSurface(radius: 22, onTap: onTap, child: content);
-    }
+    final dark = LuColors.isDark(context);
     return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: content),
-    );
-  }
-}
-
-/// 新增 / 编辑服务器。保存前先真的登一次，密码错了当场就知道。
-class EmbyServerEditPage extends StatefulWidget {
-  const EmbyServerEditPage({super.key, this.server});
-
-  /// null 表示新增。
-  final EmbyServer? server;
-
-  @override
-  State<EmbyServerEditPage> createState() => _EmbyServerEditPageState();
-}
-
-class _EmbyServerEditPageState extends State<EmbyServerEditPage> {
-  final _formKey = GlobalKey<FormState>();
-  final _url = TextEditingController();
-  final _username = TextEditingController();
-  final _password = TextEditingController();
-  final _name = TextEditingController();
-  bool _allowBadCertificate = false;
-  bool _passwordVisible = false;
-  bool _busy = false;
-  bool _failed = false;
-  String? _message;
-
-  @override
-  void initState() {
-    super.initState();
-    final server = widget.server;
-    if (server != null) {
-      _url.text = server.url;
-      _username.text = server.userName;
-      _name.text = server.name;
-      _allowBadCertificate = server.allowBadCertificate;
-      // 已保存的 Token 不复填到密码框：用户改地址才需要重填密码，
-      // 不改的话保存时直接沿用旧 Token。
-    }
-  }
-
-  @override
-  void dispose() {
-    _url.dispose();
-    _username.dispose();
-    _password.dispose();
-    _name.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_busy || !_formKey.currentState!.validate()) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _busy = true;
-      _failed = false;
-      _message = '正在连接…';
-    });
-
-    final existing = widget.server;
-    final normalized = normalizeEmbyUrl(_url.text);
-    try {
-      // 地址没变、密码没填，说明用户只是想改备注或证书开关，沿用旧 Token。
-      final bool reuseToken = existing != null &&
-          existing.url == normalized &&
-          _password.text.isEmpty;
-      if (reuseToken) {
-        await _persist(
-          existing.copyWith(
-            name: _name.text.trim().isEmpty ? existing.name : _name.text.trim(),
-            allowBadCertificate: _allowBadCertificate,
-          ),
-        );
-        return;
-      }
-
-      final client = EmbyClient(
-        serverUrl: normalized,
-        allowBadCertificate: _allowBadCertificate,
-        deviceId: EmbyService.instance.deviceId,
-      );
-      final EmbyAuthResult auth;
-      try {
-        auth = await client.authenticate(
-          username: _username.text.trim(),
-          password: _password.text,
-        );
-      } finally {
-        client.close();
-      }
-
-      await _persist(
-        EmbyServer(
-          id: existing?.id ?? EmbyService.newServerId(),
-          name: _name.text.trim().isEmpty
-              ? auth.serverName
-              : _name.text.trim(),
-          url: normalized,
-          userId: auth.userId,
-          userName: auth.userName,
-          accessToken: auth.accessToken,
-          allowBadCertificate: _allowBadCertificate,
-          // 这里只是改地址/账号，备用线路列表要保持原样，不能被清空。
-          backupUrls: existing?.backupUrls ?? const <String>[],
-        ),
-      );
-    } catch (e) {
-      KazumiLogger().w('Emby: server setup failed', error: e);
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _failed = true;
-          _message = embyErrorMessage(e);
-        });
-      }
-    }
-  }
-
-  Future<void> _persist(EmbyServer server) async {
-    await EmbyService.instance.upsert(server);
-    await EmbyService.instance.setActive(server.id);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _failed = false;
-      _message = '连接成功';
-    });
-    // 让用户看到"连接成功"再退回列表。
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (mounted) Navigator.of(context).maybePop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final bool isNew = widget.server == null;
-    return PopScope(
-      canPop: !_busy,
-      child: SettingsDetailScaffold(
-        title: Text(isNew ? '添加服务器' : '编辑服务器'),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Form(
-                    key: _formKey,
-                    onChanged: () {
-                      if (_message != null && !_busy) {
-                        setState(() => _message = null);
-                      }
-                    },
-                    child: NeuSurface(
-                      radius: NeuRadius.card,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        spacing: 18,
-                        children: [
-                          TextFormField(
-                            controller: _url,
-                            enabled: !_busy,
-                            keyboardType: TextInputType.url,
-                            textInputAction: TextInputAction.next,
-                            autocorrect: false,
-                            decoration: const InputDecoration(
-                              labelText: '服务器地址',
-                              hintText: 'http://192.168.1.10:8096',
-                              border: OutlineInputBorder(),
-                              errorMaxLines: 3,
+      color: isActive
+          ? theme.colorScheme.primary.withValues(alpha: dark ? 0.16 : 0.12)
+          : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: isActive
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            theme.colorScheme.primary,
+                            Color.lerp(
+                              theme.colorScheme.primary,
+                              LuColors.blue,
+                              0.45,
+                            )!,
+                          ],
+                        )
+                      : null,
+                  color: isActive ? null : LuColors.searchFill(context),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isActive
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : LuColors.hair(context),
+                  ),
+                ),
+                child: Icon(
+                  isActive ? Icons.check_rounded : Icons.dns_outlined,
+                  size: 21,
+                  color: isActive ? Colors.white : LuColors.ink2(context),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            server.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                              color: LuColors.ink(context),
                             ),
-                            validator: (value) {
-                              final normalized =
-                                  normalizeEmbyUrl(value ?? '');
-                              if (normalized.isEmpty) {
-                                return '请输入完整地址，例如 http://192.168.1.10:8096';
-                              }
-                              return null;
-                            },
                           ),
-                          TextFormField(
-                            controller: _username,
-                            enabled: !_busy,
-                            textInputAction: TextInputAction.next,
-                            autocorrect: false,
-                            decoration: const InputDecoration(
-                              labelText: '用户名',
-                              border: OutlineInputBorder(),
+                        ),
+                        if (isActive) ...[
+                          const SizedBox(width: 7),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2.5,
                             ),
-                            validator: (value) =>
-                                (value == null || value.trim().isEmpty)
-                                    ? '请填用户名'
-                                    : null,
-                          ),
-                          TextFormField(
-                            controller: _password,
-                            enabled: !_busy,
-                            obscureText: !_passwordVisible,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            onFieldSubmitted: (_) => _save(),
-                            decoration: InputDecoration(
-                              labelText: '密码',
-                              helperText: isNew ? null : '留空则沿用已保存的登录凭据',
-                              border: const OutlineInputBorder(),
-                              suffixIcon: IconButton(
-                                tooltip:
-                                    _passwordVisible ? '隐藏密码' : '显示密码',
-                                onPressed: () => setState(
-                                    () => _passwordVisible = !_passwordVisible),
-                                icon: Icon(_passwordVisible
-                                    ? Icons.visibility_off_rounded
-                                    : Icons.visibility_rounded),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary.withValues(
+                                alpha: 0.16,
                               ),
+                              borderRadius: BorderRadius.circular(999),
                             ),
-                            validator: (value) {
-                              if (isNew &&
-                                  (value == null || value.isEmpty)) {
-                                return '请填密码';
-                              }
-                              return null;
-                            },
-                          ),
-                          TextFormField(
-                            controller: _name,
-                            enabled: !_busy,
-                            textInputAction: TextInputAction.done,
-                            decoration: const InputDecoration(
-                              labelText: '备注名（可留空）',
-                              helperText: '留空就用服务器自己的名字',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                          SwitchListTile(
-                            value: _allowBadCertificate,
-                            onChanged: _busy
-                                ? null
-                                : (value) => setState(
-                                    () => _allowBadCertificate = value),
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('允许自签证书'),
-                            subtitle: const Text('局域网自建服务器常用自签 HTTPS，开启后才能连上'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _save,
-                    icon: const Icon(Icons.login_rounded),
-                    label: Text(_busy ? '正在连接…' : '保存并登录'),
-                  ),
-                  if (_message != null) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: _failed
-                            ? theme.colorScheme.errorContainer
-                            : theme.colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _failed
-                                ? Icons.error_outline_rounded
-                                : Icons.check_circle_outline_rounded,
-                            size: 20,
-                            color: _failed
-                                ? theme.colorScheme.onErrorContainer
-                                : theme.colorScheme.onPrimaryContainer,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
                             child: Text(
-                              _message!,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: _failed
-                                    ? theme.colorScheme.onErrorContainer
-                                    : theme.colorScheme.onPrimaryContainer,
+                              '当前',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.primary,
                               ),
                             ),
                           ),
                         ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      server.userName.isEmpty
+                          ? server.url
+                          : '${server.userName} · ${server.url}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.25,
+                        color: LuColors.ink2(context),
                       ),
                     ),
                   ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '更多',
+                icon: Icon(
+                  Icons.more_horiz_rounded,
+                  color: LuColors.ink2(context),
+                ),
+                onSelected: (value) {
+                  if (value == 'activate') onActivate();
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (context) => [
+                  if (!isActive)
+                    const PopupMenuItem(
+                      value: 'activate',
+                      child: Text('设为当前服务器'),
+                    ),
+                  const PopupMenuItem(value: 'delete', child: Text('删除')),
                 ],
               ),
-            ),
+            ],
           ),
         ),
       ),

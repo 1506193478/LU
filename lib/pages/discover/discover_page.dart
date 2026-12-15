@@ -22,11 +22,19 @@ import 'package:XL/services/discover/watchlist_store.dart';
 /// 点击任意电影/剧集先直接搜用户全部服务器：库里有 → 进 Emby 详情播放，
 /// 库里没有 → 进 TMDB 详情并明确标注未入库。
 class DiscoverPage extends StatefulWidget {
-  const DiscoverPage({super.key, this.embedded = false, this.onImportServer});
+  const DiscoverPage({
+    super.key,
+    this.embedded = false,
+    this.capsule = false,
+    this.onImportServer,
+  });
 
   /// 嵌在 Emby 首页（无服务器状态）时为 true：标题区带导入入口、
   /// 底部给二级导航胶囊留白。
   final bool embedded;
+
+  /// Emby 首页胶囊「发现」页签：有服务器时也在首页内显示 TMDB。
+  final bool capsule;
 
   /// 「导入服务器」面板入口（embedded 时由 Emby 首页传入）。
   final VoidCallback? onImportServer;
@@ -550,7 +558,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
           );
         }
         return GridView.builder(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, widget.embedded ? 120 : 32),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            (widget.embedded || widget.capsule) ? 120 : 32,
+          ),
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 132,
             mainAxisSpacing: 18,

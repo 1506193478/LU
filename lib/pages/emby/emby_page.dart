@@ -27,6 +27,7 @@ import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/services/emby/emby_auto_scrape.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/services/logging/logger.dart';
 import 'package:XL/services/storage/snapshot_cache.dart';
 import 'package:XL/theme/rex_big_view.dart';
@@ -118,6 +119,17 @@ class _EmbyPageState extends State<EmbyPage> {
               count: (r['count'] as num?)?.toInt() ?? 0,
             ),
       ],
+      availability: map['availability'] is Map
+          ? LuMediaAvailability(
+              live: (map['availability'] as Map)['live'] == true,
+              music: (map['availability'] as Map)['music'] == true,
+              radio: (map['availability'] as Map)['radio'] == true,
+              audiobook: (map['availability'] as Map)['audiobook'] == true,
+            )
+          : LuMediaAvailability.detect(
+              libraries: libraries,
+              liveChannels: const [],
+            ),
       counts: countsRaw is Map
           ? EmbyItemCounts(
               movies: (countsRaw['movies'] as num?)?.toInt() ?? 0,
@@ -145,6 +157,12 @@ class _EmbyPageState extends State<EmbyPage> {
             'count': r.count,
           },
       ],
+      'availability': {
+        'live': data.availability.live,
+        'music': data.availability.music,
+        'radio': data.availability.radio,
+        'audiobook': data.availability.audiobook,
+      },
       'counts': data.counts == null
           ? null
           : {
@@ -205,6 +223,22 @@ class _EmbyPageState extends State<EmbyPage> {
     } catch (e) {
       KazumiLogger().w('Emby home: failed to load live channels', error: e);
     }
+    // CollectionType is not reliable on every Emby-compatible server:
+    // mixed libraries and newer audiobook albums can hide the resource
+    // kind. Probe actual item types as well as library metadata.
+    var probed = (live: false, music: false, audiobook: false);
+    try {
+      probed = await client.probeMediaKinds(userId: server.userId);
+    } catch (e) {
+      KazumiLogger().w('Emby home: media probe failed', error: e);
+    }
+    final availability = LuMediaAvailability.detect(
+      libraries: libraries,
+      liveChannels: liveChannels,
+      probedLive: probed.live,
+      probedMusic: probed.music,
+      probedAudiobook: probed.audiobook,
+    );
     try {
       latest = await client.fetchLatest(userId: server.userId);
     } catch (e) {
@@ -217,10 +251,11 @@ class _EmbyPageState extends State<EmbyPage> {
     final railLibs = libraries
         .where(
           (lib) =>
-              lib.collectionType != 'music' &&
-              lib.collectionType != 'audiobooks' &&
-              lib.collectionType != 'books' &&
-              lib.collectionType != 'playlists',
+              !lib.isMusic &&
+              !lib.isAudiobooks &&
+              !lib.isBooks &&
+              !lib.isPlaylists &&
+              !lib.isLiveTv,
         )
         .take(4);
     final railFutures = <Future<_LibRail?>>[
@@ -267,7 +302,7 @@ class _EmbyPageState extends State<EmbyPage> {
               limit: 12,
               includeItemTypes: lib.isMusic
                   ? 'MusicAlbum,Audio'
-                  : 'AudioBook,Book',
+                  : 'AudioBook,Book,MusicAlbum',
             );
             if (items.isEmpty) return null;
             var count = 0;
@@ -275,7 +310,9 @@ class _EmbyPageState extends State<EmbyPage> {
               count = await client.fetchLibraryCount(
                 userId: server.userId,
                 parentId: lib.id,
-                includeItemTypes: lib.isMusic ? 'MusicAlbum' : 'AudioBook,Book',
+                includeItemTypes: lib.isMusic
+                    ? 'MusicAlbum'
+                    : 'AudioBook,Book,MusicAlbum',
               );
             } catch (_) {}
             return _LibRail(library: lib, items: items, count: count);
@@ -289,6 +326,54 @@ class _EmbyPageState extends State<EmbyPage> {
         }(),
     ];
     mediaRails.addAll((await Future.wait(mediaFutures)).whereType<_LibRail>());
+    // If the content exists but no typed library was returned, still show
+    // it on the home page instead of only adding a capsule entry.
+    if (availability.music && !libraries.any((lib) => lib.isMusic)) {
+      try {
+        final items = await client.fetchLatest(
+          userId: server.userId,
+          limit: 12,
+          includeItemTypes: 'MusicAlbum,Audio',
+        );
+        final visible = items.where((item) => !item.isAudioBook).toList();
+        if (visible.isNotEmpty) {
+          mediaRails.add(
+            _LibRail(
+              library: const EmbyLibrary(
+                id: 'lu-music',
+                name: '音乐',
+                collectionType: 'music',
+              ),
+              items: visible,
+              count: visible.length,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    if (availability.audiobook &&
+        !libraries.any((lib) => lib.isAudiobooks || lib.isBooks)) {
+      try {
+        final books = await client.fetchAudiobooks(
+          userId: server.userId,
+          parentId: '',
+          includeBooks: true,
+        );
+        if (books.isNotEmpty) {
+          mediaRails.add(
+            _LibRail(
+              library: const EmbyLibrary(
+                id: 'lu-audiobooks',
+                name: '有声书',
+                collectionType: 'audiobooks',
+              ),
+              items: books.take(12).toList(),
+              count: books.length,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
 
     // 统计条：电影 / 节目 / 集数。拿不到就整条不显示。
     try {
@@ -306,6 +391,7 @@ class _EmbyPageState extends State<EmbyPage> {
       counts: counts,
       liveChannels: liveChannels,
       mediaRails: mediaRails,
+      availability: availability,
     );
     _writeSnapshot(data);
     // 自动刮削：首页数据里缺海报 / Logo / 简介的条目，后台让服务端
@@ -359,7 +445,7 @@ class _EmbyPageState extends State<EmbyPage> {
 
   /// 搜索现在是 Emby 的第三个页签（见二级导航），不再另外开页面。
   Future<void> _openSearch() async {
-    if (mounted) setState(() => _pane = 2);
+    if (mounted) setState(() => _pane = 3);
   }
 
   void _openDetail(EmbyItem item) {
@@ -475,7 +561,9 @@ class _EmbyPageState extends State<EmbyPage> {
                 onOpenDetail: _openDetail,
                 onOpenLibrary: _openLibrary,
                 onOpenSearch: _openSearch,
+                onPickPane: _pickPane,
               ),
+              const DiscoverPage(capsule: true),
               EmbyResourcePane(
                 onSwitchServer: _switchServer,
                 onEditServer: _openServers,
@@ -528,8 +616,8 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 }
 
-/// 二级导航胶囊（恢复 Clara 设计的胶囊界面）：首页 / 资源库 / 搜索 /
-/// 设置 / 管理。满圆角胶囊 + 滑动透镜指示器；前四项切页签，
+/// 二级导航胶囊（恢复 Clara 设计的胶囊界面）：首页 / 发现 / 资源库 /
+/// 搜索 / 设置 / 管理。发现是 TMDB，在首页内按首页版式排。满圆角胶囊 + 滑动透镜指示器；前四项切页签，
 /// 「管理」打开导入服务器面板（不占页签）。玻璃开带高光渐变 +
 /// 背景模糊，关是优化实色雾面/石墨，版式不变。
 class _EmbySubDock extends StatelessWidget {
@@ -545,6 +633,7 @@ class _EmbySubDock extends StatelessWidget {
 
   static const _items = <(IconData, String)>[
     (Icons.home_rounded, '首页'),
+    (Icons.explore_rounded, '发现'),
     (Icons.dns_rounded, '资源库'),
     (Icons.search_rounded, '搜索'),
     (Icons.settings_rounded, '设置'),
@@ -568,13 +657,13 @@ class _EmbySubDock extends StatelessWidget {
             color: glass.enabled
                 ? (dark
                       ? Colors.black.withValues(alpha: 0.42)
-                      : Colors.white.withValues(alpha: 0.58))
+                      : LuSurfacePalette.lightGlassTop.withValues(alpha: 0.72))
                 : LuColors.card(context),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: dark
                   ? Colors.white.withValues(alpha: 0.12)
-                  : Colors.white.withValues(alpha: glass.enabled ? 0.85 : 0.6),
+                  : Colors.white.withValues(alpha: glass.enabled ? 0.38 : 0.28),
               width: 0.8,
             ),
             boxShadow: [
@@ -610,10 +699,12 @@ class _EmbySubDock extends StatelessWidget {
                                       Colors.white.withValues(alpha: 0.14),
                                     ]
                                   : [
-                                      Colors.white.withValues(alpha: 0.95),
+                                      LuSurfacePalette.lightGlassTop.withValues(
+                                        alpha: 0.92,
+                                      ),
                                       const Color(
-                                        0xFFDCE9FA,
-                                      ).withValues(alpha: 0.75),
+                                        0xFFBFD4EE,
+                                      ).withValues(alpha: 0.82),
                                     ],
                             )
                           : null,
@@ -622,7 +713,7 @@ class _EmbySubDock extends StatelessWidget {
                       border: Border.all(
                         color: dark
                             ? Colors.white.withValues(alpha: 0.18)
-                            : Colors.white.withValues(alpha: 0.9),
+                            : Colors.white.withValues(alpha: 0.38),
                         width: 0.6,
                       ),
                       boxShadow: [
@@ -756,6 +847,7 @@ class _HomeData {
     this.counts,
     this.liveChannels = const [],
     this.mediaRails = const [],
+    this.availability = const LuMediaAvailability(),
   });
 
   final EmbyServer? server;
@@ -770,6 +862,7 @@ class _HomeData {
 
   /// 音乐 / 有声书库的最新滑轨。
   final List<_LibRail> mediaRails;
+  final LuMediaAvailability availability;
 }
 
 /// 每个内容库一条滑轨的数据。
@@ -799,6 +892,7 @@ class _LibraryPane extends StatelessWidget {
     required this.onOpenDetail,
     required this.onOpenLibrary,
     required this.onOpenSearch,
+    required this.onPickPane,
   });
 
   final Future<_HomeData>? future;
@@ -812,6 +906,7 @@ class _LibraryPane extends StatelessWidget {
   final ValueChanged<EmbyItem> onOpenDetail;
   final ValueChanged<EmbyLibrary> onOpenLibrary;
   final VoidCallback onOpenSearch;
+  final ValueChanged<int> onPickPane;
 
   @override
   Widget build(BuildContext context) {
@@ -837,6 +932,7 @@ class _LibraryPane extends StatelessWidget {
             onRetry: onRetry,
             onOpenServers: onSwitchServer,
             onOpenSearch: onOpenSearch,
+            onPickPane: onPickPane,
           );
         },
       ),
@@ -853,6 +949,7 @@ class _HomeBody extends StatelessWidget {
     required this.onRetry,
     required this.onOpenServers,
     required this.onOpenSearch,
+    required this.onPickPane,
   });
 
   final _HomeData data;
@@ -862,6 +959,7 @@ class _HomeBody extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onOpenServers;
   final VoidCallback onOpenSearch;
+  final ValueChanged<int> onPickPane;
 
   @override
   Widget build(BuildContext context) {
@@ -898,6 +996,7 @@ class _HomeBody extends StatelessWidget {
                       _ServerChipWithDrop(
                         server: server,
                         onManage: onOpenServers,
+                        onPickPane: onPickPane,
                       ),
                       const Spacer(),
                       _HeartButton(
@@ -920,10 +1019,7 @@ class _HomeBody extends StatelessWidget {
           SliverToBoxAdapter(
             child: LuMediaCapsule(
               server: server,
-              availability: LuMediaAvailability.detect(
-                libraries: data.libraries,
-                liveChannels: data.liveChannels,
-              ),
+              availability: data.availability,
               liveChannels: data.liveChannels,
             ),
           ),
@@ -989,8 +1085,9 @@ class _HomeBody extends StatelessWidget {
               child: _PosterRail(
                 server: server,
                 items: rail.items,
-                onTap: (item) =>
-                    item.isSeries ? onOpenDetail(item) : onPlay(item),
+                onTap: (item) => (item.isSeries || item.isMovie)
+                    ? onOpenDetail(item)
+                    : onPlay(item),
               ),
             ),
           ],
@@ -1124,10 +1221,15 @@ class LuSliverHead extends SliverToBoxAdapter {
 
 /// 服务器胶囊 + 页内下拉：切换服务器 + 管理服务器入口（恢复）。
 class _ServerChipWithDrop extends StatefulWidget {
-  const _ServerChipWithDrop({required this.server, required this.onManage});
+  const _ServerChipWithDrop({
+    required this.server,
+    required this.onManage,
+    required this.onPickPane,
+  });
 
   final EmbyServer server;
   final VoidCallback onManage;
+  final ValueChanged<int> onPickPane;
 
   @override
   State<_ServerChipWithDrop> createState() => _ServerChipWithDropState();
@@ -1166,6 +1268,32 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
             },
           ),
         const LuMenuItem.divider(),
+        LuMenuItem(
+          '首页',
+          icon: Icons.home_rounded,
+          onTap: () => widget.onPickPane(0),
+        ),
+        LuMenuItem(
+          '发现',
+          icon: Icons.explore_rounded,
+          onTap: () => widget.onPickPane(1),
+        ),
+        LuMenuItem(
+          '资源库',
+          icon: Icons.dns_rounded,
+          onTap: () => widget.onPickPane(2),
+        ),
+        LuMenuItem(
+          '搜索',
+          icon: Icons.search_rounded,
+          onTap: () => widget.onPickPane(3),
+        ),
+        LuMenuItem(
+          '设置',
+          icon: Icons.settings_rounded,
+          onTap: () => widget.onPickPane(4),
+        ),
+        const LuMenuItem.divider(),
         LuMenuItem('管理服务器…', icon: Icons.tune_rounded, onTap: widget.onManage),
       ],
     );
@@ -1183,12 +1311,12 @@ class _ServerChipWithDropState extends State<_ServerChipWithDrop> {
         decoration: BoxDecoration(
           color: dark
               ? Colors.black.withValues(alpha: 0.42)
-              : Colors.white.withValues(alpha: 0.82),
+              : LuSurfacePalette.lightGlassTop.withValues(alpha: 0.78),
           borderRadius: BorderRadius.circular(17),
           border: Border.all(
             color: dark
                 ? Colors.white.withValues(alpha: 0.10)
-                : Colors.white.withValues(alpha: 0.9),
+                : Colors.white.withValues(alpha: 0.38),
           ),
           boxShadow: const [
             BoxShadow(
@@ -1264,11 +1392,11 @@ class _HeartButton extends StatelessWidget {
           shape: BoxShape.circle,
           color: dark
               ? Colors.black.withValues(alpha: 0.42)
-              : Colors.white.withValues(alpha: 0.82),
+              : LuSurfacePalette.lightGlassTop.withValues(alpha: 0.78),
           border: Border.all(
             color: dark
                 ? Colors.white.withValues(alpha: 0.10)
-                : Colors.white.withValues(alpha: 0.9),
+                : Colors.white.withValues(alpha: 0.38),
           ),
           boxShadow: const [
             BoxShadow(
@@ -1591,7 +1719,7 @@ class _LiveRail extends StatelessWidget {
                           minHeight: 3,
                           backgroundColor: dark
                               ? Colors.white12
-                              : const Color(0xFFF0F0F3),
+                              : LuColors.cardRaised(context),
                           color: const Color(0xFFFF3B30),
                         ),
                       ),

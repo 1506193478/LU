@@ -156,6 +156,9 @@ class LuVaultServer {
     this.password = '',
     this.addedAt = 0,
     this.backupLines = const <LuBackupLine>[],
+    this.reportProgress = true,
+    this.strmDirect = false,
+    this.unplayedReminderDays = 0,
   });
 
   final String id;
@@ -177,6 +180,9 @@ class LuVaultServer {
 
   /// 备用线路。主线路连不上时按这个顺序依次顶上去。
   final List<LuBackupLine> backupLines;
+  final bool reportProgress;
+  final bool strmDirect;
+  final int unplayedReminderDays;
 
   /// 真正能直连浏览的只有 WebDAV（含走 WebDAV 网关的网盘）。
   bool get isWebdav => type == 'webdav';
@@ -231,6 +237,9 @@ class LuVaultServer {
         'password': password,
         'addedAt': addedAt,
         'backupLines': [for (final line in backupLines) line.toJson()],
+        'reportProgress': reportProgress,
+        'strmDirect': strmDirect,
+        'unplayedReminderDays': unplayedReminderDays,
       };
 
   LuVaultServer copyWith({
@@ -243,6 +252,9 @@ class LuVaultServer {
     String? user,
     String? password,
     List<LuBackupLine>? backupLines,
+    bool? reportProgress,
+    bool? strmDirect,
+    int? unplayedReminderDays,
   }) =>
       LuVaultServer(
         id: id,
@@ -257,6 +269,10 @@ class LuVaultServer {
         password: password ?? this.password,
         addedAt: addedAt,
         backupLines: backupLines ?? this.backupLines,
+        reportProgress: reportProgress ?? this.reportProgress,
+        strmDirect: strmDirect ?? this.strmDirect,
+        unplayedReminderDays:
+            unplayedReminderDays ?? this.unplayedReminderDays,
       );
 
   /// 落 Hive 的 JSON：默认不带 password（密码在安全存储里，见
@@ -283,6 +299,10 @@ class LuVaultServer {
           for (final item in (json['backupLines'] as List<dynamic>? ?? const []))
             if (item is Map) LuBackupLine.fromJson(Map<String, dynamic>.from(item)),
         ],
+        reportProgress: json['reportProgress'] != false,
+        strmDirect: json['strmDirect'] == true,
+        unplayedReminderDays:
+            (json['unplayedReminderDays'] as num?)?.toInt() ?? 0,
       );
 }
 

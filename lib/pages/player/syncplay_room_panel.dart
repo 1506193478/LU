@@ -414,7 +414,7 @@ class _PinnedBar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(11, 8, 11, 9),
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF3A2E14) : const Color(0xFFFAEEDA),
+          color: dark ? const Color(0xFF3A2E14) : const Color(0xFFE3C98F),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(

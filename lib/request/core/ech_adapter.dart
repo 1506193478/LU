@@ -9,6 +9,8 @@ import 'package:XL/request/core/ech_transport.dart';
 
 const _echKey = 'ech';
 
+const echExtra = <String, dynamic>{_echKey: true};
+
 extension EchRequestOptions on RequestOptions {
   void requireEch() => extra[_echKey] = true;
 }
