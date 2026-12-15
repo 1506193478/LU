@@ -254,38 +254,22 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
                 Row(
                   children: [
                     Expanded(
-                      child: SizedBox(
+                      child: LuGlassButton(
+                        label: '添加线路',
+                        icon: Icons.add_rounded,
                         height: 56,
-                        child: FilledButton.tonalIcon(
-                          onPressed: _add,
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('添加线路'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LuColors.card(context),
-                            foregroundColor: LuColors.ink(context),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                        ),
+                        tone: LuGlassButtonTone.secondary,
+                        onTap: _add,
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: SizedBox(
+                      child: LuGlassButton(
+                        label: '从剪贴板导入',
+                        icon: Icons.content_paste_go_rounded,
                         height: 56,
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => unawaited(_importClipboard()),
-                          icon: const Icon(Icons.content_paste_go_rounded),
-                          label: const Text('从剪贴板导入'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LuColors.card(context),
-                            foregroundColor: LuColors.ink(context),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                        ),
+                        tone: LuGlassButtonTone.secondary,
+                        onTap: () => unawaited(_importClipboard()),
                       ),
                     ),
                   ],

@@ -101,11 +101,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5c8de436994fab2ab4326bc2bbefca7c660b95aa"
-      resolved-ref: "5c8de436994fab2ab4326bc2bbefca7c660b95aa"
+      ref: d30b53fb7dbdd8f10ceda7447fe0a0218711a220
+      resolved-ref: d30b53fb7dbdd8f10ceda7447fe0a0218711a220
       url: "https://github.com/Predidit/audio-service-mpris.git"
     source: git
-    version: "1.0.0-beta.3"
+    version: "1.0.0-beta.1"
   audio_service_platform_interface:
     dependency: transitive
     description:
@@ -1124,8 +1124,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit
-      ref: f8f6cd518b8ae96d1f322dc7a17b2b321b0c2779
-      resolved-ref: f8f6cd518b8ae96d1f322dc7a17b2b321b0c2779
+      ref: "83b7ca63772856e1ea0158916177e136f7b7b0be"
+      resolved-ref: "83b7ca63772856e1ea0158916177e136f7b7b0be"
       url: "https://github.com/Predidit/media-kit.git"
     source: git
     version: "1.1.11"
@@ -1133,8 +1133,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit_video
-      ref: f8f6cd518b8ae96d1f322dc7a17b2b321b0c2779
-      resolved-ref: f8f6cd518b8ae96d1f322dc7a17b2b321b0c2779
+      ref: "83b7ca63772856e1ea0158916177e136f7b7b0be"
+      resolved-ref: "83b7ca63772856e1ea0158916177e136f7b7b0be"
       url: "https://github.com/Predidit/media-kit.git"
     source: git
     version: "1.2.5"

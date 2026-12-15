@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:scrollview_observer/scrollview_observer.dart';
 
@@ -35,8 +36,9 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
   bool _didJumpToPlayingEpisode = false;
 
   /// 和播放器里的选集面板共用一个设置：这边翻过，那边也是倒序。
-  late bool _descending =
-      GStorage.getSetting<bool>(SettingsKeys.episodeListDescending);
+  late bool _descending = GStorage.getSetting<bool>(
+    SettingsKeys.episodeListDescending,
+  );
 
   void _toggleOrder() {
     setState(() => _descending = !_descending);
@@ -81,155 +83,159 @@ class _DownloadEpisodeSheetState extends State<DownloadEpisodeSheet> {
         if (!downloadedUrls.contains(currentRoadData.data[i - 1])) i,
     ];
     final downloadedCount = episodeCount - selectableEpisodes.length;
-    final allSelected = selectableEpisodes.isNotEmpty &&
+    final allSelected =
+        selectableEpisodes.isNotEmpty &&
         _selectedEpisodes.length == selectableEpisodes.length;
 
-    return LayoutBuilder(builder: (context, constraints) {
-      // Reserve header, actions and one episode row even on short windows.
-      final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-      final minSize = (240 * math.max(1.0, textScale) / constraints.maxHeight)
-          .clamp(0.3, 1.0);
-      return DraggableScrollableSheet(
-        initialChildSize: math.max(0.6, minSize),
-        minChildSize: minSize,
-        maxChildSize: math.max(0.9, minSize),
-        expand: false,
-        builder: (context, scrollController) {
-          _observerController.controller = scrollController;
-          if (!_didJumpToPlayingEpisode) {
-            _didJumpToPlayingEpisode = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              await Future<void>.delayed(Duration.zero);
-              final playbackEpisode = videoPageController.playbackEpisode;
-              if (!mounted ||
-                  playbackEpisode.road != widget.road ||
-                  episodeCount == 0 ||
-                  !scrollController.hasClients) {
-                return;
-              }
-              final index =
-                  _indexOfEpisode(playbackEpisode.episode)
-                      .clamp(0, episodeCount - 1);
-              await _observerController.jumpTo(
-                index: index,
-                isFixedHeight: true,
-              );
-            });
-          }
-          return Column(
-            children: [
-              MaterialBottomSheetHeader(
-                title: '下载选集',
-                description: downloadedCount > 0
-                    ? '$episodeCount 集 · 已下载 $downloadedCount 集'
-                    : '共 $episodeCount 集',
-                onClose: () => Navigator.of(context).pop(),
-                trailing: IconButton(
-                  tooltip: _descending ? '改为正序（第 1 集在最前）' : '改为倒序（最新一集在最前）',
-                  onPressed: _toggleOrder,
-                  icon: Icon(
-                    _descending
-                        ? Icons.arrow_downward_rounded
-                        : Icons.arrow_upward_rounded,
-                    size: 20,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: GridViewObserver(
-                  controller: _observerController,
-                  child: GridView.builder(
-                    controller: scrollController,
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 160,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                      mainAxisExtent: 56,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Reserve header, actions and one episode row even on short windows.
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final minSize = (240 * math.max(1.0, textScale) / constraints.maxHeight)
+            .clamp(0.3, 1.0);
+        return DraggableScrollableSheet(
+          initialChildSize: math.max(0.6, minSize),
+          minChildSize: minSize,
+          maxChildSize: math.max(0.9, minSize),
+          expand: false,
+          builder: (context, scrollController) {
+            _observerController.controller = scrollController;
+            if (!_didJumpToPlayingEpisode) {
+              _didJumpToPlayingEpisode = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) async {
+                await Future<void>.delayed(Duration.zero);
+                final playbackEpisode = videoPageController.playbackEpisode;
+                if (!mounted ||
+                    playbackEpisode.road != widget.road ||
+                    episodeCount == 0 ||
+                    !scrollController.hasClients) {
+                  return;
+                }
+                final index = _indexOfEpisode(
+                  playbackEpisode.episode,
+                ).clamp(0, episodeCount - 1);
+                await _observerController.jumpTo(
+                  index: index,
+                  isFixedHeight: true,
+                );
+              });
+            }
+            return Column(
+              children: [
+                MaterialBottomSheetHeader(
+                  title: '下载选集',
+                  description: downloadedCount > 0
+                      ? '$episodeCount 集 · 已下载 $downloadedCount 集'
+                      : '共 $episodeCount 集',
+                  onClose: () => Navigator.of(context).pop(),
+                  trailing: IconButton(
+                    tooltip: _descending ? '改为正序（第 1 集在最前）' : '改为倒序（最新一集在最前）',
+                    onPressed: _toggleOrder,
+                    icon: Icon(
+                      _descending
+                          ? Icons.arrow_downward_rounded
+                          : Icons.arrow_upward_rounded,
+                      size: 20,
                     ),
-                    itemCount: episodeCount,
-                    itemBuilder: (context, index) {
-                      final episodeNumber = _episodeAt(index);
-                      final dataIndex = episodeNumber - 1;
-                      final episodeUrl = currentRoadData.data[dataIndex];
-                      final isDownloaded = downloadedUrls.contains(episodeUrl);
-                      final isSelected =
-                          _selectedEpisodes.contains(episodeNumber);
-                      return _EpisodeTile(
-                        identifier: currentRoadData.identifier[dataIndex],
-                        isDownloaded: isDownloaded,
-                        isSelected: isSelected,
-                        onTap: isDownloaded
-                            ? null
-                            : () {
-                                setState(() {
-                                  if (isSelected) {
-                                    _selectedEpisodes.remove(episodeNumber);
-                                  } else {
-                                    _selectedEpisodes.add(episodeNumber);
-                                  }
-                                });
-                              },
-                      );
-                    },
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                child: SafeArea(
-                  top: false,
-                  child: Row(
-                    children: [
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 48),
-                        ),
-                        onPressed: selectableEpisodes.isEmpty
-                            ? null
-                            : () {
-                                setState(() {
-                                  _selectedEpisodes.clear();
-                                  if (!allSelected) {
-                                    _selectedEpisodes
-                                        .addAll(selectableEpisodes);
-                                  }
-                                });
-                              },
-                        // Reserve the widest label to keep the action width stable.
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            const Opacity(opacity: 0, child: Text('取消全选')),
-                            Text(allSelected ? '取消全选' : '全选'),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(48),
+                Expanded(
+                  child: GridViewObserver(
+                    controller: _observerController,
+                    child: GridView.builder(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 160,
+                            crossAxisSpacing: 8,
+                            mainAxisSpacing: 8,
+                            mainAxisExtent: 56,
                           ),
-                          onPressed: _selectedEpisodes.isEmpty
+                      itemCount: episodeCount,
+                      itemBuilder: (context, index) {
+                        final episodeNumber = _episodeAt(index);
+                        final dataIndex = episodeNumber - 1;
+                        final episodeUrl = currentRoadData.data[dataIndex];
+                        final isDownloaded = downloadedUrls.contains(
+                          episodeUrl,
+                        );
+                        final isSelected = _selectedEpisodes.contains(
+                          episodeNumber,
+                        );
+                        return _EpisodeTile(
+                          identifier: currentRoadData.identifier[dataIndex],
+                          isDownloaded: isDownloaded,
+                          isSelected: isSelected,
+                          onTap: isDownloaded
                               ? null
-                              : () => _startBatchDownload(context),
-                          icon: const Icon(Icons.download_rounded),
-                          label: Text(_selectedEpisodes.isEmpty
-                              ? '选择集数'
-                              : '下载 ${_selectedEpisodes.length} 集'),
-                        ),
-                      ),
-                    ],
+                              : () {
+                                  setState(() {
+                                    if (isSelected) {
+                                      _selectedEpisodes.remove(episodeNumber);
+                                    } else {
+                                      _selectedEpisodes.add(episodeNumber);
+                                    }
+                                  });
+                                },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
-      );
-    });
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  child: SafeArea(
+                    top: false,
+                    child: Row(
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: selectableEpisodes.isEmpty
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _selectedEpisodes.clear();
+                                    if (!allSelected) {
+                                      _selectedEpisodes.addAll(
+                                        selectableEpisodes,
+                                      );
+                                    }
+                                  });
+                                },
+                          // Reserve the widest label to keep the action width stable.
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              const Opacity(opacity: 0, child: Text('取消全选')),
+                              Text(allSelected ? '取消全选' : '全选'),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(
+                          child: LuGlassButton(
+                            label: _selectedEpisodes.isEmpty
+                                ? '选择集数'
+                                : '下载 ${_selectedEpisodes.length} 集',
+                            icon: Icons.download_rounded,
+                            height: 48,
+                            enabled: _selectedEpisodes.isNotEmpty,
+                            onTap: () => _startBatchDownload(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   void _startBatchDownload(BuildContext context) {
@@ -283,13 +289,13 @@ class _EpisodeTile extends StatelessWidget {
     final backgroundColor = isDownloaded
         ? colorScheme.surfaceContainerLow
         : isSelected
-            ? colorScheme.secondaryContainer
-            : colorScheme.surfaceContainerLow;
+        ? colorScheme.secondaryContainer
+        : colorScheme.surfaceContainerLow;
     final foregroundColor = isDownloaded
         ? colorScheme.outline
         : isSelected
-            ? colorScheme.onSecondaryContainer
-            : colorScheme.onSurface;
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurface;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
@@ -314,10 +320,9 @@ class _EpisodeTile extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.copyWith(color: foregroundColor),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: foregroundColor),
                   ),
                 ),
               ),

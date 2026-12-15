@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 
@@ -2192,33 +2193,16 @@ class _RoomChip extends StatelessWidget {
   });
 
   final String label;
-
-  /// 是不是压在封面上（决定用白底还是淡蓝底）。
   final bool filled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return LuAdaptiveChip(
+      label: label,
+      selected: filled,
+      dark: filled,
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: filled
-              ? Colors.white.withValues(alpha: 0.24)
-              : LuColors.blue.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: filled ? Colors.white : LuColors.blue,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -2397,69 +2381,22 @@ class _SyncPrimaryButton extends StatelessWidget {
   final VoidCallback? onTap;
   final IconData? icon;
   final bool enabled;
-
-  /// 跑着异步活儿（比如探片源）时转圈并禁点。
   final bool busy;
   final double height;
   final _SyncButtonTone tone;
 
   @override
   Widget build(BuildContext context) {
-    final bool accent = tone == _SyncButtonTone.accent;
-    final bool tappable = enabled && !busy;
-    final Color bg;
-    final Color fg;
-    if (!enabled || busy) {
-      bg = LuColors.blue.withValues(alpha: 0.30);
-      fg = Colors.white;
-    } else if (accent) {
-      bg = LuColors.blue;
-      fg = Colors.white;
-    } else {
-      bg = LuColors.searchFill(context);
-      fg = LuColors.ink(context);
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: tappable ? onTap : null,
-      child: Container(
-        height: height,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (busy) ...[
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(fg),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ] else if (icon != null) ...[
-              Icon(icon, size: 18, color: fg),
-              const SizedBox(width: 7),
-            ],
-            Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: fg,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return LuGlassButton(
+      label: label,
+      icon: icon,
+      onTap: onTap,
+      enabled: enabled,
+      busy: busy,
+      height: height,
+      tone: tone == _SyncButtonTone.accent
+          ? LuGlassButtonTone.primary
+          : LuGlassButtonTone.secondary,
     );
   }
 }

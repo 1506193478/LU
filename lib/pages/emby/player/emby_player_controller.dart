@@ -116,6 +116,7 @@ class EmbyPlayerController extends ChangeNotifier {
 
   /// 直连首帧前失败时回落转码只试一次，避免错误流刷屏时反复重开。
   bool _transcodeFallbackTried = false;
+  bool _lineRotateTried = false;
 
   /// 已经为哪一集预热过下一集的 PlaybackInfo（片尾触发防重复）。
   int _prewarmedNextForIndex = -1;
@@ -185,7 +186,7 @@ class EmbyPlayerController extends ChangeNotifier {
     if (direct != null && direct.isNotEmpty) return direct;
     if (_isHls) return _url;
     return embyHlsStreamUrl(
-      serverUrl: launch.server.url,
+      serverUrl: _client.serverUrl,
       itemId: item.id,
       accessToken: launch.server.accessToken,
       mediaSourceId: _mediaSourceId,
@@ -343,7 +344,11 @@ class EmbyPlayerController extends ChangeNotifier {
     await _open(target);
   }
 
-  Future<void> _open(int target, {bool forceTranscode = false}) async {
+  Future<void> _open(
+    int target, {
+    bool forceTranscode = false,
+    bool keepLineRotate = false,
+  }) async {
     if (_disposed) return;
     final item = launch.episodes[target];
     final serial = ++_openSerial;
@@ -354,7 +359,10 @@ class EmbyPlayerController extends ChangeNotifier {
     final previousTicks = _positionTicks;
     _index = target;
     _autoAdvanced = false;
-    if (!forceTranscode) _transcodeFallbackTried = false;
+    if (!forceTranscode) {
+      _transcodeFallbackTried = false;
+      if (!keepLineRotate) _lineRotateTried = false;
+    }
     _prewarmedNextForIndex = -1;
     hasVideoFrame = false;
     error = '';
@@ -615,6 +623,14 @@ class EmbyPlayerController extends ChangeNotifier {
     // 只认起播窗口内的错误；播了半天冒出的非致命错误不该整集重开。
     final elapsed = _startupWatch?.elapsed ?? Duration.zero;
     if (elapsed > const Duration(seconds: 20)) return;
+    // 先换线路：主线路起播失败很可能是线路不通，换备用线路重试一次，
+    // 还不行再回落转码。
+    if (!_lineRotateTried && _client.rotateLine()) {
+      _lineRotateTried = true;
+      _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
+      unawaited(_open(_index, keepLineRotate: true));
+      return;
+    }
     _transcodeFallbackTried = true;
     KazumiLogger().w(
       '[Emby秒播] direct play failed before first frame '
@@ -945,7 +961,7 @@ class EmbyPlayerController extends ChangeNotifier {
     for (final s in streams)
       SubtitleTrack.uri(
         embySubtitleUrl(
-          serverUrl: launch.server.url,
+          serverUrl: _client.serverUrl,
           itemId: itemId,
           index: s.index,
           mediaSourceId: _mediaSourceId,

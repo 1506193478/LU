@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/lu_tokens.dart';
@@ -16,11 +17,7 @@ import 'package:XL/pages/emby/emby_preview_style.dart';
 enum _TileKind { plain, toggle, radio }
 
 class SettingsList extends StatelessWidget {
-  const SettingsList({
-    super.key,
-    required this.sections,
-    this.maxWidth = 1000,
-  });
+  const SettingsList({super.key, required this.sections, this.maxWidth = 1000});
 
   final List<Widget> sections;
 
@@ -59,9 +56,14 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: margin ??
+      padding:
+          margin ??
           const EdgeInsets.fromLTRB(
-              LuSpace.page, 0, LuSpace.page, LuSpace.sectionGap),
+            LuSpace.page,
+            0,
+            LuSpace.page,
+            LuSpace.sectionGap,
+          ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -217,14 +219,22 @@ class SettingsCategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       onHighlightChanged: SplitListRow.pressReporterOf(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-            horizontal: LuSpace.rowH, vertical: 10),
+          horizontal: LuSpace.rowH,
+          vertical: 10,
+        ),
         child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minHeight: LuSpace.rowMinHeight - 20),
+          constraints: const BoxConstraints(
+            minHeight: LuSpace.rowMinHeight - 20,
+          ),
           child: Row(
             children: [
               Container(
@@ -266,8 +276,11 @@ class SettingsCategoryTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Icon(Icons.chevron_right_rounded,
-                  size: 17, color: LuColors.chev(context)),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 17,
+                color: LuColors.chev(context),
+              ),
             ],
           ),
         ),
@@ -303,8 +316,7 @@ class SettingsSliderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          LuSpace.rowH, 12, LuSpace.rowH, 8),
+      padding: const EdgeInsets.fromLTRB(LuSpace.rowH, 12, LuSpace.rowH, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -319,8 +331,7 @@ class SettingsSliderTile extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(
                   color: LuColors.searchFill(context),
                   borderRadius: BorderRadius.circular(LuRadius.chip),
@@ -362,10 +373,10 @@ class SettingsTile<T> extends StatelessWidget {
     this.value,
     this.onPressed,
     this.enabled = true,
-  })  : _kind = _TileKind.plain,
-        onToggle = null,
-        initialValue = null,
-        radioValue = null;
+  }) : _kind = _TileKind.plain,
+       onToggle = null,
+       initialValue = null,
+       radioValue = null;
 
   /// Row taps pass null to [onToggle]; switch gestures pass the new value.
   const SettingsTile.switchTile({
@@ -376,11 +387,11 @@ class SettingsTile<T> extends StatelessWidget {
     this.leading,
     this.description,
     this.enabled = true,
-  })  : _kind = _TileKind.toggle,
-        trailing = null,
-        value = null,
-        onPressed = null,
-        radioValue = null;
+  }) : _kind = _TileKind.toggle,
+       trailing = null,
+       value = null,
+       onPressed = null,
+       radioValue = null;
 
   const SettingsTile.radioTile({
     super.key,
@@ -389,12 +400,12 @@ class SettingsTile<T> extends StatelessWidget {
     this.leading,
     this.description,
     this.enabled = true,
-  })  : _kind = _TileKind.radio,
-        trailing = null,
-        value = null,
-        onPressed = null,
-        onToggle = null,
-        initialValue = null;
+  }) : _kind = _TileKind.radio,
+       trailing = null,
+       value = null,
+       onPressed = null,
+       onToggle = null,
+       initialValue = null;
 
   final Widget title;
 
@@ -428,17 +439,29 @@ class SettingsTile<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final secondary = enabled ? LuColors.ink2(context) : _disabledInk(context);
     final selected =
-        _kind == _TileKind.radio && RadioGroup.maybeOf<T>(context)?.groupValue == radioValue;
+        _kind == _TileKind.radio &&
+        RadioGroup.maybeOf<T>(context)?.groupValue == radioValue;
 
+    final handler = _tapHandler(context);
     return InkWell(
-      onTap: _tapHandler(context),
+      onTap: handler == null
+          ? null
+          : () {
+              HapticFeedback.selectionClick();
+              handler();
+            },
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
       onHighlightChanged: SplitListRow.pressReporterOf(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-            horizontal: LuSpace.rowH, vertical: 10),
+          horizontal: LuSpace.rowH,
+          vertical: 10,
+        ),
         child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minHeight: LuSpace.rowMinHeight - 20),
+          constraints: const BoxConstraints(
+            minHeight: LuSpace.rowMinHeight - 20,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -459,10 +482,7 @@ class SettingsTile<T> extends StatelessWidget {
               if (trailing != null) ...[
                 const SizedBox(width: 8),
                 IconTheme.merge(
-                  data: IconThemeData(
-                    color: secondary,
-                    size: 18,
-                  ),
+                  data: IconThemeData(color: secondary, size: 18),
                   child: trailing!,
                 ),
               ],
@@ -487,8 +507,11 @@ class SettingsTile<T> extends StatelessWidget {
                     child: AnimatedOpacity(
                       opacity: selected ? 1 : 0,
                       duration: const Duration(milliseconds: 160),
-                      child: const Icon(Icons.check_rounded,
-                          size: 19, color: LuColors.blue),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        size: 19,
+                        color: LuColors.blue,
+                      ),
                     ),
                   ),
                 ),

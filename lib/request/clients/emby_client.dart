@@ -140,6 +140,17 @@ class EmbyClient {
   /// 现在是不是跑在备用线路上（界面上可以据此提示用户）。
   bool get usingBackupLine => _activeUrl != _mainUrl;
 
+  /// 播放起播失败时切到下一条线路，成功返回 true。
+  /// 切完记住，后续请求和播放都从新线路走。
+  bool rotateLine() {
+    final lines = _lines;
+    if (lines.length < 2) return false;
+    final next = lines[1];
+    _activeUrl = next;
+    KazumiLogger().i('Emby: 播放失败切换线路 → $next');
+    return true;
+  }
+
   /// 要尝试的线路顺序：当前生效的排第一，然后主线路，最后按配置顺序的备用。
   List<String> get _lines {
     final list = <String>[];

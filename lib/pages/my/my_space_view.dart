@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:XL/bean/widget/state_presentation.dart';
@@ -466,28 +467,10 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
               ),
             ),
             const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
+            LuGlassButton(
+              label: _dirty ? '保存' : '完成',
               height: 46,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF4A6CF7),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                ),
-                onPressed: _dirty
-                    ? _save
-                    : () => Navigator.of(context).pop(false),
-                child: Text(
-                  _dirty ? '保存' : '完成',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              onTap: _dirty ? _save : () => Navigator.of(context).pop(false),
             ),
           ],
         ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 
 import 'package:XL/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
@@ -170,9 +171,7 @@ class _SyncPlayChatPickerState extends State<_SyncPlayChatPicker> {
               ],
             ),
           ),
-          Flexible(
-            child: _tab == 0 ? _buildEmojiBody() : _buildStickerBody(),
-          ),
+          Flexible(child: _tab == 0 ? _buildEmojiBody() : _buildStickerBody()),
         ],
       ),
     );
@@ -308,8 +307,9 @@ class _SyncPlayChatPickerState extends State<_SyncPlayChatPicker> {
                           color: selected
                               ? theme.colorScheme.primary
                               : theme.colorScheme.onSurface,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w500,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
                     ],
@@ -388,12 +388,14 @@ class _StickerImportSheetState extends State<_StickerImportSheet> {
     if (raw.isEmpty) return;
     setState(() => _busy = true);
     try {
-      final SyncPlayStickerPack pack =
-          await SyncPlayStickerStore.instance.importFrom(raw);
+      final SyncPlayStickerPack pack = await SyncPlayStickerStore.instance
+          .importFrom(raw);
       if (!mounted) return;
       widget.onImported(pack);
       Navigator.of(context).maybePop();
-      KazumiDialog.showToast(message: '已导入「${pack.name}」· ${pack.stickers.length} 张');
+      KazumiDialog.showToast(
+        message: '已导入「${pack.name}」· ${pack.stickers.length} 张',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -446,22 +448,20 @@ class _StickerImportSheetState extends State<_StickerImportSheet> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => Navigator.of(context).maybePop(),
-                  child: const Text('取消'),
+                child: LuGlassButton(
+                  label: '取消',
+                  height: 46,
+                  tone: LuGlassButtonTone.secondary,
+                  onTap: _busy ? null : () => Navigator.of(context).maybePop(),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('导入'),
+                child: LuGlassButton(
+                  label: '导入',
+                  height: 46,
+                  busy: _busy,
+                  onTap: _busy ? null : _submit,
                 ),
               ),
             ],

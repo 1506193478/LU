@@ -12,6 +12,7 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/bean/widget/lu_tokens.dart';
 import 'package:XL/pages/emby/emby_sheet_fields.dart';
 import 'package:XL/request/clients/emby_client.dart';
+import 'package:XL/services/emby/emby_discovery.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/auth/plex_jellyfin_auth.dart';
 import 'package:XL/services/auth/provider_auth.dart';
@@ -180,6 +181,48 @@ class _ServerSheetState extends State<_ServerSheet> {
         unawaited(_refreshLatency());
       });
     }
+  }
+
+  bool _discovering = false;
+  List<DiscoveredServer> _discovered = const [];
+
+  Future<void> _discoverLan() async {
+    if (_discovering) return;
+    setState(() {
+      _discovering = true;
+      _discovered = const [];
+      _message = '正在局域网里找服务器…';
+      _failed = false;
+    });
+    final found = await discoverEmbyServers();
+    if (!mounted) return;
+    setState(() {
+      _discovering = false;
+      _discovered = found;
+      _failed = found.isEmpty;
+      _message = found.isEmpty
+          ? '局域网里没发现服务器，确认手机和服务器在同一 Wi-Fi'
+          : '发现 ${found.length} 台，点一台填入';
+    });
+  }
+
+  void _applyDiscovered(DiscoveredServer server) {
+    final parsed = parseServerImportText(server.address);
+    setState(() {
+      if (_name.text.trim().isEmpty) _name.text = server.name;
+      if (parsed.hasServer) {
+        _host.text = parsed.host;
+        _path.text = parsed.path;
+        if (parsed.port > 0) {
+          _port.text = '${parsed.port}';
+          _portTouched = true;
+        }
+        if (parsed.https != null) _https = parsed.https!;
+      }
+      _failed = false;
+      _message = '已填入 ${server.name}，填账号密码后连接';
+    });
+    unawaited(_refreshLatency());
   }
 
   Future<void> _importClipboard({bool auto = false}) async {
@@ -780,6 +823,44 @@ class _ServerSheetState extends State<_ServerSheet> {
                           ],
                         ),
                       ),
+                      if (_isEmbyLike) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: _discovering ? null : _discoverLan,
+                                icon: _discovering
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.wifi_find_rounded,
+                                        size: 18,
+                                      ),
+                                label: Text(_discovering ? '发现中…' : '局域网发现'),
+                              ),
+                              for (final server in _discovered)
+                                ActionChip(
+                                  avatar: const Icon(
+                                    Icons.dns_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    '${server.name} · ${server.address}',
+                                  ),
+                                  onPressed: () => _applyDiscovered(server),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                       SheetGroup(
                         dark: dark,
                         children: [
@@ -1028,31 +1109,12 @@ class _ServerSheetState extends State<_ServerSheet> {
                         SheetHint(dark: dark, text: '挂载外部网盘，推荐关闭该选项，否则可能导致风控'),
                       ],
                       const SizedBox(height: 22),
-                      SizedBox(
+                      LuGlassButton(
+                        label: _busy ? '连接中…' : '连接并保存',
                         height: 58,
-                        child: FilledButton(
-                          onPressed: _busy || _host.text.trim().isEmpty
-                              ? null
-                              : _save,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LuColors.blue,
-                            disabledBackgroundColor: LuColors.searchFill(
-                              context,
-                            ),
-                            foregroundColor: Colors.white,
-                            disabledForegroundColor: LuColors.ink3(context),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                          child: Text(
-                            _busy ? '连接中…' : '连接并保存',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
+                        busy: _busy,
+                        enabled: _host.text.trim().isNotEmpty,
+                        onTap: _save,
                       ),
                       if (_latencyLabel.isNotEmpty)
                         SheetHint(

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:XL/bean/widget/bangumi_mirror_error_widget.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/bean/widget/clay_neu.dart' show isDesktopWideLayout;
 import 'package:XL/bean/widget/desktop_window_controls.dart';
-import 'package:XL/bean/widget/pressable.dart';
 import 'package:XL/bean/card/bangumi_card.dart';
 import 'package:XL/bean/widget/skeleton_card.dart';
 import 'package:XL/bean/widget/snapshot_banner.dart';
@@ -25,10 +25,7 @@ import 'package:XL/theme/rex_big_view.dart';
 import 'package:flutter/services.dart';
 
 class PopularPage extends StatefulWidget {
-  const PopularPage({
-    super.key,
-    required this.controller,
-  });
+  const PopularPage({super.key, required this.controller});
 
   final PopularController controller;
 
@@ -64,8 +61,9 @@ class _PopularPageState extends State<PopularPage> {
     if (scrollController.position.pixels >=
             scrollController.position.maxScrollExtent - 200 &&
         !popularController.isLoadingMore) {
-      KazumiLogger()
-          .i('PopularPageController: Fetching next recommendation batch');
+      KazumiLogger().i(
+        'PopularPageController: Fetching next recommendation batch',
+      );
       if (popularController.currentTag != '') {
         popularController.queryBangumiByTag();
       } else {
@@ -90,90 +88,93 @@ class _PopularPageState extends State<PopularPage> {
           }
         },
         child: CustomScrollView(
-        controller: scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        slivers: [
-          if (mobileBigView)
-            SliverToBoxAdapter(child: Observer(builder: (_) => _buildBigView()))
-          else ...[
-            buildSliverAppBar(),
+          controller: scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            if (mobileBigView)
+              SliverToBoxAdapter(
+                child: Observer(builder: (_) => _buildBigView()),
+              )
+            else ...[
+              buildSliverAppBar(),
+              SliverToBoxAdapter(child: Observer(builder: (_) => _buildHero())),
+            ],
+            const SliverToBoxAdapter(child: RecentWatchStrip()),
+            SliverToBoxAdapter(child: _buildTagBar(context)),
             SliverToBoxAdapter(
-              child: Observer(builder: (_) => _buildHero()),
-            ),
-          ],
-          const SliverToBoxAdapter(
-            child: RecentWatchStrip(),
-          ),
-          SliverToBoxAdapter(
-            child: _buildTagBar(context),
-          ),
-          SliverToBoxAdapter(
-            child: Observer(
-              builder: (_) {
-                final at = popularController.trendSnapshotAt;
-                if (at == null ||
-                    !popularController.trendStale ||
-                    popularController.currentTag.isNotEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return SnapshotBanner(
-                  savedAt: at,
-                  refreshing: popularController.isLoadingMore,
-                  onRetry: () => popularController.queryBangumiByTrend(),
-                );
-              },
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Observer(
-              builder: (_) => AnimatedOpacity(
-                opacity: popularController.isLoadingMore ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 300),
-                child: popularController.isLoadingMore
-                    ? const LinearProgressIndicator(minHeight: 4)
-                    : const SizedBox(height: 4),
+              child: Observer(
+                builder: (_) {
+                  final at = popularController.trendSnapshotAt;
+                  if (at == null ||
+                      !popularController.trendStale ||
+                      popularController.currentTag.isNotEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return SnapshotBanner(
+                    savedAt: at,
+                    refreshing: popularController.isLoadingMore,
+                    onRetry: () => popularController.queryBangumiByTrend(),
+                  );
+                },
               ),
             ),
-          ),
-          SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                  StyleString.cardSpace, 8, StyleString.cardSpace, 0),
-              sliver: Observer(builder: (_) {
-                if (popularController.isTimeOut) {
-                  return SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: 400,
-                      child: BangumiMirrorErrorWidget(
-                        onRetry: () {
-                          if (popularController.trendList.isEmpty) {
-                            popularController.queryBangumiByTrend();
-                          } else {
-                            popularController.queryBangumiByTag();
-                          }
-                        },
-                        onSettingsReturned: () {
-                          if (mounted) {
-                            setState(() {});
-                          }
-                        },
-                      ),
-                    ),
-                  );
-                }
-                return contentGrid(
-                  (popularController.currentTag == '')
-                      ? popularController.trendList
-                      : popularController.bangumiList,
-                );
-              })),
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: immersiveTabBarInset(context) + 16,
+            SliverToBoxAdapter(
+              child: Observer(
+                builder: (_) => AnimatedOpacity(
+                  opacity: popularController.isLoadingMore ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 300),
+                  child: popularController.isLoadingMore
+                      ? const LinearProgressIndicator(minHeight: 4)
+                      : const SizedBox(height: 4),
+                ),
+              ),
             ),
-          ),
-        ],
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                StyleString.cardSpace,
+                8,
+                StyleString.cardSpace,
+                0,
+              ),
+              sliver: Observer(
+                builder: (_) {
+                  if (popularController.isTimeOut) {
+                    return SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 400,
+                        child: BangumiMirrorErrorWidget(
+                          onRetry: () {
+                            if (popularController.trendList.isEmpty) {
+                              popularController.queryBangumiByTrend();
+                            } else {
+                              popularController.queryBangumiByTag();
+                            }
+                          },
+                          onSettingsReturned: () {
+                            if (mounted) {
+                              setState(() {});
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                  return contentGrid(
+                    (popularController.currentTag == '')
+                        ? popularController.trendList
+                        : popularController.bangumiList,
+                  );
+                },
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: immersiveTabBarInset(context) + 16,
+              ),
+            ),
+          ],
         ),
       ),
       floatingActionButton: Padding(
@@ -205,32 +206,11 @@ class _PopularPageState extends State<PopularPage> {
             itemBuilder: (_, index) {
               final tag = index == 0 ? '' : defaultAnimeTags[index - 1];
               final selected = tag == current;
-              return Pressable(
-                pressedScale: 0.94,
-                onTap: () => _selectTag(tag),
-                child: AnimatedContainer(
-                  key: ValueKey<String>('$selected-$tag'),
-                  duration: KazumiMotion.scale(context, KazumiMotion.fast),
-                  curve: KazumiMotion.standard,
-                  padding: const EdgeInsets.symmetric(horizontal: 15),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    // LU 的选中就是淡蓝胶囊 + 蓝字，不用凹槽。
-                    color: selected
-                        ? LuColors.subCap(context)
-                        : LuColors.card(context),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    tag.isEmpty ? '热门番组' : tag,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected
-                          ? LuColors.subInk(context)
-                          : LuColors.ink2(context),
-                    ),
-                  ),
+              return Center(
+                child: LuAdaptiveChip(
+                  label: tag.isEmpty ? '热门番组' : tag,
+                  selected: selected,
+                  onTap: () => _selectTag(tag),
                 ),
               );
             },
@@ -252,19 +232,20 @@ class _PopularPageState extends State<PopularPage> {
             maxCrossAxisExtent: maxCardWidth,
             mainAxisSpacing: 14,
             crossAxisSpacing: 12,
-            mainAxisExtent: maxCardWidth / 0.65 +
+            mainAxisExtent:
+                maxCardWidth / 0.65 +
                 MediaQuery.textScalerOf(context).scale(32.0),
           ),
-          delegate: SliverChildBuilderDelegate(
-            (BuildContext context, int index) {
-              // 列表还没回来时铺骨架屏：和真卡片同尺寸，内容一到就原地替换，
-              // 不会整块跳一下。
-              return bangumiList.isNotEmpty
-                  ? BangumiCardV(bangumiItem: bangumiList[index])
-                  : const BangumiCardSkeleton();
-            },
-            childCount: bangumiList.isNotEmpty ? bangumiList.length : 10,
-          ),
+          delegate: SliverChildBuilderDelegate((
+            BuildContext context,
+            int index,
+          ) {
+            // 列表还没回来时铺骨架屏：和真卡片同尺寸，内容一到就原地替换，
+            // 不会整块跳一下。
+            return bangumiList.isNotEmpty
+                ? BangumiCardV(bangumiItem: bangumiList[index])
+                : const BangumiCardSkeleton();
+          }, childCount: bangumiList.isNotEmpty ? bangumiList.length : 10),
         ),
       );
     }
@@ -284,14 +265,15 @@ class _PopularPageState extends State<PopularPage> {
     // 14 = 上下内边距 7×2，7 = 封面与标题间距，3 = 标题与评分间距，
     // 30 = 两行标题，16 = 评分行。改卡片布局要跟着改这里。
     const double pad = 8;
-    final double cellWidth = (MediaQuery.sizeOf(context).width -
+    final double cellWidth =
+        (MediaQuery.sizeOf(context).width -
             pad * 2 -
             StyleString.cardSpace * (crossCount - 1)) /
         crossCount;
     // LU 卡片是白底圆角 + 下方两行文字，高度按卡片宽度等比算就够了，
     // 不需要再为拟态的厚度额外加那几十 dp。
-    final double cardExtent = cellWidth / 0.65 +
-        MediaQuery.textScalerOf(context).scale(32.0);
+    final double cardExtent =
+        cellWidth / 0.65 + MediaQuery.textScalerOf(context).scale(32.0);
 
     return SliverPadding(
       padding: const EdgeInsets.all(pad),
@@ -305,14 +287,11 @@ class _PopularPageState extends State<PopularPage> {
           crossAxisCount: crossCount,
           mainAxisExtent: cardExtent,
         ),
-        delegate: SliverChildBuilderDelegate(
-          (BuildContext context, int index) {
-            return bangumiList.isNotEmpty
-                ? BangumiCardV(bangumiItem: bangumiList[index])
-                : const BangumiCardSkeleton(compact: true);
-          },
-          childCount: bangumiList.isNotEmpty ? bangumiList.length : 10,
-        ),
+        delegate: SliverChildBuilderDelegate((BuildContext context, int index) {
+          return bangumiList.isNotEmpty
+              ? BangumiCardV(bangumiItem: bangumiList[index])
+              : const BangumiCardSkeleton(compact: true);
+        }, childCount: bangumiList.isNotEmpty ? bangumiList.length : 10),
       ),
     );
   }
@@ -360,7 +339,8 @@ class _PopularPageState extends State<PopularPage> {
     final meta = <String>[
       if (item.ratingScore > 0) '${item.ratingScore.toStringAsFixed(1)} 分',
       if (item.airDate.isNotEmpty) item.airDate,
-      if (item.tags.isNotEmpty) item.tags.take(2).map((t) => t.name).join(' / '),
+      if (item.tags.isNotEmpty)
+        item.tags.take(2).map((t) => t.name).join(' / '),
     ].where((e) => e.isNotEmpty).join('  ·  ');
 
     return RexHeroBanner(
@@ -386,8 +366,7 @@ class _PopularPageState extends State<PopularPage> {
     final items = <RexBigViewItem>[
       for (final item in list.take(5))
         RexBigViewItem(
-          imageUrl:
-              item.images['large'] ?? item.images['common'] ?? '',
+          imageUrl: item.images['large'] ?? item.images['common'] ?? '',
           title: item.nameCn.isNotEmpty ? item.nameCn : item.name,
           score: item.ratingScore > 0
               ? item.ratingScore.toStringAsFixed(1)
@@ -400,8 +379,10 @@ class _PopularPageState extends State<PopularPage> {
           onTap: () => context.pushNamed('/info/', arguments: item),
         ),
     ];
-    final double heroHeight =
-        (MediaQuery.sizeOf(context).height * 0.55).clamp(380.0, 520.0);
+    final double heroHeight = (MediaQuery.sizeOf(context).height * 0.55).clamp(
+      380.0,
+      520.0,
+    );
     final bool dark = Theme.of(context).brightness == Brightness.dark;
     final bool overImage = popularController.scrollOffset < heroHeight - 120;
 
@@ -443,8 +424,11 @@ class _PopularPageState extends State<PopularPage> {
 
   Future<void> _selectTag(String selected) async {
     if (!mounted || selected == popularController.currentTag) return;
-    scrollController.animateTo(0,
-        duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
     popularController.setCurrentTag(selected);
     if (selected.isEmpty) {
       popularController.clearBangumiList();

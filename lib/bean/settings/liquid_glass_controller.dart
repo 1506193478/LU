@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'package:XL/bean/widget/lu_tokens.dart';
@@ -71,8 +72,7 @@ LiquidGlassSettings luBuildSettings({required bool frostEnabled}) {
 class LuLiquidGlass {
   LuLiquidGlass._();
 
-  static final ValueNotifier<LuGlassState> state =
-      ValueNotifier<LuGlassState>(
+  static final ValueNotifier<LuGlassState> state = ValueNotifier<LuGlassState>(
     const LuGlassState(
       enabled: true,
       frostEnabled: false,
@@ -96,8 +96,7 @@ class LuLiquidGlass {
   }
 
   static void _syncGlobalSettings() {
-    LiquidGlassWidgets.globalSettings =
-        state.value.enabled ? settings : null;
+    LiquidGlassWidgets.globalSettings = state.value.enabled ? settings : null;
   }
 
   static Future<void> setEnabled(bool value) async {
@@ -194,8 +193,9 @@ class _SolidSwitch extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => onChanged(!value),
         child: AnimatedContainer(
-          duration:
-              reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           width: 51,
           height: 31,
@@ -204,8 +204,8 @@ class _SolidSwitch extends StatelessWidget {
             color: value
                 ? const Color(0xFF34C759)
                 : (dark
-                    ? Colors.white.withValues(alpha: 0.16)
-                    : LuSurfacePalette.lightSunken),
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : LuSurfacePalette.lightSunken),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: dark
@@ -334,10 +334,9 @@ class LuAdaptiveSlider extends StatelessWidget {
               onChangeStart: onChangeStart,
               onChangeEnd: onChangeEnd,
               activeColor: active,
-              inactiveColor:
-                  Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white.withValues(alpha: 0.22)
-                      : Colors.black.withValues(alpha: 0.12),
+              inactiveColor: Theme.of(context).brightness == Brightness.dark
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : Colors.black.withValues(alpha: 0.12),
               trackHeight: 6,
               thumbRadius: 14,
               settings: luBuildSettings(frostEnabled: state.frostEnabled),
@@ -402,8 +401,9 @@ class LuAdaptiveSegmented extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int selected =
-        labels.isEmpty ? 0 : selectedIndex.clamp(0, labels.length - 1);
+    final int selected = labels.isEmpty
+        ? 0
+        : selectedIndex.clamp(0, labels.length - 1);
     return LuGlassBuilder(
       builder: (context, state) {
         if (state.enabled && labels.length >= 2 && labels.length <= 6) {
@@ -461,9 +461,10 @@ class LuAdaptiveSegmented extends StatelessWidget {
                     width: itemWidth,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF3A3D46) : LuSurfacePalette.lightRaised,
-                        borderRadius:
-                            BorderRadius.circular((height - 6) / 2),
+                        color: isDark
+                            ? const Color(0xFF3A3D46)
+                            : LuSurfacePalette.lightRaised,
+                        borderRadius: BorderRadius.circular((height - 6) / 2),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.14),
@@ -491,11 +492,11 @@ class LuAdaptiveSegmented extends StatelessWidget {
                                       : FontWeight.w400,
                                   color: i == selected
                                       ? (isDark
-                                          ? Colors.white
-                                          : LuSurfacePalette.lightInk)
+                                            ? Colors.white
+                                            : LuSurfacePalette.lightInk)
                                       : (isDark
-                                          ? Colors.white
-                                          : LuSurfacePalette.lightInk2),
+                                            ? Colors.white
+                                            : LuSurfacePalette.lightInk2),
                                 ),
                                 child: Text(
                                   labels[i],
@@ -511,6 +512,152 @@ class LuAdaptiveSegmented extends StatelessWidget {
                 ],
               );
             },
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 双材质主按钮：开 = GlassButton（锚点拉伸 + 高光辉光 + 按压形变），
+/// 关 = 同尺寸优化实色（弹簧按压缩放）。番剧/一起看/设置/导入等
+/// 全 app 主操作统一走它，不再用 Material FilledButton。
+enum LuGlassButtonTone { primary, secondary, danger }
+
+class LuGlassButton extends StatelessWidget {
+  const LuGlassButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.enabled = true,
+    this.busy = false,
+    this.height = 50,
+    this.tone = LuGlassButtonTone.primary,
+    this.expand = true,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final bool enabled;
+  final bool busy;
+  final double height;
+  final LuGlassButtonTone tone;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final tappable = enabled && !busy && onTap != null;
+    final accent = switch (tone) {
+      LuGlassButtonTone.primary => const Color(0xFF0A84FF),
+      LuGlassButtonTone.danger => const Color(0xFFFF453A),
+      LuGlassButtonTone.secondary => LuSurfacePalette.lightRaised,
+    };
+    final fg = tone == LuGlassButtonTone.secondary
+        ? (Theme.of(context).brightness == Brightness.dark
+              ? Colors.white
+              : LuSurfacePalette.lightInk)
+        : Colors.white;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (busy) ...[
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(fg),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ] else if (icon != null) ...[
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 7),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ),
+      ],
+    );
+    void handleTap() {
+      HapticFeedback.selectionClick();
+      onTap?.call();
+    }
+
+    return LuGlassBuilder(
+      builder: (context, state) {
+        if (state.enabled) {
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final width = expand && constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : null;
+              return Opacity(
+                opacity: tappable ? 1 : 0.45,
+                child: GlassButton.custom(
+                  onTap: tappable ? handleTap : () {},
+                  width: width,
+                  height: height,
+                  enabled: tappable,
+                  tintColor: accent,
+                  color: accent.withValues(
+                    alpha: tone == LuGlassButtonTone.secondary ? 0.55 : 0.82,
+                  ),
+                  settings: luBuildSettings(frostEnabled: state.frostEnabled),
+                  useOwnLayer: true,
+                  stretch: 0.35,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: content,
+                  ),
+                ),
+              );
+            },
+          );
+        }
+        return _LuPressScale(
+          onTap: tappable ? handleTap : null,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: tappable ? 1 : 0.45,
+            child: Container(
+              height: height,
+              width: expand ? double.infinity : null,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tone == LuGlassButtonTone.secondary
+                    ? (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2C2C30)
+                          : LuSurfacePalette.lightCard)
+                    : accent,
+                borderRadius: BorderRadius.circular(height / 2),
+                border: Border.all(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  width: 0.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.28),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: content,
+            ),
           ),
         );
       },
@@ -567,8 +714,8 @@ class LuAdaptiveChip extends StatelessWidget {
               color: dark
                   ? Colors.white.withValues(alpha: selected ? 0.26 : 0.14)
                   : (selected
-                      ? const Color(0xFF0A84FF)
-                      : Colors.black.withValues(alpha: 0.06)),
+                        ? const Color(0xFF0A84FF)
+                        : Colors.black.withValues(alpha: 0.06)),
               borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: dark
@@ -669,7 +816,9 @@ class LuAdaptiveIconButton extends StatelessWidget {
             decoration: BoxDecoration(
               color: dark
                   ? Colors.white.withValues(alpha: 0.16)
-                  : (isDark ? const Color(0xFF2C2C30) : LuSurfacePalette.lightCard),
+                  : (isDark
+                        ? const Color(0xFF2C2C30)
+                        : LuSurfacePalette.lightCard),
               shape: BoxShape.circle,
               border: Border.all(
                 color: dark
@@ -689,10 +838,11 @@ class LuAdaptiveIconButton extends StatelessWidget {
               child: Icon(
                 icon,
                 size: iconSize,
-                color: (dark
-                        ? Colors.white
-                        : (isDark ? Colors.white : const Color(0xFF1C1C1E)))
-                    .withValues(alpha: enabled ? 1 : 0.35),
+                color:
+                    (dark
+                            ? Colors.white
+                            : (isDark ? Colors.white : const Color(0xFF1C1C1E)))
+                        .withValues(alpha: enabled ? 1 : 0.35),
               ),
             ),
           ),
@@ -788,8 +938,12 @@ class LuAdaptiveSurface extends StatelessWidget {
                             Colors.white.withValues(alpha: 0.07),
                           ]
                         : [
-                            LuSurfacePalette.lightGlassTop.withValues(alpha: 0.84),
-                            LuSurfacePalette.lightGlassBottom.withValues(alpha: 0.68),
+                            LuSurfacePalette.lightGlassTop.withValues(
+                              alpha: 0.84,
+                            ),
+                            LuSurfacePalette.lightGlassBottom.withValues(
+                              alpha: 0.68,
+                            ),
                           ],
                   ),
                   borderRadius: borderRadius,
@@ -801,7 +955,9 @@ class LuAdaptiveSurface extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.18),
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.45 : 0.18,
+                      ),
                       blurRadius: 32,
                       offset: const Offset(0, 12),
                     ),
@@ -814,7 +970,9 @@ class LuAdaptiveSurface extends StatelessWidget {
         }
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF26262C) : LuSurfacePalette.lightCard,
+            color: isDark
+                ? const Color(0xFF26262C)
+                : LuSurfacePalette.lightCard,
             borderRadius: borderRadius,
             border: Border.all(
               color: isDark
@@ -872,10 +1030,12 @@ class _LuPressScalePublicState extends State<LuPressScale> {
       onTapDown: widget.onTap == null
           ? null
           : (_) => setState(() => _down = true),
-      onTapCancel:
-          widget.onTap == null ? null : () => setState(() => _down = false),
-      onTapUp:
-          widget.onTap == null ? null : (_) => setState(() => _down = false),
+      onTapCancel: widget.onTap == null
+          ? null
+          : () => setState(() => _down = false),
+      onTapUp: widget.onTap == null
+          ? null
+          : (_) => setState(() => _down = false),
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       child: AnimatedScale(
