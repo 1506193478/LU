@@ -132,8 +132,8 @@ void main() {
     await started.future;
     expect(GStorage.getSetting(SettingsKeys.bangumiAccessToken), 'saved-token');
     await BangumiClient.instance.get('https://api.bgm.tv/v0/subjects/1');
-    expect(
-        adapter.requests.last.headers['Authorization'], 'Bearer saved-token');
+    // 非鉴权请求不再带 token（Kazumi 上游 ECH 鉴权改动）。
+    expect(adapter.requests.last.headers['Authorization'], isNull);
     response.complete(_user('replacement-user'));
     await saving;
     expect(GStorage.getSetting(SettingsKeys.bangumiAccessToken),

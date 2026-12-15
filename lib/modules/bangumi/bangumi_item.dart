@@ -150,7 +150,7 @@ class BangumiItem {
       images: Map<String, String>.from(
         json['images'] ??
             {
-              "large": json['image'],
+              "large": json['image'] ?? "",
               "common": "",
               "medium": "",
               "small": "",
