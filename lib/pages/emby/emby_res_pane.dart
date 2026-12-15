@@ -21,6 +21,7 @@ import 'package:XL/pages/emby/emby_lu_play.dart';
 import 'package:XL/pages/emby/emby_playlist_page.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_server_form_page.dart';
+import 'package:XL/pages/emby/emby_unified_library_page.dart';
 import 'package:XL/pages/emby/emby_vault_browse_page.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
@@ -103,11 +104,13 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   @override
   void initState() {
     super.initState();
-    _showSearch = GStorage.getSetting(const SettingKey<bool>(
-      'pv.resShowSearch',
-      true,
-      group: SettingGroup.emby,
-    ));
+    _showSearch = GStorage.getSetting(
+      const SettingKey<bool>(
+        'pv.resShowSearch',
+        true,
+        group: SettingGroup.emby,
+      ),
+    );
     _gridLayout = GStorage.getSetting(_gridKey);
     try {
       final decoded = jsonDecode(GStorage.getSetting(_lastUsedKey));
@@ -185,12 +188,14 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       await LuMediaVault.instance.addEntries(kind, picked);
       await _markUsed('local:$kind');
       if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => EmbyVaultBrowsePage(
-          title: kind == 'private' ? '本地私密' : '本地文件',
-          kind: kind,
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EmbyVaultBrowsePage(
+            title: kind == 'private' ? '本地私密' : '本地文件',
+            kind: kind,
+          ),
         ),
-      ));
+      );
       if (mounted) setState(() {});
     } catch (e) {
       _toast('导入失败：${e.toString().split('\n').first}');
@@ -213,17 +218,19 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       }
       return;
     }
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => EmbyVaultBrowsePage(
-        title: switch (kind) {
-          'private' => '本地私密',
-          'gallery' => '相册视频',
-          'link' => '网络链接',
-          _ => '本地文件',
-        },
-        kind: kind,
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EmbyVaultBrowsePage(
+          title: switch (kind) {
+            'private' => '本地私密',
+            'gallery' => '相册视频',
+            'link' => '网络链接',
+            _ => '本地文件',
+          },
+          kind: kind,
+        ),
       ),
-    ));
+    );
     if (mounted) setState(() {});
   }
 
@@ -360,35 +367,43 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       position: const RelativeRect.fromLTRB(120, 110, 20, 260),
       minWidth: 240,
       items: [
-        LuMenuItem('显示观看时间',
-            icon: Icons.schedule_rounded,
-            checked: _showWatchedTime,
-            onTap: () => setState(() => _showWatchedTime = !_showWatchedTime)),
-        LuMenuItem('显示媒体统计',
-            icon: Icons.bar_chart_rounded,
-            checked: _showMediaStats,
-            onTap: () => setState(() => _showMediaStats = !_showMediaStats)),
-        LuMenuItem('连接状态',
-            icon: Icons.circle_outlined,
-            checked: _showConnState,
-            onTap: () => setState(() => _showConnState = !_showConnState)),
-        LuMenuItem('搜索框',
-            icon: Icons.search_rounded, checked: _showSearch, onTap: () async {
-          setState(() => _showSearch = !_showSearch);
-          await GStorage.putSetting(
-            const SettingKey<bool>(
-              'pv.resShowSearch',
-              true,
-              group: SettingGroup.emby,
-            ),
-            _showSearch,
-          );
-        }),
+        LuMenuItem(
+          '显示观看时间',
+          icon: Icons.schedule_rounded,
+          checked: _showWatchedTime,
+          onTap: () => setState(() => _showWatchedTime = !_showWatchedTime),
+        ),
+        LuMenuItem(
+          '显示媒体统计',
+          icon: Icons.bar_chart_rounded,
+          checked: _showMediaStats,
+          onTap: () => setState(() => _showMediaStats = !_showMediaStats),
+        ),
+        LuMenuItem(
+          '连接状态',
+          icon: Icons.circle_outlined,
+          checked: _showConnState,
+          onTap: () => setState(() => _showConnState = !_showConnState),
+        ),
+        LuMenuItem(
+          '搜索框',
+          icon: Icons.search_rounded,
+          checked: _showSearch,
+          onTap: () async {
+            setState(() => _showSearch = !_showSearch);
+            await GStorage.putSetting(
+              const SettingKey<bool>(
+                'pv.resShowSearch',
+                true,
+                group: SettingGroup.emby,
+              ),
+              _showSearch,
+            );
+          },
+        ),
         LuMenuItem(
           _gridLayout ? '切换为列表' : '切换为网格',
-          icon: _gridLayout
-              ? Icons.view_list_rounded
-              : Icons.grid_view_rounded,
+          icon: _gridLayout ? Icons.view_list_rounded : Icons.grid_view_rounded,
           onTap: _toggleLayout,
         ),
       ],
@@ -416,21 +431,20 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     }
     final cloud = entry.cloud;
     if (cloud != null) {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => LuCloudBrowsePage(account: cloud),
-      ));
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => LuCloudBrowsePage(account: cloud)),
+      );
       if (mounted) setState(() {});
       return;
     }
     final v = entry.vault;
     if (v == null) return;
     if (v.isWebdav) {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => EmbyVaultBrowsePage(
-          title: v.displayName,
-          server: v,
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EmbyVaultBrowsePage(title: v.displayName, server: v),
         ),
-      ));
+      );
       if (mounted) setState(() {});
       return;
     }
@@ -454,8 +468,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
             .timeout(const Duration(seconds: 10));
         ok = true;
       } else if (entry.cloud != null) {
-        await LuCloudApi.list(entry.cloud!)
-            .timeout(const Duration(seconds: 15));
+        await LuCloudApi.list(
+          entry.cloud!,
+        ).timeout(const Duration(seconds: 15));
         ok = true;
       } else if (entry.vault != null && entry.vault!.isWebdav) {
         final v = entry.vault!;
@@ -478,9 +493,11 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
         at: DateTime.now(),
       );
     });
-    _toast(ok
-        ? '「${entry.title}」连接正常 · ${watch.elapsedMilliseconds} ms'
-        : '「${entry.title}」连不上，检查地址/网络后再试');
+    _toast(
+      ok
+          ? '「${entry.title}」连接正常 · ${watch.elapsedMilliseconds} ms'
+          : '「${entry.title}」连不上，检查地址/网络后再试',
+    );
   }
 
   bool _canTest(_Entry entry) =>
@@ -522,10 +539,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   List<(LuContextAction, Future<void> Function())> _actionsFor(_Entry entry) {
     final list = <(LuContextAction, Future<void> Function())>[
       (
-        const LuContextAction(
-          label: '打开',
-          icon: Icons.open_in_new_rounded,
-        ),
+        const LuContextAction(label: '打开', icon: Icons.open_in_new_rounded),
         () => _openEntry(entry),
       ),
     ];
@@ -551,10 +565,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
         ));
       } else if (kind == 'link') {
         list.add((
-          const LuContextAction(
-            label: '添加链接',
-            icon: Icons.add_link_rounded,
-          ),
+          const LuContextAction(label: '添加链接', icon: Icons.add_link_rounded),
           _addLink,
         ));
       }
@@ -581,19 +592,20 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
           subtitle: probe == null
               ? '测一下延迟'
               : probe.ok
-                  ? '上次 ${probe.latencyMs ?? '-'} ms · ${SnapshotCache.ageLabel(probe.at)}'
-                  : '上次连不上 · ${SnapshotCache.ageLabel(probe.at)}',
+              ? '上次 ${probe.latencyMs ?? '-'} ms · ${SnapshotCache.ageLabel(probe.at)}'
+              : '上次连不上 · ${SnapshotCache.ageLabel(probe.at)}',
         ),
         () => _testConnection(entry),
       ));
     }
 
-    final vault = entry.vault ??
+    final vault =
+        entry.vault ??
         (entry.emby == null
             ? null
             : LuMediaVault.instance.servers
-                .where((v) => v.id == entry.emby!.id)
-                .firstOrNull);
+                  .where((v) => v.id == entry.emby!.id)
+                  .firstOrNull);
     if (vault != null && vault.isEmbyLike) {
       list.add((
         LuContextAction(
@@ -608,10 +620,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     }
 
     list.add((
-      const LuContextAction(
-        label: '重命名',
-        icon: Icons.edit_outlined,
-      ),
+      const LuContextAction(label: '重命名', icon: Icons.edit_outlined),
       () => _rename(entry),
     ));
 
@@ -632,18 +641,12 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       ));
     } else if (vault != null) {
       list.add((
-        const LuContextAction(
-          label: '管理 / 编辑服务器',
-          icon: Icons.dns_outlined,
-        ),
+        const LuContextAction(label: '管理 / 编辑服务器', icon: Icons.dns_outlined),
         () => _openForm(vault.type, existing: vault),
       ));
     } else if (entry.emby != null) {
       list.add((
-        const LuContextAction(
-          label: '管理服务器',
-          icon: Icons.dns_outlined,
-        ),
+        const LuContextAction(label: '管理服务器', icon: Icons.dns_outlined),
         () async => widget.onEditServer(),
       ));
     }
@@ -722,10 +725,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     await LuMediaVault.instance.saveServer(nextVault);
     final emby = entry.emby;
     if (emby != null) {
-      await EmbyService.instance.upsert(emby.copyWith(
-        url: nextVault.baseUrl,
-        backupUrls: nextVault.backupUrls,
-      ));
+      await EmbyService.instance.upsert(
+        emby.copyWith(url: nextVault.baseUrl, backupUrls: nextVault.backupUrls),
+      );
     }
     if (!mounted) return;
     setState(() => _probes.remove(entry.id));
@@ -787,18 +789,18 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     if (entry.cloud != null) {
       await LuCloudStore.instance.save(entry.cloud!.copyWith(label: name));
     } else {
-      final vault = entry.vault ??
+      final vault =
+          entry.vault ??
           (entry.emby == null
               ? null
               : LuMediaVault.instance.servers
-                  .where((v) => v.id == entry.emby!.id)
-                  .firstOrNull);
+                    .where((v) => v.id == entry.emby!.id)
+                    .firstOrNull);
       if (vault != null) {
         await LuMediaVault.instance.saveServer(vault.copyWith(name: name));
       }
       if (entry.emby != null) {
-        await EmbyService.instance
-            .upsert(entry.emby!.copyWith(name: name));
+        await EmbyService.instance.upsert(entry.emby!.copyWith(name: name));
       }
     }
     if (mounted) setState(() {});
@@ -919,9 +921,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     if (probe?.latencyMs != null) return '${probe!.latencyMs} ms';
     final used = _lastUsed[entry.id] ?? 0;
     if (used > 0 && _showWatchedTime) {
-      return SnapshotCache.ageLabel(
-        DateTime.fromMillisecondsSinceEpoch(used),
-      );
+      return SnapshotCache.ageLabel(DateTime.fromMillisecondsSinceEpoch(used));
     }
     return probe != null ? '刚刚' : '未检测';
   }
@@ -930,9 +930,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     if (!_showConnState || entry.localKind != null) return null;
     final probe = _probes[entry.id];
     if (probe == null) return const Color(0xFFC7C7CC); // 未检测：灰
-    return probe.ok
-        ? const Color(0xFF2FBF5C)
-        : const Color(0xFFFF3B30);
+    return probe.ok ? const Color(0xFF2FBF5C) : const Color(0xFFFF3B30);
   }
 
   @override
@@ -946,11 +944,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: dark
-              ? const [
-                  Color(0xFF1B1A21),
-                  Color(0xFF15141A),
-                  Color(0xFF12141C),
-                ]
+              ? const [Color(0xFF1B1A21), Color(0xFF15141A), Color(0xFF12141C)]
               : const [
                   Color(0xFFE6D2B8),
                   LuSurfacePalette.lightPage,
@@ -982,6 +976,22 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
                   onMore: _openMoreMenu,
                 ),
               ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                  child: LuGlassButton(
+                    label: '统一媒体库（所有服务器合并）',
+                    icon: Icons.library_books_rounded,
+                    height: 46,
+                    tone: LuGlassButtonTone.secondary,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LuUnifiedLibraryPage(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               if (_showSearch)
                 SliverToBoxAdapter(
                   child: LuSearchField(
@@ -1001,8 +1011,10 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
                     transitionBuilder: (child, animation) => FadeTransition(
                       opacity: animation,
                       child: ScaleTransition(
-                        scale: Tween<double>(begin: 0.96, end: 1)
-                            .animate(animation),
+                        scale: Tween<double>(
+                          begin: 0.96,
+                          end: 1,
+                        ).animate(animation),
                         child: child,
                       ),
                     ),
@@ -1117,13 +1129,15 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
         final Widget bar = Container(
           decoration: BoxDecoration(
             color: (glass.enabled
-                    ? (dark ? Colors.black : Colors.white)
-                        .withValues(alpha: 0.42 * t)
-                    : LuColors.page(context).withValues(alpha: 0.94 * t)),
+                ? (dark ? Colors.black : Colors.white).withValues(
+                    alpha: 0.42 * t,
+                  )
+                : LuColors.page(context).withValues(alpha: 0.94 * t)),
             border: Border(
               bottom: BorderSide(
-                color: (dark ? Colors.white : Colors.black)
-                    .withValues(alpha: 0.07 * t),
+                color: (dark ? Colors.white : Colors.black).withValues(
+                  alpha: 0.07 * t,
+                ),
                 width: 0.5,
               ),
             ),
@@ -1152,11 +1166,7 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
                 onTap: onToggleLayout,
               ),
               const SizedBox(width: 4),
-              LuIconBtn(
-                icon: Icons.add_rounded,
-                tooltip: '添加来源',
-                onTap: onAdd,
-              ),
+              LuIconBtn(icon: Icons.add_rounded, tooltip: '添加来源', onTap: onAdd),
               const SizedBox(width: 4),
               LuIconBtn(
                 icon: Icons.qr_code_scanner_rounded,
@@ -1213,10 +1223,7 @@ class _StaggerIn extends StatelessWidget {
         opacity: value.clamp(0.0, 1.0),
         child: Transform.translate(
           offset: Offset(0, 16 * (1 - value)),
-          child: Transform.scale(
-            scale: 0.96 + 0.04 * value,
-            child: child,
-          ),
+          child: Transform.scale(scale: 0.96 + 0.04 * value, child: child),
         ),
       ),
       child: child,
@@ -1290,8 +1297,11 @@ class _LibGlyph extends StatelessWidget {
             color: const Color(0xFF2FBF5C),
             borderRadius: BorderRadius.circular(9),
           ),
-          child: const Icon(Icons.play_arrow_rounded,
-              color: Colors.white, size: 21),
+          child: const Icon(
+            Icons.play_arrow_rounded,
+            color: Colors.white,
+            size: 21,
+          ),
         );
       case _Glyph.server:
         return Container(
@@ -1319,8 +1329,7 @@ class _LibGlyph extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(9),
           ),
-          child:
-              const Icon(Icons.cloud_rounded, color: Colors.white, size: 19),
+          child: const Icon(Icons.cloud_rounded, color: Colors.white, size: 19),
         );
       case _Glyph.link:
         return Container(
@@ -1344,8 +1353,11 @@ class _LibGlyph extends StatelessWidget {
             end: Alignment.bottomCenter,
             colors: [Color(0xFFFFD05E), Color(0xFFFFA514)],
           ).createShader(r),
-          child: const Icon(Icons.photo_library_rounded,
-              size: 33, color: Colors.white),
+          child: const Icon(
+            Icons.photo_library_rounded,
+            size: 33,
+            color: Colors.white,
+          ),
         );
       case _Glyph.folder:
       case _Glyph.folderLock:
@@ -1362,13 +1374,20 @@ class _LibGlyph extends StatelessWidget {
                   end: Alignment.bottomCenter,
                   colors: [Color(0xFFFFC94D), Color(0xFFFFA514)],
                 ).createShader(r),
-                child: const Icon(Icons.folder_rounded,
-                    size: 34, color: Colors.white),
+                child: const Icon(
+                  Icons.folder_rounded,
+                  size: 34,
+                  color: Colors.white,
+                ),
               ),
               if (kind == _Glyph.folderLock)
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
-                  child: Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+                  child: Icon(
+                    Icons.lock_rounded,
+                    size: 12,
+                    color: Colors.white,
+                  ),
                 ),
             ],
           ),
@@ -1383,7 +1402,10 @@ BoxDecoration _cardDecoration(_Tone tone, bool dark, {bool lifted = false}) {
       ? <Color>[
           const Color(0xFF26282F),
           const Color(0xFF24262C),
-          Color.alphaBlend(tint.withValues(alpha: 0.18), const Color(0xFF23252B)),
+          Color.alphaBlend(
+            tint.withValues(alpha: 0.18),
+            const Color(0xFF23252B),
+          ),
         ]
       : _toneLight[tone]!;
   return BoxDecoration(
@@ -1433,8 +1455,9 @@ class _LibCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = LuColors.ink(context);
-    final ink3 =
-        dark ? Colors.white.withValues(alpha: 0.42) : const Color(0xFF8A8A8E);
+    final ink3 = dark
+        ? Colors.white.withValues(alpha: 0.42)
+        : const Color(0xFF8A8A8E);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
     return AnimatedScale(
@@ -1505,19 +1528,23 @@ class _LibCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 9),
                   child: Row(
                     children: [
-                      Icon(Icons.movie_creation_outlined,
-                          size: 13,
-                          color: dark
-                              ? Colors.white.withValues(alpha: 0.5)
-                              : const Color(0xFF5E5E64)),
+                      Icon(
+                        Icons.movie_creation_outlined,
+                        size: 13,
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.5)
+                            : const Color(0xFF5E5E64),
+                      ),
                       const SizedBox(width: 4),
                       Text(entry.stats!.$1, style: _statStyle(dark)),
                       const SizedBox(width: 11),
-                      Icon(Icons.videocam_outlined,
-                          size: 13,
-                          color: dark
-                              ? Colors.white.withValues(alpha: 0.5)
-                              : const Color(0xFF5E5E64)),
+                      Icon(
+                        Icons.videocam_outlined,
+                        size: 13,
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.5)
+                            : const Color(0xFF5E5E64),
+                      ),
                       const SizedBox(width: 4),
                       Text(entry.stats!.$2, style: _statStyle(dark)),
                     ],
@@ -1539,10 +1566,7 @@ class _LibCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    statusText,
-                    style: TextStyle(fontSize: 12, color: ink3),
-                  ),
+                  Text(statusText, style: TextStyle(fontSize: 12, color: ink3)),
                 ],
               ),
             ],
@@ -1553,11 +1577,12 @@ class _LibCard extends StatelessWidget {
   }
 
   static TextStyle _statStyle(bool dark) => TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w500,
-        color:
-            dark ? Colors.white.withValues(alpha: 0.55) : const Color(0xFF5E5E64),
-      );
+    fontSize: 12.5,
+    fontWeight: FontWeight.w500,
+    color: dark
+        ? Colors.white.withValues(alpha: 0.55)
+        : const Color(0xFF5E5E64),
+  );
 }
 
 /// 列表行：与网格卡同一套数据/动作，只是横向排布。
@@ -1584,8 +1609,9 @@ class _LibRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = LuColors.ink(context);
-    final ink3 =
-        dark ? Colors.white.withValues(alpha: 0.42) : const Color(0xFF8A8A8E);
+    final ink3 = dark
+        ? Colors.white.withValues(alpha: 0.42)
+        : const Color(0xFF8A8A8E);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
     return AnimatedScale(
@@ -1658,11 +1684,7 @@ class _LibRow extends StatelessWidget {
               ],
               Text(statusText, style: TextStyle(fontSize: 12, color: ink3)),
               const SizedBox(width: 2),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: ink3,
-              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: ink3),
             ],
           ),
         ),
@@ -1670,7 +1692,6 @@ class _LibRow extends StatelessWidget {
     );
   }
 }
-
 
 // ---------------------------------------------------------------- 我的
 
@@ -1721,8 +1742,9 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
     try {
-      final version =
-          await EmbyService.instance.clientFor(server).fetchServerVersion();
+      final version = await EmbyService.instance
+          .clientFor(server)
+          .fetchServerVersion();
       if (!mounted) return;
       setState(() => _version = version);
     } catch (_) {
@@ -1801,9 +1823,9 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                 subtitle: '在 Emby 播放器里播过的影片',
                 value: _recordCount == 0 ? '暂无' : '$_recordCount 部',
                 onTap: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const EmbyPlaylistPage(),
-                  ));
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const EmbyPlaylistPage()),
+                  );
                   if (mounted) _loadRecords();
                 },
               ),
@@ -1814,9 +1836,11 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                 subtitle: '当前服务器上标记收藏的影片',
                 value: _favoriteCount == 0 ? null : '$_favoriteCount 部',
                 onTap: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const EmbyFavoritesPage(),
-                  ));
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const EmbyFavoritesPage(),
+                    ),
+                  );
                   if (mounted) _loadFavorites();
                 },
                 showDivider: false,
@@ -1838,9 +1862,11 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                     ? null
                     : '${EmbyStreamPrefs.mode.label}${EmbyStreamPrefs.bitrateMbps > 0 ? ' · ${EmbyStreamPrefs.bitrateMbps}M' : ''}',
                 onTap: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const EmbyStreamSettingsPage(),
-                  ));
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const EmbyStreamSettingsPage(),
+                    ),
+                  );
                   if (mounted) setState(() {});
                 },
               ),

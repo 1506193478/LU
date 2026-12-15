@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
 
@@ -17,7 +19,10 @@ import 'package:XL/pages/emby/emby_widgets.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/logging/logger.dart';
+import 'package:path_provider/path_provider.dart';
+
 import 'package:XL/services/player/audio_controller.dart';
+import 'package:XL/services/storage/storage.dart';
 import 'package:XL/theme/rex_design.dart';
 
 /// 音频播放模式：音乐 / 电台 / 有声书。
@@ -216,6 +221,14 @@ class LuAudioEngine extends ChangeNotifier {
       streamUrl = (direct != null && direct.isNotEmpty)
           ? direct
           : client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
+      // 离线缓存命中就播本地文件。
+      try {
+        final cached = await _cacheFile(it.id);
+        if (cached.existsSync() && cached.lengthSync() > 0) {
+          streamUrl = cached.path;
+          cachedIds.add(it.id);
+        }
+      } catch (_) {}
     }
     if (mode == LuAudioMode.music) {
       unawaited(
@@ -227,6 +240,15 @@ class LuAudioEngine extends ChangeNotifier {
         }),
       );
     }
+    // 每本书/每首歌记住自己的倍速。
+    try {
+      final raw = GStorage.getSetting(SettingsKeys.luAudioSpeeds);
+      if (raw.isNotEmpty) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        final saved = (map[it.id] as num?)?.toDouble();
+        if (saved != null) speed = saved;
+      }
+    } catch (_) {}
     final start =
         startPosition ??
         (it.isInProgress ? it.resumePosition : null) ??
@@ -301,6 +323,15 @@ class LuAudioEngine extends ChangeNotifier {
   Future<void> _onCompleted() async {
     if (_advancing) return;
     await _reportStopped();
+    // 有声书听完自动标记已听。
+    if (mode == LuAudioMode.audiobook && item != null && server != null) {
+      unawaited(
+        _client
+                ?.setPlayed(item!.id, true, userId: server!.userId)
+                .catchError((_) {}) ??
+            Future<void>.value(),
+      );
+    }
     if (sleepAtTrackEnd) {
       sleepAtTrackEnd = false;
       playing = false;
@@ -362,9 +393,126 @@ class LuAudioEngine extends ChangeNotifier {
 
   Future<void> seek(Duration target) => _player.seek(target);
 
+  void reorderQueue(int oldIndex, int newIndex) {
+    if (oldIndex == newIndex) return;
+    final list = List.of(queue);
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex, moved);
+    if (index == oldIndex) {
+      index = newIndex;
+    } else if (oldIndex < index && newIndex >= index) {
+      index--;
+    } else if (oldIndex > index && newIndex <= index) {
+      index++;
+    }
+    queue = list;
+    notifyListeners();
+  }
+
+  void removeFromQueue(int target) {
+    if (target == index || queue.length <= 1) return;
+    final list = List.of(queue)..removeAt(target);
+    if (target < index) index--;
+    queue = list;
+    notifyListeners();
+  }
+
+  // ---- 有声书书签（本地持久化，按条目 id） ----
+  Map<String, List<int>> get _bookmarkMap {
+    try {
+      final raw = GStorage.getSetting(SettingsKeys.luAudioBookmarks);
+      if (raw.isEmpty) return {};
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return {
+        for (final e in decoded.entries)
+          e.key: [for (final v in e.value as List) (v as num).toInt()],
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  List<Duration> get bookmarks {
+    final it = item;
+    if (it == null) return const [];
+    return [
+      for (final sec in _bookmarkMap[it.id] ?? const <int>[])
+        Duration(seconds: sec),
+    ]..sort();
+  }
+
+  Future<void> addBookmark() async {
+    final it = item;
+    if (it == null) return;
+    final map = _bookmarkMap;
+    final list = {...?map[it.id], position.inSeconds}.toList()..sort();
+    map[it.id] = list;
+    await GStorage.putSetting(SettingsKeys.luAudioBookmarks, jsonEncode(map));
+    notifyListeners();
+  }
+
+  Future<void> removeBookmark(Duration at) async {
+    final it = item;
+    if (it == null) return;
+    final map = _bookmarkMap;
+    map[it.id] = [
+      for (final sec in map[it.id] ?? const <int>[])
+        if (sec != at.inSeconds) sec,
+    ];
+    await GStorage.putSetting(SettingsKeys.luAudioBookmarks, jsonEncode(map));
+    notifyListeners();
+  }
+
+  // ---- 离线缓存 ----
+  bool caching = false;
+  final Set<String> cachedIds = {};
+
+  Future<File> _cacheFile(String id) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final cacheDir = Directory('${dir.path}/lu_audio_cache');
+    if (!cacheDir.existsSync()) cacheDir.createSync(recursive: true);
+    return File('${cacheDir.path}/$id.audio');
+  }
+
+  Future<bool> isCached(String id) async =>
+      cachedIds.contains(id) || (await _cacheFile(id)).existsSync();
+
+  Future<void> cacheCurrent() async {
+    final it = item;
+    final client = _client;
+    if (it == null || client == null || server == null || caching) return;
+    caching = true;
+    notifyListeners();
+    try {
+      final url = client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
+      final request = await HttpClient().getUrl(Uri.parse(url));
+      request.headers.set('X-Emby-Token', server!.accessToken);
+      final response = await request.close();
+      final file = await _cacheFile(it.id);
+      await response.pipe(file.openWrite());
+      cachedIds.add(it.id);
+    } catch (e) {
+      KazumiLogger().w('LU audio cache failed', error: e);
+    } finally {
+      caching = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> setSpeed(double value) async {
     speed = value;
     await _player.setRate(value);
+    final it = item;
+    if (it != null) {
+      try {
+        final raw = GStorage.getSetting(SettingsKeys.luAudioSpeeds);
+        final map = raw.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(raw) as Map<String, dynamic>;
+        map[it.id] = value;
+        await GStorage.putSetting(SettingsKeys.luAudioSpeeds, jsonEncode(map));
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
@@ -409,8 +557,15 @@ class LuAudioEngine extends ChangeNotifier {
     sleepAtTrackEnd = atTrackEnd;
     notifyListeners();
     if (minutes > 0) {
-      _sleepTimer = Timer(Duration(minutes: minutes), () async {
+      // 最后 30 秒渐弱音量再停，不突然断。
+      final fadeAt = Duration(minutes: minutes) - const Duration(seconds: 30);
+      _sleepTimer = Timer(fadeAt.isNegative ? Duration.zero : fadeAt, () async {
+        for (var v = 100; v >= 0; v -= 10) {
+          await _player.setVolume(v.toDouble());
+          await Future<void>.delayed(const Duration(seconds: 3));
+        }
         await _player.pause();
+        await _player.setVolume(100);
         await _reportProgress();
         sleepMinutes = 0;
         notifyListeners();
@@ -825,6 +980,8 @@ class LuAudioPlayerPage extends StatelessWidget {
                   Text(
                     engine.mode == LuAudioMode.radio
                         ? '直播'
+                        : engine.speed != 1 && total > engine.position
+                        ? '剩 ${luDurationLabel(Duration(seconds: ((total - engine.position).inSeconds / engine.speed).round()))}'
                         : luDurationLabel(total),
                   ),
                 ],
@@ -936,6 +1093,28 @@ class LuAudioPlayerPage extends StatelessWidget {
                       ),
                       label: const Text('喜欢'),
                     ),
+                  OutlinedButton.icon(
+                    onPressed: engine.caching ? null : engine.cacheCurrent,
+                    icon: Icon(
+                      engine.cachedIds.contains(item.id)
+                          ? Icons.download_done_rounded
+                          : Icons.download_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      engine.caching
+                          ? '缓存中…'
+                          : engine.cachedIds.contains(item.id)
+                          ? '已缓存'
+                          : '离线缓存',
+                    ),
+                  ),
+                  if (engine.mode == LuAudioMode.audiobook)
+                    OutlinedButton.icon(
+                      onPressed: engine.addBookmark,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                      label: const Text('加书签'),
+                    ),
                   if (engine.mode != LuAudioMode.music) ...[
                     OutlinedButton.icon(
                       onPressed: () {
@@ -985,6 +1164,25 @@ class LuAudioPlayerPage extends StatelessWidget {
                     ),
                   ),
               ],
+              if (engine.bookmarks.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Text(
+                  '书签',
+                  style: RexText.headline.copyWith(color: p.inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                for (final mark in engine.bookmarks)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.bookmark_rounded, size: 20),
+                    title: Text(luDurationLabel(mark)),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => engine.removeBookmark(mark),
+                    ),
+                    onTap: () => engine.seek(mark),
+                  ),
+              ],
               if (engine.chapters.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 Text(
@@ -1018,8 +1216,13 @@ class LuAudioPlayerPage extends StatelessWidget {
                   style: RexText.headline.copyWith(color: p.inkPrimary),
                 ),
                 const SizedBox(height: 6),
-                for (var i = 0; i < engine.queue.length; i++)
-                  ListTile(
+                ReorderableListView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: engine.queue.length,
+                  onReorder: engine.reorderQueue,
+                  itemBuilder: (context, i) => ListTile(
+                    key: ValueKey('q-${engine.queue[i].id}-$i'),
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
                       i == engine.index
@@ -1043,12 +1246,24 @@ class LuAudioPlayerPage extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                    trailing: Text(
-                      luDurationLabel(engine.queue[i].runTime),
-                      style: RexText.caption.copyWith(color: p.inkTertiary),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          luDurationLabel(engine.queue[i].runTime),
+                          style: RexText.caption.copyWith(color: p.inkTertiary),
+                        ),
+                        if (i != engine.index)
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 17),
+                            onPressed: () => engine.removeFromQueue(i),
+                          ),
+                        const Icon(Icons.drag_handle_rounded, size: 19),
+                      ],
                     ),
                     onTap: () => engine.jumpTo(i),
                   ),
+                ),
               ],
             ],
           ),

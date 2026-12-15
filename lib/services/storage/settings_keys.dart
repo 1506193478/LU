@@ -1021,6 +1021,17 @@ class SettingsKeys {
     group: SettingGroup.emby,
   );
 
+  static const luAudioBookmarks = SettingKey<String>(
+    'luAudioBookmarks',
+    '',
+    group: SettingGroup.emby,
+  );
+  static const luAudioSpeeds = SettingKey<String>(
+    'luAudioSpeeds',
+    '',
+    group: SettingGroup.emby,
+  );
+
   static const embyBadgeCategories = SettingKey<String>(
     'embyBadgeCategories',
     '',
