@@ -1061,6 +1061,22 @@ class EmbyClient {
     return _itemsOf(body);
   }
 
+  /// 花絮 / 特别收录（SpecialFeatures），没有时返回空。
+  Future<List<EmbyItem>> fetchExtras({
+    required String itemId,
+    required String userId,
+  }) async {
+    try {
+      final body = await _getJson(
+        '/Users/$userId/Items/$itemId/SpecialFeatures',
+        query: {'Fields': _itemFields, 'EnableImageTypes': 'Primary'},
+      );
+      return _itemsOf(body);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// 服务器内容统计（电影 / 节目 / 集数），媒体库页统计条用。
   ///
   /// `/Items/Counts` 是 Emby/Jellyfin 的标准接口；个别反代可能关掉它，
@@ -1210,7 +1226,7 @@ class EmbyClient {
 
   /// 详情页要的字段：比列表多演职员、媒体源（徽标）和预告外链。
   static const String _detailFields =
-      '$_itemFields,People,MediaSources,MediaStreams,RemoteTrailers';
+      '$_itemFields,People,MediaSources,MediaStreams,RemoteTrailers,Taglines';
 
   /// 音频条目多要专辑 / 艺人 / 父级，列表副标题才有东西可写。
   static const String _audioItemFields =

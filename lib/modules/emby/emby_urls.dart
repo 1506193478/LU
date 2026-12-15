@@ -59,8 +59,9 @@ String embyBackdropUrl({
   String? accessToken,
   int maxWidth = 1600,
   String? tag,
+  int index = 0,
 }) {
-  final base = '$serverUrl/Items/$itemId/Images/Backdrop';
+  final base = '$serverUrl/Items/$itemId/Images/Backdrop/$index';
   return _withQuery(base, [
     'maxWidth=$maxWidth',
     'quality=85',

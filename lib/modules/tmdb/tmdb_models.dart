@@ -18,10 +18,10 @@ enum TmdbMediaType {
   final String label;
 
   static TmdbMediaType? fromPath(String? value) => switch (value) {
-        'movie' => TmdbMediaType.movie,
-        'tv' => TmdbMediaType.tv,
-        _ => null,
-      };
+    'movie' => TmdbMediaType.movie,
+    'tv' => TmdbMediaType.tv,
+    _ => null,
+  };
 }
 
 /// TMDB 图片 URL。海报 w342、背景 w780、头像 w185、logo w500
@@ -107,19 +107,21 @@ class TmdbItem {
     return TmdbItem(
       id: _intOrNull(json['id']) ?? 0,
       mediaType: mediaType,
-      title: (isMovie ? json['title'] : json['name'])?.toString() ??
+      title:
+          (isMovie ? json['title'] : json['name'])?.toString() ??
           json['title']?.toString() ??
           json['name']?.toString() ??
           '',
       originalTitle:
           (isMovie ? json['original_title'] : json['original_name'])
-                  ?.toString() ??
-              '',
+              ?.toString() ??
+          '',
       overview: json['overview']?.toString() ?? '',
       posterPath: json['poster_path']?.toString(),
       backdropPath: json['backdrop_path']?.toString(),
       releaseDate: _dateOrNull(
-          isMovie ? json['release_date'] : json['first_air_date']),
+        isMovie ? json['release_date'] : json['first_air_date'],
+      ),
       voteAverage: _doubleOrNull(json['vote_average']),
       voteCount: _intOrNull(json['vote_count']) ?? 0,
       genreIds: json['genre_ids'] is List
@@ -135,21 +137,21 @@ class TmdbItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'media_type': mediaType.path,
-        'title': title,
-        'original_title': originalTitle,
-        'overview': overview,
-        'poster_path': posterPath,
-        'backdrop_path': backdropPath,
-        'release_date': releaseDate?.toIso8601String(),
-        'vote_average': voteAverage,
-        'vote_count': voteCount,
-        'genre_ids': genreIds,
-        'origin_country': originCountries,
-        'original_language': originalLanguage,
-        'popularity': popularity,
-      };
+    'id': id,
+    'media_type': mediaType.path,
+    'title': title,
+    'original_title': originalTitle,
+    'overview': overview,
+    'poster_path': posterPath,
+    'backdrop_path': backdropPath,
+    'release_date': releaseDate?.toIso8601String(),
+    'vote_average': voteAverage,
+    'vote_count': voteCount,
+    'genre_ids': genreIds,
+    'origin_country': originCountries,
+    'original_language': originalLanguage,
+    'popularity': popularity,
+  };
 }
 
 class TmdbGenre {
@@ -159,9 +161,9 @@ class TmdbGenre {
   final String name;
 
   factory TmdbGenre.fromJson(Map<String, dynamic> json) => TmdbGenre(
-        id: _intOrNull(json['id']) ?? 0,
-        name: json['name']?.toString() ?? '',
-      );
+    id: _intOrNull(json['id']) ?? 0,
+    name: json['name']?.toString() ?? '',
+  );
 }
 
 class TmdbCastMember {
@@ -179,13 +181,12 @@ class TmdbCastMember {
 
   String? get profileUrl => tmdbImageUrl(profilePath, size: 'w185');
 
-  factory TmdbCastMember.fromJson(Map<String, dynamic> json) =>
-      TmdbCastMember(
-        id: _intOrNull(json['id']) ?? 0,
-        name: json['name']?.toString() ?? '',
-        character: json['character']?.toString() ?? '',
-        profilePath: json['profile_path']?.toString(),
-      );
+  factory TmdbCastMember.fromJson(Map<String, dynamic> json) => TmdbCastMember(
+    id: _intOrNull(json['id']) ?? 0,
+    name: json['name']?.toString() ?? '',
+    character: (json['character'] ?? json['job'])?.toString() ?? '',
+    profilePath: json['profile_path']?.toString(),
+  );
 }
 
 class TmdbVideo {
@@ -204,17 +205,17 @@ class TmdbVideo {
   bool get isTrailer => type == 'Trailer' || type == 'Teaser';
 
   String? get watchUrl => switch (site) {
-        'YouTube' => 'https://www.youtube.com/watch?v=$key',
-        'Vimeo' => 'https://vimeo.com/$key',
-        _ => null,
-      };
+    'YouTube' => 'https://www.youtube.com/watch?v=$key',
+    'Vimeo' => 'https://vimeo.com/$key',
+    _ => null,
+  };
 
   factory TmdbVideo.fromJson(Map<String, dynamic> json) => TmdbVideo(
-        key: json['key']?.toString() ?? '',
-        site: json['site']?.toString() ?? '',
-        type: json['type']?.toString() ?? '',
-        name: json['name']?.toString() ?? '',
-      );
+    key: json['key']?.toString() ?? '',
+    site: json['site']?.toString() ?? '',
+    type: json['type']?.toString() ?? '',
+    name: json['name']?.toString() ?? '',
+  );
 }
 
 class TmdbSeasonSummary {
@@ -268,15 +269,15 @@ class TmdbEpisode {
       'E${episodeNumber.toString().padLeft(2, '0')}';
 
   factory TmdbEpisode.fromJson(Map<String, dynamic> json) => TmdbEpisode(
-        episodeNumber: _intOrNull(json['episode_number']) ?? 0,
-        seasonNumber: _intOrNull(json['season_number']) ?? 0,
-        name: json['name']?.toString() ?? '',
-        airDate: _dateOrNull(json['air_date']),
-        overview: json['overview']?.toString() ?? '',
-        stillPath: json['still_path']?.toString(),
-        runtimeMinutes: _intOrNull(json['runtime']),
-        voteAverage: _doubleOrNull(json['vote_average']),
-      );
+    episodeNumber: _intOrNull(json['episode_number']) ?? 0,
+    seasonNumber: _intOrNull(json['season_number']) ?? 0,
+    name: json['name']?.toString() ?? '',
+    airDate: _dateOrNull(json['air_date']),
+    overview: json['overview']?.toString() ?? '',
+    stillPath: json['still_path']?.toString(),
+    runtimeMinutes: _intOrNull(json['runtime']),
+    voteAverage: _doubleOrNull(json['vote_average']),
+  );
 }
 
 /// 详情页数据：条目本体 + 类型/演员/相似/预告/logo/季/下一集。
@@ -288,6 +289,8 @@ class TmdbDetail {
     this.status = '',
     this.tagline = '',
     this.cast = const [],
+    this.crew = const [],
+    this.backdropPaths = const [],
     this.similar = const [],
     this.videos = const [],
     this.logoPath,
@@ -305,6 +308,8 @@ class TmdbDetail {
   final String status;
   final String tagline;
   final List<TmdbCastMember> cast;
+  final List<TmdbCastMember> crew;
+  final List<String> backdropPaths;
   final List<TmdbItem> similar;
   final List<TmdbVideo> videos;
   final String? logoPath;
@@ -350,7 +355,8 @@ class TmdbDetail {
         return null;
       }
 
-      final chosen = pick('zh') ??
+      final chosen =
+          pick('zh') ??
           pick('en') ??
           (logos.first is Map
               ? Map<String, dynamic>.from(logos.first as Map)
@@ -365,11 +371,11 @@ class TmdbDetail {
       genres: json['genres'] is List
           ? [
               for (final g in json['genres'] as List)
-                if (g is Map)
-                  TmdbGenre.fromJson(Map<String, dynamic>.from(g)),
+                if (g is Map) TmdbGenre.fromJson(Map<String, dynamic>.from(g)),
             ]
           : const [],
-      runtimeMinutes: _intOrNull(runtime) ??
+      runtimeMinutes:
+          _intOrNull(runtime) ??
           (episodeRunTime is List && episodeRunTime.isNotEmpty
               ? _intOrNull(episodeRunTime.first)
               : null),
@@ -382,19 +388,34 @@ class TmdbDetail {
                   TmdbCastMember.fromJson(Map<String, dynamic>.from(c)),
             ]
           : const [],
+      crew: (credits is Map && credits['crew'] is List)
+          ? [
+              for (final c in (credits['crew'] as List).take(20))
+                if (c is Map)
+                  TmdbCastMember.fromJson(Map<String, dynamic>.from(c)),
+            ]
+          : const [],
+      backdropPaths: (imagesJson is Map && imagesJson['backdrops'] is List)
+          ? [
+              for (final b in imagesJson['backdrops'] as List)
+                if (b is Map && b['file_path'] != null)
+                  b['file_path'].toString(),
+            ]
+          : const [],
       similar: similarResults is List
           ? [
               for (final s in similarResults)
                 if (s is Map)
-                  TmdbItem.fromJson(Map<String, dynamic>.from(s),
-                      fallbackType: mediaType),
+                  TmdbItem.fromJson(
+                    Map<String, dynamic>.from(s),
+                    fallbackType: mediaType,
+                  ),
             ].where((e) => e.id > 0 && e.title.isNotEmpty).toList()
           : const [],
       videos: videoResults is List
           ? [
               for (final v in videoResults)
-                if (v is Map)
-                  TmdbVideo.fromJson(Map<String, dynamic>.from(v)),
+                if (v is Map) TmdbVideo.fromJson(Map<String, dynamic>.from(v)),
             ]
           : const [],
       logoPath: logoPath,
@@ -407,11 +428,13 @@ class TmdbDetail {
           : const [],
       nextEpisode: json['next_episode_to_air'] is Map
           ? TmdbEpisode.fromJson(
-              Map<String, dynamic>.from(json['next_episode_to_air'] as Map))
+              Map<String, dynamic>.from(json['next_episode_to_air'] as Map),
+            )
           : null,
       lastEpisode: json['last_episode_to_air'] is Map
           ? TmdbEpisode.fromJson(
-              Map<String, dynamic>.from(json['last_episode_to_air'] as Map))
+              Map<String, dynamic>.from(json['last_episode_to_air'] as Map),
+            )
           : null,
       numberOfEpisodes: _intOrNull(json['number_of_episodes']),
       numberOfSeasons: _intOrNull(json['number_of_seasons']),
@@ -450,7 +473,10 @@ class TmdbDiscoverFilter {
   final String sortBy;
 
   bool get isEmpty =>
-      originCountry == null && genreId == null && year == null && minRating == null;
+      originCountry == null &&
+      genreId == null &&
+      year == null &&
+      minRating == null;
 
   TmdbDiscoverFilter copyWith({
     TmdbMediaType? mediaType,
@@ -466,8 +492,9 @@ class TmdbDiscoverFilter {
   }) {
     return TmdbDiscoverFilter(
       mediaType: mediaType ?? this.mediaType,
-      originCountry:
-          clearOriginCountry ? null : (originCountry ?? this.originCountry),
+      originCountry: clearOriginCountry
+          ? null
+          : (originCountry ?? this.originCountry),
       genreId: clearGenreId ? null : (genreId ?? this.genreId),
       year: clearYear ? null : (year ?? this.year),
       minRating: clearMinRating ? null : (minRating ?? this.minRating),

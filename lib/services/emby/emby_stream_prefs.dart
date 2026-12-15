@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:XL/services/storage/storage.dart';
 
 /// Emby 的「怎么出流」偏好：直连、转码、以及转码时的画质上限。
@@ -18,28 +19,28 @@ enum EmbyStreamMode {
   transcode;
 
   String get label => switch (this) {
-        EmbyStreamMode.auto => '自动',
-        EmbyStreamMode.direct => '直连',
-        EmbyStreamMode.transcode => '转码',
-      };
+    EmbyStreamMode.auto => '自动',
+    EmbyStreamMode.direct => '直连',
+    EmbyStreamMode.transcode => '转码',
+  };
 
   String get description => switch (this) {
-        EmbyStreamMode.auto => '优先原盘直连，不行再让服务器转码',
-        EmbyStreamMode.direct => '只放原盘，服务器不转码（最省服务器）',
-        EmbyStreamMode.transcode => '全部交给服务器转码（最吃服务器 CPU）',
-      };
+    EmbyStreamMode.auto => '优先原盘直连，不行再让服务器转码',
+    EmbyStreamMode.direct => '只放原盘，服务器不转码（最省服务器）',
+    EmbyStreamMode.transcode => '全部交给服务器转码（最吃服务器 CPU）',
+  };
 
   static EmbyStreamMode parse(String raw) => switch (raw) {
-        'direct' => EmbyStreamMode.direct,
-        'transcode' => EmbyStreamMode.transcode,
-        _ => EmbyStreamMode.auto,
-      };
+    'direct' => EmbyStreamMode.direct,
+    'transcode' => EmbyStreamMode.transcode,
+    _ => EmbyStreamMode.auto,
+  };
 
   String get storageValue => switch (this) {
-        EmbyStreamMode.auto => 'auto',
-        EmbyStreamMode.direct => 'direct',
-        EmbyStreamMode.transcode => 'transcode',
-      };
+    EmbyStreamMode.auto => 'auto',
+    EmbyStreamMode.direct => 'direct',
+    EmbyStreamMode.transcode => 'transcode',
+  };
 }
 
 /// 画质上限的可选档位（Mbps）。0 = 不限制，直接给原始码率。
@@ -57,7 +58,8 @@ class EmbyStreamPrefs {
       GStorage.putSetting(SettingsKeys.embyStreamMode, value.storageValue);
 
   /// 转码画质上限，Mbps；0 表示不限。
-  static int get bitrateMbps => GStorage.getSetting(SettingsKeys.embyStreamBitrate);
+  static int get bitrateMbps =>
+      GStorage.getSetting(SettingsKeys.embyStreamBitrate);
 
   static Future<void> setBitrateMbps(int value) =>
       GStorage.putSetting(SettingsKeys.embyStreamBitrate, value);
@@ -80,6 +82,79 @@ class EmbyStreamPrefs {
         .toSet();
   }
 
+  /// 每部片记住的音轨/字幕（按条目 id，存语言+标题，换集也能对上）。
+  static Map<String, dynamic> get _trackMemory {
+    try {
+      final raw = GStorage.getSetting(SettingsKeys.luTrackMemory);
+      if (raw.trim().isEmpty) return {};
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static ({String? audio, String? subtitle}) trackMemory(String itemId) {
+    final v = _trackMemory[itemId];
+    if (v is Map)
+      return (audio: v['a']?.toString(), subtitle: v['s']?.toString());
+    return (audio: null, subtitle: null);
+  }
+
+  static Future<void> rememberTrack(
+    String itemId, {
+    String? audio,
+    String? subtitle,
+  }) async {
+    if (itemId.isEmpty) return;
+    final all = _trackMemory;
+    final cur = all[itemId] is Map
+        ? Map<String, dynamic>.from(all[itemId] as Map)
+        : <String, dynamic>{};
+    if (audio != null) cur['a'] = audio;
+    if (subtitle != null) cur['s'] = subtitle;
+    all[itemId] = cur;
+    final kept = all.length > 300
+        ? Map.fromEntries(all.entries.skip(all.length - 300))
+        : all;
+    await GStorage.putSetting(SettingsKeys.luTrackMemory, jsonEncode(kept));
+  }
+
+  static ({int fontSize, String color, double border}) get assStyle {
+    try {
+      final raw = GStorage.getSetting(SettingsKeys.luAssStyle);
+      if (raw.trim().isNotEmpty) {
+        final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        return (
+          fontSize: (m['size'] as num?)?.toInt() ?? 42,
+          color: m['color']?.toString() ?? '#FFFFFFFF',
+          border: (m['border'] as num?)?.toDouble() ?? 2.0,
+        );
+      }
+    } catch (_) {}
+    return (fontSize: 42, color: '#FFFFFFFF', border: 2.0);
+  }
+
+  static Future<void> setAssStyle({
+    int? fontSize,
+    String? color,
+    double? border,
+  }) {
+    final cur = assStyle;
+    return GStorage.putSetting(
+      SettingsKeys.luAssStyle,
+      jsonEncode({
+        'size': fontSize ?? cur.fontSize,
+        'color': color ?? cur.color,
+        'border': border ?? cur.border,
+      }),
+    );
+  }
+
+  static int get audioDelayMs =>
+      GStorage.getSetting(SettingsKeys.luAudioDelayMs);
+  static Future<void> setAudioDelayMs(int v) =>
+      GStorage.putSetting(SettingsKeys.luAudioDelayMs, v);
+
   static bool isSubtitleDisabled(String itemId) =>
       subtitleDisabledIds.contains(itemId);
 
@@ -92,7 +167,9 @@ class EmbyStreamPrefs {
       ids.remove(itemId);
     }
     // 只留最近 200 条，避免这个字符串无限长。
-    final kept = ids.length > 200 ? ids.toList().sublist(ids.length - 200) : ids.toList();
+    final kept = ids.length > 200
+        ? ids.toList().sublist(ids.length - 200)
+        : ids.toList();
     await GStorage.putSetting(
       SettingsKeys.embySubtitleDisabledIds,
       kept.join(','),

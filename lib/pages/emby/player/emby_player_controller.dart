@@ -497,7 +497,9 @@ class EmbyPlayerController extends ChangeNotifier {
       _outroStart = source?.outroStart;
       _outroSkipped = false;
       _outroUserStart = null;
-      chapters = source?.chapters ?? const [];
+      chapters = (source?.chapters.isNotEmpty ?? false)
+          ? source!.chapters
+          : (current?.chapters ?? const []);
 
       // 外挂 / 内封字幕全部做成 URI 轨，选谁就把谁挂到引擎上。
       embySubtitleStreams = [
@@ -731,7 +733,7 @@ class EmbyPlayerController extends ChangeNotifier {
 
   void _handleCompleted() {
     // 定时「播完当前后停止」。
-    if (sleepMode == 1) {
+    if (sleepMode == -1) {
       sleepMode = 0;
       sleepRemaining = 0;
       _cancelSleepTimer();
@@ -860,6 +862,15 @@ class EmbyPlayerController extends ChangeNotifier {
     final player = playback.mediaPlayer;
     if (player == null) return;
     await player.setAudioTrack(track);
+    final item = current;
+    if (item != null) {
+      unawaited(
+        EmbyStreamPrefs.rememberTrack(
+          item.id,
+          audio: track.language ?? track.title ?? track.id,
+        ),
+      );
+    }
   }
 
   Future<void> selectSubtitle(SubtitleTrack track) async {
@@ -874,6 +885,15 @@ class EmbyPlayerController extends ChangeNotifier {
       }
     }
     await player.setSubtitleTrack(track);
+    final cur = current;
+    if (cur != null && track.id != 'no') {
+      unawaited(
+        EmbyStreamPrefs.rememberTrack(
+          cur.id,
+          subtitle: track.language ?? track.title ?? track.id,
+        ),
+      );
+    }
     // 换轨后把延迟/位置/缩放再写一遍：mpv 对「新挂上的外部字幕」不保证
     // 继承上一轨的这几项，用户会看到调好的位置突然跳回底部。
     _applySubtitleSettings();
@@ -889,6 +909,25 @@ class EmbyPlayerController extends ChangeNotifier {
     if (EmbyStreamPrefs.isSubtitleDisabled(item.id)) {
       await selectSubtitle(SubtitleTrack.no());
       return;
+    }
+    final memory = EmbyStreamPrefs.trackMemory(item.id);
+    if (memory.audio != null) {
+      for (final t in audioTracks) {
+        if (t.language == memory.audio || t.title == memory.audio) {
+          await selectAudio(t);
+          break;
+        }
+      }
+    }
+    if (memory.subtitle != null) {
+      for (var i = 0; i < embySubtitleStreams.length; i++) {
+        final st = embySubtitleStreams[i];
+        if (st.language == memory.subtitle ||
+            st.displayTitle == memory.subtitle) {
+          await selectSubtitle(embySubtitleTracks[i]);
+          return;
+        }
+      }
     }
     final pick = pickDefaultSubtitleIndex(
       streams: embySubtitleStreams,
@@ -1046,6 +1085,19 @@ class EmbyPlayerController extends ChangeNotifier {
     unawaited(platform.setProperty('sub-scale', s.scale.toStringAsFixed(2)));
     unawaited(
       platform.setProperty('sub-opacity', s.opacity.toStringAsFixed(2)),
+    );
+    // ASS 样式（字号/颜色/描边）+ 音画同步偏移，存设置跨片生效。
+    final ass = EmbyStreamPrefs.assStyle;
+    unawaited(platform.setProperty('sub-font-size', '${ass.fontSize}'));
+    unawaited(platform.setProperty('sub-color', ass.color));
+    unawaited(
+      platform.setProperty('sub-border-size', ass.border.toStringAsFixed(1)),
+    );
+    unawaited(
+      platform.setProperty(
+        'audio-delay',
+        (EmbyStreamPrefs.audioDelayMs / 1000).toStringAsFixed(3),
+      ),
     );
   }
 

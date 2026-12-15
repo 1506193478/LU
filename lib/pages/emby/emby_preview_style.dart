@@ -31,8 +31,9 @@ class LuColors {
       isDark(context) ? LuSurfacePalette.darkCard : LuSurfacePalette.lightCard;
 
   /// 卡面之上的次级面（输入胶囊、选中底、嵌套块）。
-  static Color cardRaised(BuildContext context) =>
-      isDark(context) ? LuSurfacePalette.darkRaised : LuSurfacePalette.lightRaised;
+  static Color cardRaised(BuildContext context) => isDark(context)
+      ? LuSurfacePalette.darkRaised
+      : LuSurfacePalette.lightRaised;
 
   /// `--ink` 主文字。
   static Color ink(BuildContext context) =>
@@ -47,8 +48,9 @@ class LuColors {
       isDark(context) ? const Color(0xFF74747C) : LuSurfacePalette.lightInk3;
 
   /// `--hair` 分隔线。
-  static Color hair(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.09) : LuSurfacePalette.lightHair;
+  static Color hair(BuildContext context) => isDark(context)
+      ? Colors.white.withValues(alpha: 0.09)
+      : LuSurfacePalette.lightHair;
 
   /// `--blue` #007AFF。
   static const blue = Color(0xFF007AFF);
@@ -93,8 +95,9 @@ class LuColors {
       isDark(context) ? const Color(0xFF55555C) : const Color(0xFF7D90A8);
 
   /// 搜索条底 #EFEFF3。
-  static Color searchFill(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.08) : LuSurfacePalette.lightSunken;
+  static Color searchFill(BuildContext context) => isDark(context)
+      ? Colors.white.withValues(alpha: 0.08)
+      : LuSurfacePalette.lightSunken;
 
   /// 搜索占位字 #8A8A8E。
   static Color searchHint(BuildContext context) =>
@@ -110,49 +113,47 @@ class LuText {
 
   /// `.page-title` 34px w800 ls-1.1。
   static TextStyle pageTitle(BuildContext context) => TextStyle(
-        fontSize: 34,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.1,
-        height: 1.1,
-        color: LuColors.ink(context),
-      );
+    fontSize: 34,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -1.1,
+    height: 1.1,
+    color: LuColors.ink(context),
+  );
 
   /// `.sect h3` 17px w700 ls-0.4。
   static TextStyle section(BuildContext context) => TextStyle(
-        fontSize: 17,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
-        color: LuColors.ink(context),
-      );
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.4,
+    color: LuColors.ink(context),
+  );
 
   /// `.sect .cnt` 12.5 灰。
   static TextStyle count(BuildContext context) => TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w500,
-        color: LuColors.ink3(context),
-      );
+    fontSize: 12.5,
+    fontWeight: FontWeight.w500,
+    color: LuColors.ink3(context),
+  );
 
   /// `.row .rt` 15px w500。
   static TextStyle rowTitle(BuildContext context) => TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -0.15,
-        color: LuColors.ink(context),
-      );
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    letterSpacing: -0.15,
+    color: LuColors.ink(context),
+  );
 
   /// `.row .rs` 13 灰。
-  static TextStyle rowSub(BuildContext context) => TextStyle(
-        fontSize: 13,
-        color: LuColors.ink3(context),
-      );
+  static TextStyle rowSub(BuildContext context) =>
+      TextStyle(fontSize: 13, color: LuColors.ink3(context));
 
   /// `.glabel` 11.5 w600 灰。
   static TextStyle groupLabel(BuildContext context) => TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.3,
-        color: LuColors.ink3(context),
-      );
+    fontSize: 11.5,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.3,
+    color: LuColors.ink3(context),
+  );
 
   /// `.statcard b` 21 w800 ls-0.6。
   static const statNum = TextStyle(
@@ -163,19 +164,19 @@ class LuText {
 
   /// `.statcard span` 11.5 灰。
   static TextStyle statLabel(BuildContext context) => TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w500,
-        color: LuColors.ink3(context),
-      );
+    fontSize: 11.5,
+    fontWeight: FontWeight.w500,
+    color: LuColors.ink3(context),
+  );
 
   /// `.libcard .nm` 16 w700 ls-0.4。
   static TextStyle libName(BuildContext context) => TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
-        height: 1.2,
-        color: const Color(0xFF17171B),
-      );
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.4,
+    height: 1.2,
+    color: const Color(0xFF17171B),
+  );
 
   /// `.libcard .stats` 12.5。
   static const libStat = TextStyle(
@@ -185,10 +186,7 @@ class LuText {
   );
 
   /// `.libcard .foot` 12 灰。
-  static const libFoot = TextStyle(
-    fontSize: 12,
-    color: Color(0xFF8A8A8E),
-  );
+  static const libFoot = TextStyle(fontSize: 12, color: Color(0xFF8A8A8E));
 }
 
 /// 设置/列表分组卡：双材质（玻璃开半透明、关优化实色），
@@ -204,9 +202,14 @@ class LuGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return LuGlassBuilder(
       builder: (context, state) => Container(
-        margin: margin ??
+        margin:
+            margin ??
             const EdgeInsets.fromLTRB(
-                LuSpace.page, 0, LuSpace.page, LuSpace.sectionGap),
+              LuSpace.page,
+              0,
+              LuSpace.page,
+              LuSpace.sectionGap,
+            ),
         decoration: luGroupDecoration(
           context,
           card: LuColors.card(context),
@@ -231,7 +234,11 @@ class LuGroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          LuSpace.page + 4, LuSpace.sectionGap, LuSpace.page + 4, LuSpace.labelGap),
+        LuSpace.page + 4,
+        LuSpace.sectionGap,
+        LuSpace.page + 4,
+        LuSpace.labelGap,
+      ),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(text, style: LuText.groupLabel(context)),
@@ -292,16 +299,20 @@ class LuRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: LuText.rowTitle(context)),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: LuText.rowTitle(context),
+                  ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: LuText.rowSub(context)),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: LuText.rowSub(context),
+                    ),
                   ],
                 ],
               ),
@@ -312,8 +323,11 @@ class LuRow extends StatelessWidget {
             ],
             if (trailing == LuRowTrailing.chevron) ...[
               const SizedBox(width: 6),
-              Icon(Icons.chevron_right_rounded,
-                  size: 17, color: LuColors.chev(context)),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 17,
+                color: LuColors.chev(context),
+              ),
             ],
             if (trailing == LuRowTrailing.widget && trailingWidget != null)
               trailingWidget!,
@@ -322,9 +336,7 @@ class LuRow extends StatelessWidget {
       ),
     );
 
-    final body = onTap == null
-        ? row
-        : InkWell(onTap: onTap, child: row);
+    final body = onTap == null ? row : InkWell(onTap: onTap, child: row);
 
     if (!showDivider) return body;
     // 分隔线与标题文字左边缘对齐，右侧与行内边距对称收尾。
@@ -335,7 +347,9 @@ class LuRow extends StatelessWidget {
         Container(
           height: 0.8,
           margin: const EdgeInsets.only(
-            left: LuSpace.dividerInset, right: LuSpace.rowH),
+            left: LuSpace.dividerInset,
+            right: LuSpace.rowH,
+          ),
           color: LuColors.hair(context),
         ),
         body,
@@ -386,37 +400,45 @@ class LuSearchField extends StatelessWidget {
   Widget build(BuildContext context) {
     final body = Container(
       margin: const EdgeInsets.fromLTRB(
-          LuSpace.page, 14, LuSpace.page, LuSpace.sectionGap),
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: LuColors.searchFill(context),
-        borderRadius: BorderRadius.circular(LuRadius.field),
+        LuSpace.page,
+        14,
+        LuSpace.page,
+        LuSpace.sectionGap,
       ),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded,
-              size: 17, color: LuColors.searchHint(context)),
-          const SizedBox(width: 7),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
-              decoration: InputDecoration(
-                isCollapsed: true,
-                filled: false,
-                fillColor: Colors.transparent,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                hintText: hint,
-                hintStyle:
-                    TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
+      height: 40,
+      child: LuAdaptiveSurface(
+        radius: LuRadius.field + 8,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            Icon(
+              Icons.search_rounded,
+              size: 17,
+              color: LuColors.searchHint(context),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                onChanged: onChanged,
+                style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  fillColor: Colors.transparent,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  hintText: hint,
+                  hintStyle: TextStyle(
+                    fontSize: 15,
+                    color: LuColors.searchHint(context),
+                  ),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
     if (onTap == null) return body;
@@ -433,7 +455,12 @@ class LuSearchField extends StatelessWidget {
 
 /// `.page-head` + `.page-title`：34px 大标题行，右侧可选操作按钮。
 class LuPageHead extends StatelessWidget {
-  const LuPageHead({super.key, required this.title, this.actions = const [], this.topPadding = 14});
+  const LuPageHead({
+    super.key,
+    required this.title,
+    this.actions = const [],
+    this.topPadding = 14,
+  });
 
   final String title;
   final List<Widget> actions;
@@ -529,8 +556,11 @@ class LuSectionHead extends StatelessWidget {
               semanticLabel: '查看全部$title',
               child: const Padding(
                 padding: EdgeInsets.all(6),
-                child: Icon(Icons.chevron_right_rounded,
-                    size: 19, color: Color(0xFFB0B0B6)),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: Color(0xFFB0B0B6),
+                ),
               ),
             ),
           ],
@@ -595,7 +625,9 @@ class LuLibCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = LuColors.isDark(context);
     final List<Color> colors = dark
-        ? tone.map((c) => Color.lerp(c, const Color(0xFF232227), 0.82)!).toList()
+        ? tone
+              .map((c) => Color.lerp(c, const Color(0xFF232227), 0.82)!)
+              .toList()
         : tone;
 
     return LuPressScale(
@@ -632,7 +664,9 @@ class LuLibCard extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
                       height: 1.2,
-                      color: dark ? const Color(0xFFEDEDEF) : const Color(0xFF17171B),
+                      color: dark
+                          ? const Color(0xFFEDEDEF)
+                          : const Color(0xFF17171B),
                     ),
                   ),
                 ),
@@ -665,7 +699,9 @@ class LuLibCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: dark ? const Color(0xFFB9B9C0) : const Color(0xFF5E5E64),
+                        color: dark
+                            ? const Color(0xFFB9B9C0)
+                            : const Color(0xFF5E5E64),
                       ),
                     ),
                   ],
@@ -678,20 +714,28 @@ class LuLibCard extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(foot![0],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: dark ? const Color(0xFF8A8A92) : const Color(0xFF8A8A8E),
-                        )),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(foot![1],
+                    child: Text(
+                      foot![0],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: dark ? const Color(0xFF8A8A92) : const Color(0xFF8A8A8E),
-                      )),
+                        color: dark
+                            ? const Color(0xFF8A8A92)
+                            : const Color(0xFF8A8A8E),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    foot![1],
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: dark
+                          ? const Color(0xFF8A8A92)
+                          : const Color(0xFF8A8A8E),
+                    ),
+                  ),
                 ],
               ),
           ],
@@ -749,13 +793,13 @@ class LuMenuItem {
   });
 
   const LuMenuItem.divider()
-      : label = '',
-        icon = null,
-        onTap = null,
-        value = null,
-        checked = false,
-        isDivider = true,
-        destructive = false;
+    : label = '',
+      icon = null,
+      onTap = null,
+      value = null,
+      checked = false,
+      isDivider = true,
+      destructive = false;
 
   final String label;
   final IconData? icon;

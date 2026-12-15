@@ -926,6 +926,10 @@ class SettingsKeys {
     embyBadgeCategories,
     embyBadgeSize,
     embyBadgeBackdrop,
+    luTrackMemory,
+    luAssStyle,
+    luAudioDelayMs,
+    luAccentColor,
   ];
 
   /// Emby / Jellyfin 服务器列表，整份 JSON 数组存在这里。
@@ -998,6 +1002,26 @@ class SettingsKeys {
   /// 默认开：只有服务器管理员账号才会真的触发刷新，且单次有上限、
   /// 同一条目一天最多刷一次（见 `EmbyAutoScrape`），不会把服务端
   /// 打满。非管理员账号自动跳过，这个开关对他们没有实际效果。
+  static const luTrackMemory = SettingKey<String>(
+    'luTrackMemory',
+    '',
+    group: SettingGroup.emby,
+  );
+  static const luAssStyle = SettingKey<String>(
+    'luAssStyle',
+    '',
+    group: SettingGroup.player,
+  );
+  static const luAudioDelayMs = SettingKey<int>(
+    'luAudioDelayMs',
+    0,
+    group: SettingGroup.player,
+  );
+  static const luAccentColor = SettingKey<int>(
+    'luAccentColor',
+    0,
+    group: SettingGroup.theme,
+  );
   static const embyAutoScrape = SettingKey<bool>(
     _SettingBoxKey.embyAutoScrape,
     true,

@@ -102,6 +102,7 @@ class _PopularPageState extends State<PopularPage> {
               SliverToBoxAdapter(child: Observer(builder: (_) => _buildHero())),
             ],
             const SliverToBoxAdapter(child: RecentWatchStrip()),
+            SliverToBoxAdapter(child: _quickEntries(context)),
             SliverToBoxAdapter(child: _buildTagBar(context)),
             SliverToBoxAdapter(
               child: Observer(
@@ -187,6 +188,43 @@ class _PopularPageState extends State<PopularPage> {
           ),
           child: const Icon(Icons.arrow_upward),
         ),
+      ),
+    );
+  }
+
+  /// Miru 风快捷入口：今日更新 / 追番 / 搜索 / 一起看。
+  Widget _quickEntries(BuildContext context) {
+    final entries = <(IconData, String, String)>[
+      (Icons.calendar_month_rounded, '今日更新', '/tab/timeline/'),
+      (Icons.favorite_rounded, '我的追番', '/tab/collect/'),
+      (Icons.search_rounded, '搜索', '/search/'),
+      (Icons.groups_rounded, '一起看', '/tab/syncplay/'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      child: Row(
+        children: [
+          for (final (icon, label, route) in entries)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: LuAdaptiveSurface(
+                  radius: 18,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: InkWell(
+                    onTap: () => context.pushNamed(route),
+                    child: Column(
+                      children: [
+                        Icon(icon, size: 22),
+                        const SizedBox(height: 5),
+                        Text(label, style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

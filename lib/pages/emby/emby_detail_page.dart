@@ -13,6 +13,7 @@ import 'package:XL/pages/emby/emby_badges.dart';
 import 'package:XL/pages/emby/emby_style.dart';
 import 'package:XL/theme/rex_design.dart';
 import 'package:XL/pages/emby/emby_widgets.dart';
+import 'package:XL/pages/emby/emby_source_cards.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/history/history_controller.dart';
 import 'package:XL/services/emby/emby_playback_builder.dart';
@@ -402,6 +403,8 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
                 currentSeasonId: _seasonId ?? '',
                 onPickedFromAllPage: (i) =>
                     _episodesFuture?.then((eps) => _pick(eps, i)),
+                onSelectSource: (ep, src) =>
+                    setState(() => _mediaCache[ep.id] = src),
               ),
             ),
           ],
@@ -515,6 +518,7 @@ class _InfoColumn extends StatelessWidget {
     required this.onTogglePlayed,
     required this.currentSeasonId,
     required this.onPickedFromAllPage,
+    required this.onSelectSource,
   });
 
   final EmbyItem item;
@@ -548,6 +552,7 @@ class _InfoColumn extends StatelessWidget {
 
   /// 全集列表页里点了某一集并关闭后回传的下标。
   final ValueChanged<int> onPickedFromAllPage;
+  final void Function(EmbyItem, EmbyMediaSource) onSelectSource;
 
   @override
   Widget build(BuildContext context) {
@@ -581,6 +586,20 @@ class _InfoColumn extends StatelessWidget {
                 landscape: landscape,
               ),
             ),
+            if ((item.tagline ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                child: Text(
+                  item.tagline!.trim(),
+                  textAlign: landscape ? TextAlign.start : TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             // —— 评分行：★ 分数 · 分级胶囊 · 类型
             const SizedBox(height: 11),
             Padding(
@@ -645,6 +664,16 @@ class _InfoColumn extends StatelessWidget {
                 server: server,
               ),
             ),
+            // —— 片源卡（多版本切换，截图规格）
+            if (pickedItem.mediaSources.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              LuSourceCards(
+                sources: pickedItem.mediaSources,
+                serverName: server.name,
+                selectedId: source?.id,
+                onSelect: (src) => onSelectSource(pickedItem, src),
+              ),
+            ],
             // —— 简介（单集没简介时退回整部剧的）
             if (_overviewText(pickedItem).isNotEmpty) ...[
               const SizedBox(height: 16),
@@ -697,8 +726,39 @@ class _InfoColumn extends StatelessWidget {
             // —— 演职员（详情 People，有才显示）
             if (item.people.isNotEmpty) ...[
               const SizedBox(height: 26),
-              EmbySectionHeader(title: '演职员'),
-              _CastRail(people: item.people, server: server, inset: inset),
+              EmbySectionHeader(title: '演职人员'),
+              _CastSection(people: item.people, server: server, inset: inset),
+            ],
+            // —— 剧照（多张 backdrop）
+            if (item.backdropTags.length > 1) ...[
+              const SizedBox(height: 26),
+              EmbySectionHeader(title: '剧照 · ${item.backdropTags.length} 张'),
+              SizedBox(
+                height: 120,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  itemCount: item.backdropTags.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) => ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: SizedBox(
+                      width: 213,
+                      child: EmbyImage(
+                        url: embyBackdropUrl(
+                          serverUrl: server.url,
+                          itemId: item.id,
+                          accessToken: server.accessToken,
+                          tag: item.backdropTags[i],
+                          index: i,
+                          maxWidth: 640,
+                        ),
+                        headers: embyAuthHeaders(server),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
             // —— 类似作品
             if (similar.isNotEmpty) ...[
@@ -724,6 +784,10 @@ class _InfoColumn extends StatelessWidget {
                 },
               ),
             ],
+            // —— 花絮 / 合集入口（有才显示）
+            _ExtrasRail(item: item, server: server, inset: inset),
+            if (item.type == 'BoxSet')
+              _BoxSetRail(item: item, server: server, inset: inset),
             // —— 媒体信息（选中集）：徽标全集 + 每条流的原始名字
             if (source != null && _streamsOf(source).isNotEmpty) ...[
               const SizedBox(height: 26),
@@ -955,6 +1019,65 @@ class _LogoTitle extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 演职人员：演员 / 工作人员切换（截图规格）。
+class _CastSection extends StatefulWidget {
+  const _CastSection({
+    required this.people,
+    required this.server,
+    required this.inset,
+  });
+  final List<EmbyPerson> people;
+  final EmbyServer server;
+  final double inset;
+  @override
+  State<_CastSection> createState() => _CastSectionState();
+}
+
+class _CastSectionState extends State<_CastSection> {
+  bool _crew = false;
+  @override
+  Widget build(BuildContext context) {
+    final actors = widget.people
+        .where((p) => p.type == 'Actor' || p.type == 'GuestStar')
+        .toList();
+    final crew = widget.people
+        .where((p) => p.type != 'Actor' && p.type != 'GuestStar')
+        .toList();
+    final shown = _crew ? crew : actors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: widget.inset),
+          child: Row(
+            children: [
+              LuAdaptiveChip(
+                label: '演员',
+                selected: !_crew,
+                onTap: () => setState(() => _crew = false),
+              ),
+              const SizedBox(width: 8),
+              LuAdaptiveChip(
+                label: '工作人员',
+                selected: _crew,
+                onTap: () => setState(() => _crew = true),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (shown.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: widget.inset),
+            child: const Text('暂无'),
+          )
+        else
+          _CastRail(people: shown, server: widget.server, inset: widget.inset),
+      ],
     );
   }
 }
@@ -2106,6 +2229,106 @@ class _AllEpisodeCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ExtrasRail extends StatelessWidget {
+  const _ExtrasRail({
+    required this.item,
+    required this.server,
+    required this.inset,
+  });
+  final EmbyItem item;
+  final EmbyServer server;
+  final double inset;
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<EmbyItem>>(
+      future: EmbyService.instance
+          .clientFor(server)
+          .fetchExtras(itemId: item.id, userId: server.userId),
+      builder: (context, snap) {
+        final extras = snap.data ?? const <EmbyItem>[];
+        if (extras.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 26),
+            EmbySectionHeader(title: '花絮 · ${extras.length}'),
+            EmbyRail(
+              itemCount: extras.length,
+              itemBuilder: (context, index) {
+                final e = extras[index];
+                return EmbyPosterTile(
+                  item: e,
+                  imageUrl: embyImageUrl(
+                    serverUrl: server.url,
+                    itemId: e.id,
+                    accessToken: server.accessToken,
+                    maxHeight: 420,
+                    tag: e.primaryImageTag,
+                  ),
+                  headers: embyAuthHeaders(server),
+                  onTap: () => context.pushNamed('/emby/detail', arguments: e),
+                );
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BoxSetRail extends StatelessWidget {
+  const _BoxSetRail({
+    required this.item,
+    required this.server,
+    required this.inset,
+  });
+  final EmbyItem item;
+  final EmbyServer server;
+  final double inset;
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<EmbyItem>>(
+      future: EmbyService.instance
+          .clientFor(server)
+          .fetchItems(
+            userId: server.userId,
+            parentId: item.id,
+            includeItemTypes: 'Movie,Series,Video',
+          ),
+      builder: (context, snap) {
+        final children = snap.data ?? const <EmbyItem>[];
+        if (children.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 26),
+            EmbySectionHeader(title: '合集内容 · ${children.length}'),
+            EmbyRail(
+              itemCount: children.length,
+              itemBuilder: (context, index) {
+                final e = children[index];
+                return EmbyPosterTile(
+                  item: e,
+                  imageUrl: embyImageUrl(
+                    serverUrl: server.url,
+                    itemId: e.id,
+                    accessToken: server.accessToken,
+                    maxHeight: 420,
+                    tag: e.primaryImageTag,
+                  ),
+                  headers: embyAuthHeaders(server),
+                  onTap: () => context.pushNamed('/emby/detail', arguments: e),
+                );
+              },
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -396,6 +396,91 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
           _sectionHead('季与集'),
           SliverToBoxAdapter(child: _seasons(detail)),
         ],
+        if (detail.crew.isNotEmpty) ...[
+          _sectionHead('工作人员'),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 132,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                itemCount: detail.crew.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                itemBuilder: (context, index) {
+                  final member = detail.crew[index];
+                  return SizedBox(
+                    width: 68,
+                    child: Column(
+                      children: [
+                        CircleAvatar(
+                          radius: 30,
+                          backgroundColor: LuColors.capsule(context),
+                          backgroundImage: member.profileUrl == null
+                              ? null
+                              : CachedNetworkImageProvider(member.profileUrl!),
+                          child: member.profileUrl == null
+                              ? Text(
+                                  member.name.isEmpty
+                                      ? '?'
+                                      : member.name.characters.first,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          member.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: LuColors.ink(context),
+                          ),
+                        ),
+                        if (member.character.isNotEmpty)
+                          Text(
+                            member.character,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: LuText.count(context),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+        if (detail.backdropPaths.length > 1) ...[
+          _sectionHead('剧照 · ${detail.backdropPaths.length} 张'),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 120,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                itemCount: detail.backdropPaths.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: CachedNetworkImage(
+                    imageUrl:
+                        tmdbImageUrl(
+                          detail.backdropPaths[index],
+                          size: 'w780',
+                        ) ??
+                        '',
+                    width: 213,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
         if (detail.similar.isNotEmpty) ...[
           _sectionHead('相似推荐'),
           SliverToBoxAdapter(

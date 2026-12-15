@@ -943,10 +943,10 @@ class LuAdaptiveSurface extends StatelessWidget {
                           ]
                         : [
                             LuSurfacePalette.lightGlassTop.withValues(
-                              alpha: 0.84,
+                              alpha: 0.66,
                             ),
                             LuSurfacePalette.lightGlassBottom.withValues(
-                              alpha: 0.68,
+                              alpha: 0.50,
                             ),
                           ],
                   ),

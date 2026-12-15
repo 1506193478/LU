@@ -229,6 +229,8 @@ class EmbyItem {
     this.mediaType,
     this.collectionType,
     this.tags = const [],
+    this.tagline,
+    this.backdropTags = const [],
   });
 
   /// 直接可播的地址（本地文件、相册视频、网络链接、网盘直链）。
@@ -259,6 +261,8 @@ class EmbyItem {
 
   /// 背景大图。详情页主视觉用，没有时退回封面。
   final String? backdropImageTag;
+  final String? tagline;
+  final List<String> backdropTags;
 
   /// 标题 Logo 图（`ImageTags.Logo`，透明底的片名字体图）。
   ///
@@ -408,6 +412,8 @@ class EmbyItem {
       communityRating: communityRating,
       primaryImageTag: primaryImageTag,
       backdropImageTag: backdropImageTag,
+      tagline: tagline,
+      backdropTags: backdropTags,
       runTimeTicks: runTimeTicks,
       genres: genres,
       officialRating: officialRating,
@@ -526,6 +532,13 @@ class EmbyItem {
       communityRating: _doubleOrNull(json['CommunityRating']),
       primaryImageTag: _imageTagOf(json),
       backdropImageTag: _imageTagOf(json, type: 'Backdrop'),
+      tagline:
+          (json['Taglines'] is List && (json['Taglines'] as List).isNotEmpty)
+          ? (json['Taglines'] as List).first.toString()
+          : null,
+      backdropTags: json['BackdropImageTags'] is List
+          ? [for (final t in json['BackdropImageTags'] as List) t.toString()]
+          : const [],
       logoImageTag: _imageTagOf(json, type: 'Logo'),
       parentLogoItemId: json['ParentLogoItemId']?.toString(),
       parentLogoImageTag: json['ParentLogoImageTag']?.toString(),

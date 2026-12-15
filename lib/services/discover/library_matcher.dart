@@ -183,6 +183,51 @@ class LibraryMatcher {
     return (item: null, server: null, searched: searched, failed: failed);
   }
 
+  /// 搜全部服务器并返回每台的命中（片源卡展示用，不命中即返回）。
+  Future<
+    ({
+      List<({EmbyItem item, EmbyServer server})> hits,
+      int searched,
+      int failed,
+    })
+  >
+  searchAllServersList(TmdbItem item) async {
+    await EmbyService.instance.load();
+    final servers = EmbyService.instance.servers;
+    final keywords = <String>{
+      item.title.trim(),
+      if (item.originalTitle.trim().isNotEmpty) item.originalTitle.trim(),
+    }..remove('');
+    final hits = <({EmbyItem item, EmbyServer server})>[];
+    var searched = 0, failed = 0;
+    await Future.wait([
+      for (final server in servers)
+        () async {
+          try {
+            final client = EmbyService.instance.clientFor(server);
+            final found = <EmbyItem>[];
+            for (final keyword in keywords) {
+              found.addAll(
+                await client.search(
+                  userId: server.userId,
+                  keyword: keyword,
+                  limit: 30,
+                  includeItemTypes: 'Movie,Series',
+                ),
+              );
+            }
+            searched++;
+            final hit = matchIn(found, item);
+            if (hit != null) hits.add((item: hit, server: server));
+          } catch (e) {
+            failed++;
+            KazumiLogger().w('search server ${server.name} failed', error: e);
+          }
+        }(),
+    ]);
+    return (hits: hits, searched: searched, failed: failed);
+  }
+
   /// 库内高频类型名（Emby 的中文类型名），给「为你推荐」做画像。
   /// 映射到 TMDB genre id 的表在 [tmdbGenreIdsForLibrary]。
   List<String> get topLibraryGenres {
