@@ -405,7 +405,11 @@ class LuSearchField extends StatelessWidget {
               style: TextStyle(fontSize: 15, color: LuColors.ink(context)),
               decoration: InputDecoration(
                 isCollapsed: true,
+                filled: false,
+                fillColor: Colors.transparent,
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
                 hintText: hint,
                 hintStyle:
                     TextStyle(fontSize: 15, color: LuColors.searchHint(context)),
@@ -541,24 +545,24 @@ class LuLibTone {
   LuLibTone._();
 
   static const amber = <Color>[
-    Color(0xFFE9D2A0),
-    Color(0xFFDDBB7D),
-    Color(0xFFCFA75F),
+    Color(0xFFD8D3C2),
+    Color(0xFFCFC7AE),
+    Color(0xFFC2B894),
   ];
   static const gold = <Color>[
-    Color(0xFFE7CF9C),
-    Color(0xFFDCBE7E),
-    Color(0xFFCDA65F),
+    Color(0xFFD6D0BE),
+    Color(0xFFCBC2A6),
+    Color(0xFFBDB08C),
   ];
   static const sky = <Color>[
-    Color(0xFFBFD4EE),
-    Color(0xFFA8C4E6),
-    Color(0xFF8FB2DC),
+    Color(0xFFC4D2E4),
+    Color(0xFFB6C7DC),
+    Color(0xFFA9BCD4),
   ];
   static const green = <Color>[
-    Color(0xFFBFE0CC),
-    Color(0xFFA3D2B4),
-    Color(0xFF84BE9A),
+    Color(0xFFC3D4CB),
+    Color(0xFFB2C8BC),
+    Color(0xFF9FB8AA),
   ];
 }
 

@@ -946,7 +946,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
           colors: dark
               ? const [Color(0xFF1B1A21), Color(0xFF15141A), Color(0xFF12141C)]
               : const [
-                  Color(0xFFE6D2B8),
+                  Color(0xFFD3DFEE),
                   LuSurfacePalette.lightPage,
                   Color(0xFFC9D9EC),
                 ],
@@ -1266,10 +1266,10 @@ class _Entry {
 enum _Tone { amber, gold, sky, green }
 
 const Map<_Tone, List<Color>> _toneLight = {
-  _Tone.amber: [Color(0xFFE9D2A0), Color(0xFFDDBB7D), Color(0xFFCFA75F)],
-  _Tone.gold: [Color(0xFFE7CF9C), Color(0xFFDCBE7E), Color(0xFFCDA65F)],
-  _Tone.sky: [Color(0xFFBFD4EE), Color(0xFFA8C4E6), Color(0xFF8FB2DC)],
-  _Tone.green: [Color(0xFFBFE0CC), Color(0xFFA3D2B4), Color(0xFF84BE9A)],
+  _Tone.amber: [Color(0xFFD8D3C2), Color(0xFFCFC7AE), Color(0xFFC2B894)],
+  _Tone.gold: [Color(0xFFD6D0BE), Color(0xFFCBC2A6), Color(0xFFBDB08C)],
+  _Tone.sky: [Color(0xFFC4D2E4), Color(0xFFB6C7DC), Color(0xFFA9BCD4)],
+  _Tone.green: [Color(0xFFC3D4CB), Color(0xFFB2C8BC), Color(0xFF9FB8AA)],
 };
 
 const Map<_Tone, Color> _toneDark = {

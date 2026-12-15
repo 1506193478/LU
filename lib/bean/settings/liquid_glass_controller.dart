@@ -610,6 +610,8 @@ class LuGlassButton extends StatelessWidget {
                   onTap: tappable ? handleTap : () {},
                   width: width,
                   height: height,
+                  // 默认 LiquidOval 会把宽按钮拉成椭圆；用胶囊超椭圆。
+                  shape: LiquidRoundedSuperellipse(borderRadius: height / 2),
                   enabled: tappable,
                   tintColor: accent,
                   color: accent.withValues(
