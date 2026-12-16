@@ -244,7 +244,8 @@ String embyLiveHlsUrl({
 ///     `host/ccemby.eu.org`）时前缀只出现一次，服务端已带前缀就不重复；
 ///   * 绝对地址但指向服务端内网/旧线路（路径是 /Videos|/Audio 出流）：
 ///     重写 scheme/host/port + 前缀到当前线路，否则换线/反代后必死；
-///   * 其它绝对地址（STRM 外链等）：原样保留，只补 token。
+///   * 其它绝对地址（STRM 外链等）：原样保留，**不补 token**——
+///     外链 host 与服务器不一致时把 api_key 发过去等于泄漏凭据。
 String embyAbsoluteUrl({
   required String serverUrl,
   required String relativeOrAbsolute,
@@ -266,10 +267,10 @@ String embyAbsoluteUrl({
 
   final parsed = Uri.tryParse(url);
   if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
+    // 只认 Emby 出流路径形态；外部 STRM 的 .m3u8 外链不能被重写到
+    // 服务器 host 上（会把外链改坏，还可能带上 token）。
     final isStreamPath =
-        parsed.path.contains('/Videos/') ||
-        parsed.path.contains('/Audio/') ||
-        parsed.path.endsWith('.m3u8');
+        parsed.path.contains('/Videos/') || parsed.path.contains('/Audio/');
     if (isStreamPath && baseUri != null && baseUri.host.isNotEmpty) {
       // 去掉服务端自带的前缀段再按当前 base 重拼，避免双前缀。
       var path = parsed.path;
@@ -299,7 +300,16 @@ String embyAbsoluteUrl({
         : base;
     url = '$origin${withPrefix(path)}$query';
   }
-  if (accessToken != null &&
+  // token 只发给服务器自己的 host：重写过的出流地址 host 已是当前线路，
+  // 相对地址拼完也是；外链（STRM/directUrl）host 不一致就不补。
+  final finalUri = Uri.tryParse(url);
+  final sameHost =
+      finalUri != null &&
+      baseUri != null &&
+      finalUri.host.isNotEmpty &&
+      finalUri.host.toLowerCase() == baseUri.host.toLowerCase();
+  if (sameHost &&
+      accessToken != null &&
       accessToken.isNotEmpty &&
       !url.contains('api_key=') &&
       !url.contains('ApiKey=')) {

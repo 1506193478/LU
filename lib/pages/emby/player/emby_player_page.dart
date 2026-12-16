@@ -19,6 +19,7 @@ import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/player/emby_pip.dart';
 import 'package:XL/services/player/pip_utils.dart';
+import 'package:XL/services/storage/storage.dart';
 import 'package:XL/utils/motion.dart';
 import 'package:XL/services/shaders/shader_asset_service.dart';
 
@@ -69,17 +70,25 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   int _rippleSide = 0; // -1 左快退 1 右快进
   int _rippleTick = 0;
 
-  // 竖向手势
-  double _gestureStartVolume = 100;
-  double _gestureStartBrightness = 0.5;
-  bool _verticalIsVolume = true;
+  // 竖向手势：落点（drag down）存会话，update 用总位移算。
+  EmbyVerticalGestureSession? _verticalSession;
   bool _verticalActive = false;
+  int _verticalToken = 0;
+  int _brightnessApplyToken = 0;
 
   double _lastBrightness = 0.5;
+  bool _brightnessTouched = false;
+
+  /// 设置里的「亮度/音量手势」开关，关了竖滑不调音量亮度。
+  bool _brightnessVolumeGesture = true;
+
+  /// 双击落点（down 只记录，onDoubleTap 才 seek）。
+  double? _doubleTapDx;
 
   // 画中画：iOS 由 AVPlayer 桥接管，mpv 在 PiP 期间暂停，退出时同步回来。
   bool _pipActive = false;
   bool _pipStarting = false;
+  bool _pipWasPlaying = false;
 
   // 长按倍速：按下切 2×，松手恢复原速。
   double? _longPressRestoreRate;
@@ -93,6 +102,9 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       shaderAssetService: inject<ShaderAssetService>(),
     );
     controller.start();
+    _brightnessVolumeGesture = GStorage.getSetting(
+      SettingsKeys.brightnessVolumeGesture,
+    );
     if (!_isDesktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       _readInitialBrightness();
@@ -124,7 +136,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
           _pipActive = false;
           _pipStarting = false;
           if (!mounted) return;
-          controller.resumePlayback();
+          // 启动前是暂停的就别擅自播起来。
+          if (_pipWasPlaying) controller.resumePlayback();
           _toast(message);
         },
         onRestoreUserInterface: () {
@@ -138,6 +151,15 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   @override
   void dispose() {
     _hudTimer?.cancel();
+    // 恢复系统亮度：竖滑改的是 application 亮度，不恢复的话
+    // 退出播放器后整个 App 还停在播放时的亮度。
+    if (_brightnessTouched) {
+      unawaited(
+        ScreenBrightnessPlatform.instance
+            .resetApplicationScreenBrightness()
+            .catchError((_) {}),
+      );
+    }
     if (EmbyPip.isIOS) {
       EmbyPip.stop();
       EmbyPip.clearHandlers();
@@ -194,20 +216,28 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     }
     _pipStarting = true;
     final wasPlaying = controller.playing;
-    // 先停 mpv 再让 AVPlayer 起播，避免两路声音叠在一起；
-    // 启动失败在下面恢复。
-    await controller.pausePlayback();
-    final error = await EmbyPip.start(
-      url: url,
-      headers: controller.pipHeaders,
-      position: controller.position,
-      playing: wasPlaying,
-      rate: controller.speed,
-    );
-    if (error != null) {
-      _pipStarting = false;
+    _pipWasPlaying = wasPlaying;
+    try {
+      // 先停 mpv 再让 AVPlayer 起播，避免两路声音叠在一起；
+      // 启动失败在下面恢复（只恢复启动前在播的）。
+      await controller.pausePlayback();
+      final error = await EmbyPip.start(
+        url: url,
+        headers: controller.pipHeaders,
+        position: controller.position,
+        playing: wasPlaying,
+        rate: controller.speed,
+      );
+      if (error != null) {
+        if (wasPlaying) await controller.resumePlayback();
+        if (mounted) _toast(error);
+      }
+    } catch (e) {
       if (wasPlaying) await controller.resumePlayback();
-      if (mounted) _toast(error);
+      if (mounted) _toast('画中画启动失败：$e');
+    } finally {
+      // 无论成败都复位，旧版异常时 _pipStarting 永远 true，再点没反应。
+      _pipStarting = false;
     }
   }
 
@@ -219,7 +249,13 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     _showHud('2.0× 倍速播放', icon: Icons.fast_forward_rounded);
   }
 
-  void _onLongPressEnd(LongPressEndDetails details) {
+  void _onLongPressEnd(LongPressEndDetails details) => _restoreLongPressRate();
+
+  /// 长按被取消（来电/多指/系统手势抢走）也要恢复倍速，
+  /// 旧版只有 End，取消后一直 2×。
+  void _onLongPressCancel() => _restoreLongPressRate();
+
+  void _restoreLongPressRate() {
     final restore = _longPressRestoreRate;
     if (restore == null) return;
     _longPressRestoreRate = null;
@@ -243,6 +279,12 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   Future<void> _handleKey(KeyEvent event) async {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
     final key = event.logicalKey;
+    final lockedOrPip = controller.locked || _pipActive || _pipStarting;
+    if (lockedOrPip &&
+        key != LogicalKeyboardKey.keyL &&
+        key != LogicalKeyboardKey.escape) {
+      return;
+    }
     if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.mediaPlayPause) {
       await controller.togglePlay();
@@ -253,13 +295,13 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     } else if (key == LogicalKeyboardKey.arrowUp) {
       await controller.nudgeVolume(5);
       _showHud(
-        '音量 ${controller.volume.round()}%',
+        '音量 ${controller.baseVolume.round()}%',
         icon: Icons.volume_up_rounded,
       );
     } else if (key == LogicalKeyboardKey.arrowDown) {
       await controller.nudgeVolume(-5);
       _showHud(
-        '音量 ${controller.volume.round()}%',
+        '音量 ${controller.baseVolume.round()}%',
         icon: Icons.volume_down_rounded,
       );
     } else if (key == LogicalKeyboardKey.keyF) {
@@ -280,6 +322,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _seekBy(Duration delta, {String? label}) async {
     if (widget.launch.isLive) return; // 直播不可 seek
+    // 锁定 / PiP 时不许 seek（PiP 里 mpv 已暂停，seek 会和 AVPlayer 打架）。
+    if (controller.locked || _pipActive || _pipStarting) return;
     final target = controller.position + delta;
     await controller.seek(target);
     controller.setControlsVisible(true);
@@ -314,16 +358,35 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     controller.setControlsVisible(true);
   }
 
+  /// 所有面板都走这里：打开期间暂停控件自动隐藏（begin/end 引用计数），
+  /// 关闭后恢复计时。旧版只 setControlsVisible(true)，4 秒后照样隐藏。
+  Future<T?> _showSheet<T>({
+    required String title,
+    required WidgetBuilder builder,
+    bool hideHeaderWhenWide = false,
+  }) async {
+    controller.beginPanel();
+    try {
+      return await showEmbyPlayerSheet<T>(
+        context,
+        title: title,
+        isDesktop: _isDesktop,
+        hideHeaderWhenWide: hideHeaderWhenWide,
+        builder: builder,
+      );
+    } finally {
+      controller.endPanel();
+    }
+  }
+
   Future<void> _openMore() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '更多',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyMorePanel(
         ctx,
         EmbyMorePanelActions(
-          decodeLabel: controller.decodeMode.label,
+          decodeLabel: controller.decodeLabel,
           playbackModeLabel: controller.playbackMode.label,
           sleepLabel: embySleepLabel(controller.sleepMode),
           background: controller.backgroundAudio,
@@ -366,15 +429,14 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openDecode() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '解码',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyDecodePanel(
         current: controller.decodeMode,
         onSelect: (mode) {
-          controller.setDecodeMode(mode);
           Navigator.of(ctx).pop();
+          // 真切换：以当前进度重开引擎（硬/软解）。
+          unawaited(controller.setDecodeMode(mode));
         },
       ),
     );
@@ -383,10 +445,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openPlaybackMode() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '顺序播放',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyPlaybackModePanel(
         current: controller.playbackMode,
         onSelect: (mode) {
@@ -400,10 +460,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openIntroOutro() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '片头片尾',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyIntroOutroPanel(
         introSkip: controller.introSkip,
         outroSkip: controller.outroSkip,
@@ -420,10 +478,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openSleep() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '定时关闭',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbySleepPanel(
         current: controller.sleepMode,
         onSelect: (mode) {
@@ -437,10 +493,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openChapters() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '章节',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyChapterPanel(
         chapters: controller.chapters,
         current: controller.position,
@@ -455,19 +509,21 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openEpisodes() async {
     _pauseAutoHide();
-    final int index = controller.index;
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: widget.launch.isLive ? '频道单' : '选集',
-      isDesktop: _isDesktop,
-      builder: (ctx) => buildEmbyEpisodePanel(
-        ctx,
-        episodes: widget.launch.episodes,
-        currentIndex: controller.index,
-        onSelect: (i) {
-          Navigator.of(ctx).pop();
-          if (i != index) controller.openIndex(i);
-        },
+      // 跟着 controller 重建：面板开着时自动连播换了集，
+      // 高亮和「点当前集不重启」判断都读最新 index，不读打开时的旧值。
+      builder: (ctx) => AnimatedBuilder(
+        animation: controller,
+        builder: (ctx, _) => buildEmbyEpisodePanel(
+          ctx,
+          episodes: widget.launch.episodes,
+          currentIndex: controller.index,
+          onSelect: (i) {
+            Navigator.of(ctx).pop();
+            if (i != controller.index) controller.openIndex(i);
+          },
+        ),
       ),
     );
     _pauseAutoHide();
@@ -475,10 +531,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openSpeed() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '自定义',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbySpeedPanel(
         current: controller.speed,
         onSelect: (value) {
@@ -492,10 +546,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openAudio() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '音轨',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyAudioPanel(
         tracks: controller.audioTracks,
         current: controller.currentAudio,
@@ -519,10 +571,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openGain() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '音频增强',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyGainPanel(
         current: controller.audioGain,
         onSelect: (gain) {
@@ -543,10 +593,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openSubtitle() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '字幕',
-      isDesktop: _isDesktop,
       hideHeaderWhenWide: true,
       builder: (ctx) => buildEmbySubtitlePanel(
         tracks: controller.allSubtitleTracks,
@@ -612,32 +660,35 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     List<EmbyRemoteSubtitle> results = const [];
     String error = '';
     var loading = true;
+    var started = false;
 
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '字幕搜索',
-      isDesktop: _isDesktop,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           if (loading) {
-            unawaited(() async {
-              try {
-                final found = await controller.searchRemoteSubtitles(
-                  language.isEmpty ? 'chi' : language,
-                );
-                if (!ctx.mounted) return;
-                setSheetState(() {
-                  results = found;
-                  loading = false;
-                });
-              } catch (e) {
-                if (!ctx.mounted) return;
-                setSheetState(() {
-                  error = '$e';
-                  loading = false;
-                });
-              }
-            }());
+            // 只发一次：旧版每次 builder 重建都再发一个请求。
+            if (!started) {
+              started = true;
+              unawaited(() async {
+                try {
+                  final found = await controller.searchRemoteSubtitles(
+                    language.isEmpty ? 'chi' : language,
+                  );
+                  if (!ctx.mounted) return;
+                  setSheetState(() {
+                    results = found;
+                    loading = false;
+                  });
+                } catch (e) {
+                  if (!ctx.mounted) return;
+                  setSheetState(() {
+                    error = '$e';
+                    loading = false;
+                  });
+                }
+              }());
+            }
             return const Padding(
               padding: EdgeInsets.symmetric(vertical: 36),
               child: Center(child: CircularProgressIndicator()),
@@ -719,10 +770,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     // 显示不动、而且每次都基于同一个旧值算——点十下也还是 +0.5s，
     // 表现出来就是「字幕设置没接入」。
     var current = controller.subtitleSettings;
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '字幕设置',
-      isDesktop: _isDesktop,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => buildEmbySubtitleSettingsPanel(
           settings: current,
@@ -745,10 +794,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   Future<void> _openAspect() async {
     _pauseAutoHide();
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '画面比例',
-      isDesktop: _isDesktop,
       builder: (ctx) => Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 16),
         child: buildEmbyAspectPanel(
@@ -766,10 +813,8 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   Future<void> _openInfo() async {
     _pauseAutoHide();
     final item = controller.current;
-    await showEmbyPlayerSheet<void>(
-      context,
+    await _showSheet<void>(
       title: '媒体信息',
-      isDesktop: _isDesktop,
       builder: (ctx) => buildEmbyInfoPanel(
         title: item?.seriesName?.trim().isNotEmpty == true
             ? item!.seriesName!.trim()
@@ -830,7 +875,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
         child: AnimatedBuilder(
           animation: controller,
           builder: (context, _) {
-            final bool show = controller.controlsVisible || !controller.playing;
+            // 锁定后控件全收（暂停时也不许露出来），只剩解锁徽章。
+            final bool show =
+                !controller.locked &&
+                (controller.controlsVisible || !controller.playing);
             return MouseRegion(
               cursor: show ? SystemMouseCursors.basic : SystemMouseCursors.none,
               onHover: (_) {
@@ -850,29 +898,17 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _toggleControls,
+                    // down 只记落点，确认是双击（onDoubleTap）才 seek：
+                    // 旧版 down 就 seek，单击的第二次落下/误触都会跳。
                     onDoubleTapDown: (details) {
-                      if (_isDesktop) return;
-                      final width = MediaQuery.sizeOf(context).width;
-                      final dx = details.localPosition.dx;
-                      if (dx < width * 0.38) {
-                        setState(() {
-                          _rippleSide = -1;
-                          _rippleTick++;
-                        });
-                        _seekBy(const Duration(seconds: -10), label: '快退 10 秒');
-                      } else if (dx > width * 0.62) {
-                        setState(() {
-                          _rippleSide = 1;
-                          _rippleTick++;
-                        });
-                        _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
-                      } else {
-                        _toggleControls();
-                      }
+                      _doubleTapDx = details.localPosition.dx;
                     },
-                    onDoubleTap: _isDesktop ? _toggleFullscreen : () {},
+                    onDoubleTap: _isDesktop
+                        ? _toggleFullscreen
+                        : _onDoubleTapSeek,
                     onLongPressStart: _isDesktop ? null : _onLongPressStart,
                     onLongPressEnd: _isDesktop ? null : _onLongPressEnd,
+                    onLongPressCancel: _isDesktop ? null : _onLongPressCancel,
                     onHorizontalDragStart: _isDesktop ? null : _onSeekDragStart,
                     onHorizontalDragUpdate: _isDesktop
                         ? null
@@ -881,9 +917,11 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
                     onHorizontalDragCancel: _isDesktop
                         ? null
                         : _onSeekDragCancel,
+                    onVerticalDragDown: _isDesktop ? null : _onVerticalDown,
                     onVerticalDragStart: _isDesktop ? null : _onVerticalStart,
                     onVerticalDragUpdate: _isDesktop ? null : _onVerticalUpdate,
                     onVerticalDragEnd: _isDesktop ? null : _onVerticalEnd,
+                    onVerticalDragCancel: _isDesktop ? null : _onVerticalCancel,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -1534,32 +1572,32 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   );
 
   Widget _buildLockedBadge() {
+    // 不包 IgnorePointer：旧版徽章点了没反应，只能杀进程/等控件。
+    // Center 只命中子控件，空白处手势照常穿透到画面层（被锁定拦截）。
     return Positioned(
       left: 0,
       right: 0,
       top: 0,
       bottom: 0,
-      child: IgnorePointer(
-        child: Center(
-          child: GestureDetector(
-            onTap: controller.toggleLock,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.lock_rounded, size: 14, color: Colors.white70),
-                  SizedBox(width: 6),
-                  Text(
-                    '已锁定，点此解锁',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ],
-              ),
+      child: Center(
+        child: GestureDetector(
+          onTap: controller.toggleLock,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_rounded, size: 14, color: Colors.white70),
+                SizedBox(width: 6),
+                Text(
+                  '已锁定，点此解锁',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
             ),
           ),
         ),
@@ -1621,7 +1659,32 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   /// 旧映射是「划满整屏 = 整部片」，2 小时电影小划 20px 就跳 3 分钟，
   /// 这正是「小拖跳几分钟」的手势版。现在划满封顶 2 分钟，
   /// 小划几像素就是几秒；松手才 seek，拖动中只看 HUD 预览。
+  bool get _gesturesBlocked => controller.locked || _pipActive || _pipStarting;
+
+  void _onDoubleTapSeek() {
+    if (_gesturesBlocked) return;
+    final dx = _doubleTapDx;
+    if (dx == null) return;
+    final width = MediaQuery.sizeOf(context).width;
+    if (dx < width * 0.38) {
+      setState(() {
+        _rippleSide = -1;
+        _rippleTick++;
+      });
+      _seekBy(const Duration(seconds: -10), label: '快退 10 秒');
+    } else if (dx > width * 0.62) {
+      setState(() {
+        _rippleSide = 1;
+        _rippleTick++;
+      });
+      _seekBy(const Duration(seconds: 10), label: '快进 10 秒');
+    } else {
+      _toggleControls();
+    }
+  }
+
   void _onSeekDragStart(DragStartDetails details) {
+    if (_gesturesBlocked) return;
     if (controller.duration == Duration.zero) return;
     setState(() {
       _dragging = true;
@@ -1632,7 +1695,7 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   }
 
   void _onSeekDragUpdate(DragUpdateDetails details) {
-    if (!_dragging) return;
+    if (!_dragging || _gesturesBlocked) return;
     final width = MediaQuery.sizeOf(context).width;
     final total = controller.duration;
     final delta = gestureSeekDelta(details.delta.dx, width, total);
@@ -1651,6 +1714,10 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
 
   void _onSeekDragEnd(DragEndDetails details) {
     if (!_dragging) return;
+    if (_gesturesBlocked) {
+      setState(() => _dragging = false);
+      return;
+    }
     controller.seek(_dragPosition);
     setState(() => _dragging = false);
     _pauseAutoHide();
@@ -1662,21 +1729,65 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     _pauseAutoHide();
   }
 
-  void _onVerticalStart(DragStartDetails details) {
+  /// 落点就存会话：侧别、起始值、落点纵坐标。亮度在落点重读
+  /// （用户可能在控制中心改过），读回来且还没开始拖才更新起始值。
+  void _onVerticalDown(DragDownDetails details) {
+    _verticalSession = null;
+    _verticalActive = false;
+    if (_gesturesBlocked || !_brightnessVolumeGesture) return;
     final width = MediaQuery.sizeOf(context).width;
-    _verticalIsVolume = details.localPosition.dx > width * 0.5;
+    final isVolume = details.localPosition.dx > width * 0.5;
+    final token = ++_verticalToken;
+    _verticalSession = EmbyVerticalGestureSession(
+      isVolume: isVolume,
+      // 音量用 baseVolume（不含增益），旧版用 volume（含增益）会越调越偏。
+      startValue: isVolume ? controller.baseVolume : _lastBrightness,
+      startDy: details.localPosition.dy,
+    );
+    if (!isVolume) {
+      unawaited(() async {
+        try {
+          final value = await ScreenBrightnessPlatform.instance.application;
+          if (!mounted || token != _verticalToken || _verticalActive) return;
+          _lastBrightness = value;
+          final session = _verticalSession;
+          if (session != null && !session.isVolume) {
+            _verticalSession = EmbyVerticalGestureSession(
+              isVolume: false,
+              startValue: value,
+              startDy: session.startDy,
+            );
+          }
+        } catch (_) {
+          // 读不到就用上次的值，不挡手势。
+        }
+      }());
+    }
+  }
+
+  void _onVerticalStart(DragStartDetails details) {
+    if (_gesturesBlocked || !_brightnessVolumeGesture) return;
+    if (_verticalSession == null) {
+      // down 没存上（被拦截后状态变了）就按 start 位置补一个会话。
+      _onVerticalDown(
+        DragDownDetails(
+          globalPosition: details.globalPosition,
+          localPosition: details.localPosition,
+        ),
+      );
+      if (_verticalSession == null) return;
+    }
     _verticalActive = true;
-    _gestureStartVolume = controller.volume;
-    _gestureStartBrightness = _lastBrightness;
     _pauseAutoHide();
   }
 
   void _onVerticalUpdate(DragUpdateDetails details) {
-    if (!_verticalActive) return;
+    final session = _verticalSession;
+    if (!_verticalActive || session == null || _gesturesBlocked) return;
     final height = MediaQuery.sizeOf(context).height;
-    final delta = -details.delta.dy / (height * 0.6);
-    if (_verticalIsVolume) {
-      final next = (_gestureStartVolume + delta * 100).clamp(0.0, 100.0);
+    // 总位移计算（当前位置 - 落点），不再是起始值 + 单帧增量。
+    if (session.isVolume) {
+      final next = session.valueAt(details.localPosition.dy, height, 100);
       controller.setVolume(next);
       _showHud(
         '音量 ${next.round()}%',
@@ -1685,25 +1796,42 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
             : (next < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
       );
     } else {
-      final next = (_gestureStartBrightness + delta).clamp(0.0, 1.0);
-      _lastBrightness = next;
-      unawaited(_applyBrightness(next));
-      _showHud('亮度 ${(next * 100).round()}%', icon: Icons.brightness_6_rounded);
+      final next = session.valueAt(details.localPosition.dy, height, 1);
+      final token = ++_brightnessApplyToken;
+      unawaited(() async {
+        final ok = await _applyBrightness(next);
+        // 失败不更新 HUD/状态；只认最后一次 apply 的结果，防乱序回写。
+        if (!ok || !mounted || token != _brightnessApplyToken) return;
+        _lastBrightness = next;
+        _brightnessTouched = true;
+        _showHud(
+          '亮度 ${(next * 100).round()}%',
+          icon: Icons.brightness_6_rounded,
+        );
+      }());
     }
   }
 
-  void _onVerticalEnd(DragEndDetails details) {
+  void _onVerticalEnd(DragEndDetails details) => _finishVertical();
+
+  void _onVerticalCancel() => _finishVertical();
+
+  void _finishVertical() {
     _verticalActive = false;
+    _verticalSession = null;
+    _verticalToken++;
     _pauseAutoHide();
   }
 
-  Future<void> _applyBrightness(double value) async {
+  Future<bool> _applyBrightness(double value) async {
     try {
       await ScreenBrightnessPlatform.instance.setApplicationScreenBrightness(
         value,
       );
+      return true;
     } catch (_) {
-      // 平台不支持就算了，不打断播放。
+      // 平台不支持/失败：返回 false，调用方不更新 HUD 状态。
+      return false;
     }
   }
 

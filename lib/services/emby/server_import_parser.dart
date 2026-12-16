@@ -53,6 +53,15 @@ class _Address {
   final String password;
 }
 
+/// decodeComponent 对非法 % 转义会抛错，兜底原样返回。
+String _safeDecode(String value) {
+  try {
+    return Uri.decodeComponent(value);
+  } catch (_) {
+    return value;
+  }
+}
+
 String _clean(String value) =>
     value.trim().replaceAll(RegExp(r'^[「『\],，。;；]+$'), '').trim();
 
@@ -81,9 +90,9 @@ _Address? _parseAddress(String raw) {
     https: hasScheme ? uri.scheme.toLowerCase() == 'https' : null,
     user: uri.userInfo.isEmpty
         ? ''
-        : Uri.decodeComponent(uri.userInfo.split(':').first),
+        : _safeDecode(uri.userInfo.split(':').first),
     password: uri.userInfo.contains(':')
-        ? Uri.decodeComponent(uri.userInfo.split(':').skip(1).join(':'))
+        ? _safeDecode(uri.userInfo.split(':').skip(1).join(':'))
         : '',
   );
 }

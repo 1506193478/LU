@@ -72,6 +72,12 @@ class LuAudioEngine extends ChangeNotifier {
   bool _advancing = false;
   int _openSerial = 0;
 
+  /// player.open 串行链：快速切歌时旧 open 不许后完成覆盖新歌。
+  Future<void> _openChain = Future<void>.value();
+
+  /// 睡眠渐弱 generation：取消/重设后旧渐弱循环立即失效。
+  int _sleepGeneration = 0;
+
   EmbyItem? get item =>
       queue.isEmpty ? null : queue[index.clamp(0, queue.length - 1)];
   bool get hasItem => item != null;
@@ -246,7 +252,7 @@ class LuAudioEngine extends ChangeNotifier {
           final cached = await _cacheFile(it.id);
           if (cached.existsSync() && cached.lengthSync() > 0) {
             streamUrl = cached.path;
-            cachedIds.add(it.id);
+            cachedIds.add(_cacheKey(it.id));
           }
         } catch (_) {}
       } catch (e) {
@@ -276,13 +282,15 @@ class LuAudioEngine extends ChangeNotifier {
         ),
       );
     }
-    // 每本书/每首歌记住自己的倍速。
+    // 每本书/每首歌记住自己的倍速；没存过就是 1x，
+    // 不能把上一首的倍速串到这一首。
+    speed = 1;
     try {
       final raw = GStorage.getSetting(SettingsKeys.luAudioSpeeds);
       if (raw.isNotEmpty) {
         final map = jsonDecode(raw) as Map<String, dynamic>;
         final saved = (map[it.id] as num?)?.toDouble();
-        if (saved != null) speed = saved;
+        if (saved != null && saved.isFinite && saved > 0) speed = saved;
       }
     } catch (_) {}
     final start =
@@ -290,18 +298,25 @@ class LuAudioEngine extends ChangeNotifier {
         (it.isInProgress ? it.resumePosition : null) ??
         Duration.zero;
     try {
-      await _player.open(
-        Media(
-          streamUrl,
-          start: start,
-          httpHeaders: {
-            'X-Emby-Token': server!.accessToken,
-            'Authorization': 'MediaBrowser Token="${server!.accessToken}"',
-          },
-        ),
-        play: true,
-      );
-      if (speed != 1) await _player.setRate(speed);
+      // open 串行化 + 进临界区再查 serial：快速切歌时排队的旧 open
+      // 直接跳过，不会后完成把新歌顶掉。
+      final opened = _openChain.then((_) async {
+        if (serial != _openSerial) return;
+        await _player.open(
+          Media(
+            streamUrl,
+            start: start,
+            // 外部 directUrl / 本地缓存不带 Emby token 头。
+            httpHeaders: embyAuthHeadersForUrl(server, streamUrl),
+          ),
+          play: true,
+        );
+        // 每首无条件应用倍速（含 1x），防止上一首倍速残留。
+        await _player.setRate(speed);
+      });
+      _openChain = opened.catchError((_) {});
+      await opened;
+      if (serial != _openSerial) return;
     } catch (e) {
       KazumiLogger().w('LU audio open failed', error: e);
       if (serial == _openSerial) {
@@ -358,7 +373,16 @@ class LuAudioEngine extends ChangeNotifier {
   }
 
   Future<void> _onCompleted() async {
-    if (_advancing) return;
+    if (_advancing || queue.isEmpty) return;
+    _advancing = true;
+    try {
+      await _onCompletedInner();
+    } finally {
+      _advancing = false;
+    }
+  }
+
+  Future<void> _onCompletedInner() async {
     await _reportStopped();
     // 有声书听完自动标记已听。
     if (mode == LuAudioMode.audiobook && item != null && server != null) {
@@ -379,17 +403,12 @@ class LuAudioEngine extends ChangeNotifier {
       await _open(index, startPosition: Duration.zero);
       return;
     }
-    _advancing = true;
-    try {
-      final target = _nextIndex();
-      if (target != null) {
-        await _open(target);
-      } else {
-        playing = false;
-        notifyListeners();
-      }
-    } finally {
-      _advancing = false;
+    final target = _nextIndex();
+    if (target != null) {
+      await _open(target);
+    } else {
+      playing = false;
+      notifyListeners();
     }
   }
 
@@ -407,25 +426,30 @@ class LuAudioEngine extends ChangeNotifier {
   Future<void> togglePlay() => playing ? _player.pause() : _player.play();
 
   Future<void> next() async {
+    if (queue.isEmpty) return;
     final target = _nextIndex() ?? (index + 1) % queue.length;
-    await _reportStopped();
+    // 不 await 上报再切：连点下一首时 index 必须同步推进，
+    // 否则两次都算出同一首。上报用快照参数，不读已变的当前项。
+    unawaited(_reportStoppedSnapshot());
     await _open(target);
   }
 
   Future<void> previous() async {
+    if (queue.isEmpty) return;
     if (position > const Duration(seconds: 3) && mode != LuAudioMode.radio) {
       await _player.seek(Duration.zero);
       return;
     }
     final target = index > 0 ? index - 1 : queue.length - 1;
-    await _reportStopped();
+    unawaited(_reportStoppedSnapshot());
     await _open(target);
   }
 
   Future<void> jumpTo(int target) async {
+    if (queue.isEmpty || target < 0 || target >= queue.length) return;
     if (target == index) return;
-    await _reportStopped();
-    await _open(target.clamp(0, queue.length - 1));
+    unawaited(_reportStoppedSnapshot());
+    await _open(target);
   }
 
   Future<void> seek(Duration target) => _player.seek(target);
@@ -454,6 +478,7 @@ class LuAudioEngine extends ChangeNotifier {
   }
 
   void removeFromQueue(int target) {
+    if (target < 0 || target >= queue.length) return;
     if (target == index || queue.length <= 1) return;
     final list = List.of(queue)..removeAt(target);
     if (target < index) index--;
@@ -511,32 +536,63 @@ class LuAudioEngine extends ChangeNotifier {
   bool caching = false;
   final Set<String> cachedIds = {};
 
+  /// 缓存键带 serverId：不同服务器同 itemId 不能串文件。
+  String cacheKeyOf(String id) => '${server?.id ?? 'local'}_$id'.replaceAll(
+    RegExp(r'[^A-Za-z0-9_.-]'),
+    '_',
+  );
+
+  String _cacheKey(String id) => cacheKeyOf(id);
+
   Future<File> _cacheFile(String id) async {
     final dir = await getApplicationDocumentsDirectory();
     final cacheDir = Directory('${dir.path}/lu_audio_cache');
     if (!cacheDir.existsSync()) cacheDir.createSync(recursive: true);
-    return File('${cacheDir.path}/$id.audio');
+    return File('${cacheDir.path}/${_cacheKey(id)}.audio');
   }
 
   Future<bool> isCached(String id) async =>
-      cachedIds.contains(id) || (await _cacheFile(id)).existsSync();
+      cachedIds.contains(_cacheKey(id)) || (await _cacheFile(id)).existsSync();
 
   Future<void> cacheCurrent() async {
     final it = item;
     final client = _client;
+    // 电台是直播流，不缓存。
+    if (mode == LuAudioMode.radio) return;
     if (it == null || client == null || server == null || caching) return;
     caching = true;
     notifyListeners();
+    File? part;
     try {
       final url = client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
-      final request = await HttpClient().getUrl(Uri.parse(url));
-      request.headers.set('X-Emby-Token', server!.accessToken);
-      final response = await request.close();
-      final file = await _cacheFile(it.id);
-      await response.pipe(file.openWrite());
-      cachedIds.add(it.id);
+      final http = HttpClient();
+      try {
+        final request = await http.getUrl(Uri.parse(url));
+        request.headers.set('X-Emby-Token', server!.accessToken);
+        final response = await request.close();
+        // 状态码不对（401/404 的错误页）不能当音频文件存下来。
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          await response.drain<void>();
+          throw HttpException('cache download HTTP ${response.statusCode}');
+        }
+        final file = await _cacheFile(it.id);
+        // 先写临时文件，完整落盘后原子改名，半截文件不会被当缓存播。
+        part = File('${file.path}.part');
+        await response.pipe(part.openWrite());
+        if (part.lengthSync() <= 0) {
+          throw const HttpException('cache download empty');
+        }
+        await part.rename(file.path);
+        part = null;
+        cachedIds.add(_cacheKey(it.id));
+      } finally {
+        http.close(force: true);
+      }
     } catch (e) {
       KazumiLogger().w('LU audio cache failed', error: e);
+      try {
+        if (part != null && part.existsSync()) part.deleteSync();
+      } catch (_) {}
     } finally {
       caching = false;
       notifyListeners();
@@ -597,6 +653,10 @@ class LuAudioEngine extends ChangeNotifier {
   void setSleep(int minutes, {bool atTrackEnd = false}) {
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    // generation token：取消/重设后，正在渐弱的旧循环立刻失效，
+    // 并把音量恢复，避免取消了还被旧循环暂停。
+    final generation = ++_sleepGeneration;
+    unawaited(_player.setVolume(100));
     sleepMinutes = minutes;
     sleepAtTrackEnd = atTrackEnd;
     notifyListeners();
@@ -605,9 +665,11 @@ class LuAudioEngine extends ChangeNotifier {
       final fadeAt = Duration(minutes: minutes) - const Duration(seconds: 30);
       _sleepTimer = Timer(fadeAt.isNegative ? Duration.zero : fadeAt, () async {
         for (var v = 100; v >= 0; v -= 10) {
+          if (generation != _sleepGeneration) return;
           await _player.setVolume(v.toDouble());
           await Future<void>.delayed(const Duration(seconds: 3));
         }
+        if (generation != _sleepGeneration) return;
         await _player.pause();
         await _player.setVolume(100);
         await _reportProgress();
@@ -620,6 +682,9 @@ class LuAudioEngine extends ChangeNotifier {
   Future<void> stopAndClear() async {
     // 让在途的 _open 失效，别在清空后又把 loading/错误态写回来。
     _openSerial++;
+    _sleepGeneration++;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
     await _reportStopped();
     final liveStreamId = _liveStreamId;
     _liveStreamId = null;
@@ -627,13 +692,28 @@ class LuAudioEngine extends ChangeNotifier {
       unawaited(_client?.closeLiveStream(liveStreamId));
     }
     await _player.stop();
+    unawaited(_player.setVolume(100));
+    // 全复位：不留上一队列的 index/时长/章节/倍速/睡眠/收藏态。
     queue = const [];
+    index = 0;
+    server = null;
     playing = false;
     loading = false;
     buffering = false;
     error = '';
     position = Duration.zero;
+    duration = Duration.zero;
+    chapters = const [];
     lyrics = const [];
+    speed = 1;
+    shuffle = false;
+    repeat = 0;
+    sleepMinutes = 0;
+    sleepAtTrackEnd = false;
+    favoriteIds.clear();
+    caching = false;
+    _mediaSourceId = null;
+    _advancing = false;
     unawaited(audioController?.deactivate());
     notifyListeners();
   }
@@ -660,6 +740,22 @@ class LuAudioEngine extends ChangeNotifier {
       mediaSourceId: id,
       positionTicks: _ticks,
       isPaused: !playing,
+    );
+  }
+
+  /// 切歌前快照上报：参数先定格，异步完成时当前项已变也不串。
+  Future<void> _reportStoppedSnapshot() {
+    final it = item;
+    final id = _mediaSourceId;
+    final ticks = _ticks;
+    final client = _client;
+    if (id == null || id.isEmpty || it == null || client == null) {
+      return Future<void>.value();
+    }
+    return client.reportPlaybackStopped(
+      itemId: it.id,
+      mediaSourceId: id,
+      positionTicks: ticks,
     );
   }
 
@@ -1142,22 +1238,25 @@ class LuAudioPlayerPage extends StatelessWidget {
                       ),
                       label: const Text('喜欢'),
                     ),
-                  OutlinedButton.icon(
-                    onPressed: engine.caching ? null : engine.cacheCurrent,
-                    icon: Icon(
-                      engine.cachedIds.contains(item.id)
-                          ? Icons.download_done_rounded
-                          : Icons.download_outlined,
-                      size: 18,
+                  if (engine.mode != LuAudioMode.radio)
+                    OutlinedButton.icon(
+                      onPressed: engine.caching ? null : engine.cacheCurrent,
+                      icon: Icon(
+                        engine.cachedIds.contains(engine.cacheKeyOf(item.id))
+                            ? Icons.download_done_rounded
+                            : Icons.download_outlined,
+                        size: 18,
+                      ),
+                      label: Text(
+                        engine.caching
+                            ? '缓存中…'
+                            : engine.cachedIds.contains(
+                                engine.cacheKeyOf(item.id),
+                              )
+                            ? '已缓存'
+                            : '离线缓存',
+                      ),
                     ),
-                    label: Text(
-                      engine.caching
-                          ? '缓存中…'
-                          : engine.cachedIds.contains(item.id)
-                          ? '已缓存'
-                          : '离线缓存',
-                    ),
-                  ),
                   if (engine.mode == LuAudioMode.audiobook)
                     OutlinedButton.icon(
                       onPressed: engine.addBookmark,

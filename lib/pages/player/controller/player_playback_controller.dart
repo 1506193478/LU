@@ -25,6 +25,34 @@ import 'package:XL/services/platform/platform_environment_service.dart';
 
 part 'player_playback_controller.g.dart';
 
+/// 实际下发给 mpv 的 hwdec。
+///
+/// iOS 上 `auto-safe` / `auto` / `videotoolbox` 会走 VideoToolbox 直通
+/// （zero-copy）：解码帧留在 GPU 纹理里，某些编码（10bit HEVC、DV 等）
+/// 在 Flutter 纹理合成这条路上出不来，表现就是有声无画黑屏，而且
+/// screenshot 也读不到帧。改下发 `videotoolbox-copy`（硬解 + 回拷），
+/// 帧能进合成、也能被黑屏检测读到。用户显式选了其它值（auto-copy、
+/// mediacodec 等）就尊重原值；[override] 是解码面板 / 黑屏回退的
+/// 一次性指定，优先级最高。
+String resolveHwdec({
+  required bool isIOS,
+  required bool hardwareAcceleration,
+  required String configured,
+  String? override,
+}) {
+  if (override != null && override.isNotEmpty) return override;
+  if (!hardwareAcceleration) return 'no';
+  final value = configured.trim();
+  if (isIOS &&
+      (value.isEmpty ||
+          value == 'auto-safe' ||
+          value == 'auto' ||
+          value == 'videotoolbox')) {
+    return 'videotoolbox-copy';
+  }
+  return value.isEmpty ? 'auto-safe' : value;
+}
+
 class PlayerPlaybackController = _PlayerPlaybackController
     with _$PlayerPlaybackController;
 
@@ -80,6 +108,9 @@ abstract class _PlayerPlaybackController with Store {
 
   bool hAenable = true;
   late String hardwareDecoder;
+
+  /// 本次起播实际下发的 hwdec（resolveHwdec 的结果），日志/标签用。
+  String effectiveHwdec = '';
   bool androidEnableOpenSLES = true;
   bool autoPlay = true;
   bool playerDebugMode = false;
@@ -274,6 +305,7 @@ abstract class _PlayerPlaybackController with Store {
     int offset = 0,
     VideoSourceFormat videoSourceFormat = VideoSourceFormat.auto,
     bool allowBadCertificate = false,
+    String? hwdecOverride,
   }) async {
     startOffset = offset;
     // 开了"始终低内存"就别再上超分了：Anime4K 质量档在低端机上会直接卡成幻灯片。
@@ -412,13 +444,21 @@ abstract class _PlayerPlaybackController with Store {
         superResolutionMode = SuperResolutionMode.off;
       }
 
-      videoController ??= VideoController(
+      effectiveHwdec = resolveHwdec(
+        isIOS: Platform.isIOS,
+        hardwareAcceleration: hAenable,
+        configured: hardwareDecoder,
+        override: hwdecOverride,
+      );
+      // 不能 ??= 复用旧 VideoController：它绑的是上一个 Player，
+      // hwdec 配置也停留在上一次（解码面板切换/黑屏软解回退会失效）。
+      videoController = VideoController(
         player,
         configuration: VideoControllerConfiguration(
           vo: videoRenderer,
-          enableHardwareAcceleration: hAenable,
+          enableHardwareAcceleration: effectiveHwdec != 'no',
           enableAndroidSurfaceProducer: false,
-          hwdec: hAenable ? hardwareDecoder : 'no',
+          hwdec: effectiveHwdec,
           androidAttachSurfaceAfterVideoParameters: false,
         ),
       );
@@ -441,7 +481,7 @@ abstract class _PlayerPlaybackController with Store {
             KazumiLogger().e(
               'Player: open failed on ${Platform.operatingSystem} '
               'format=${videoSourceFormat.name} '
-              'hwdec=${hAenable ? hardwareDecoder : 'no'} '
+              'hwdec=$effectiveHwdec '
               'url=${videoUrl().replaceAll(RegExp(r'([?&](?:api_key|ApiKey|token)=)[^&]*'), r'$1***')}',
             );
             KazumiDialog.showToast(
@@ -713,6 +753,21 @@ abstract class _PlayerPlaybackController with Store {
       ownedPlayer?.dispose() ?? Future<void>.value(),
       _cancelDebugInfo(),
     ]);
+  }
+
+  /// mpv 实际在用的解码器（`hwdec-current`）。读不到/为空返回 null，
+  /// 调用方显示「—」，不许拿偏好值假报。
+  Future<String?> currentHwdec() async {
+    final player = mediaPlayer;
+    if (player == null) return null;
+    try {
+      final platform = player.platform;
+      if (platform is! NativePlayer) return null;
+      final value = (await platform.getProperty('hwdec-current')).trim();
+      return value.isEmpty ? null : value;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Uint8List?> screenshotPng() async {

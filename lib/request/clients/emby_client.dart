@@ -745,11 +745,18 @@ class EmbyClient {
 
   /// 让某个条目的缓存失效。下次播放重新问服务端（媒体源/字幕可能变了）。
   void invalidatePlaybackInfo(String itemId, {String? userId}) {
-    if (userId != null) {
-      _playbackInfoCache.remove(_playbackInfoKey(itemId, userId));
-      return;
-    }
-    _playbackInfoCache.removeWhere((key, _) => key.endsWith(':$itemId'));
+    // key 是 userId:itemId:source:bitrate:flags，必须删全部变体，
+    // 否则换线/下载字幕后带 mediaSourceId 的旧缓存还会命中。
+    _playbackInfoCache.removeWhere((key, _) {
+      final parts = key.split(':');
+      if (parts.length < 2 || parts[1] != itemId) return false;
+      return userId == null || parts[0] == userId;
+    });
+    _playbackInfoInFlight.removeWhere((key, _) {
+      final parts = key.split(':');
+      if (parts.length < 2 || parts[1] != itemId) return false;
+      return userId == null || parts[0] == userId;
+    });
   }
 
   /// 问服务端「这一条到底怎么播」。
@@ -920,13 +927,19 @@ class EmbyClient {
   }
 
   /// mpv 的直连能力声明（Emby/Jellyfin 的 DeviceProfile 形状）。
-  static const Map<String, dynamic> _mpvDeviceProfile = {
+  ///
+  /// iOS 不声明 av1：iPhone 没有 AV1 硬解（Clara 的 iOS 16 设备更没有），
+  /// 声明了服务端就直连推过来，mpv 软解 4K AV1 只会卡成幻灯片甚至黑屏；
+  /// 不声明服务端会转码成 h264。其它平台保留 av1。
+  static Map<String, dynamic> get _mpvDeviceProfile => {
     'Name': 'LU (mpv)',
     'DirectPlayProfiles': [
       {
         'Container': 'mkv,mp4,m4v,mov,ts,m2ts,webm,avi',
         'Type': 'Video',
-        'VideoCodec': 'h264,hevc,vp9,av1,mpeg4',
+        'VideoCodec': Platform.isIOS
+            ? 'h264,hevc,vp9,mpeg4'
+            : 'h264,hevc,vp9,av1,mpeg4',
         'AudioCodec': 'aac,mp3,ac3,eac3,dts,flac,opus,vorbis,pcm',
       },
       {'Container': 'mp3,flac,aac,m4a,ogg,opus,wav', 'Type': 'Audio'},
@@ -956,6 +969,11 @@ class EmbyClient {
         'Context': 'Streaming',
       },
     ],
+    // IsRequired=true：宽高缺失或超 4K 时不许直连，服务端转码。
+    // 旧版 false 时条件形同虚设（属性缺失也放行），8K 原盘会直连推过来
+    // 把解码器压垮。只用 Width/Height 这两个已在用的确定属性名；
+    // VideoBitDepth/VideoRangeType 在 Emby 侧未核实，不猜，避免服务端
+    // 因不认识的枚举拒绝整份 DeviceProfile。
     'CodecProfiles': [
       {
         'Type': 'Video',
@@ -964,13 +982,13 @@ class EmbyClient {
             'Condition': 'LessThanEqual',
             'Property': 'Width',
             'Value': '3840',
-            'IsRequired': false,
+            'IsRequired': true,
           },
           {
             'Condition': 'LessThanEqual',
             'Property': 'Height',
             'Value': '2160',
-            'IsRequired': false,
+            'IsRequired': true,
           },
         ],
       },
@@ -1439,6 +1457,7 @@ class EmbyClient {
     }
 
     Object? lastError;
+    var anySucceeded = false;
     try {
       final result = await channels({
         'UserId': userId,
@@ -1448,6 +1467,7 @@ class EmbyClient {
         'EnableUserData': 'true',
         'Fields': 'Overview,Genres,Tags,MediaType,ChannelNumber',
       });
+      anySucceeded = true;
       if (result.isNotEmpty) return result;
     } catch (e) {
       lastError = e;
@@ -1461,6 +1481,7 @@ class EmbyClient {
         'AddCurrentProgram': 'true',
         'Limit': '1000',
       });
+      anySucceeded = true;
       if (result.isNotEmpty) return result;
     } catch (e) {
       lastError = e;
@@ -1477,11 +1498,13 @@ class EmbyClient {
         limit: 1000,
         fields: 'Overview,Genres,Tags,MediaType,ChannelNumber,UserData',
       );
+      anySucceeded = true;
       if (page.items.isNotEmpty) return page.items;
     } catch (e) {
       lastError = e;
     }
-    if (lastError != null) throw lastError;
+    // 任一路径成功返回空 = 服务器确实没直播，不能被其它路径的错误盖掉。
+    if (!anySucceeded && lastError != null) throw lastError;
     return const [];
   }
 

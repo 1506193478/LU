@@ -34,6 +34,9 @@ class EmbyService {
   String? _deviceId;
   bool _loaded = false;
 
+  /// load 单飞：并发 load 等同一份，不许先返回空列表。
+  Future<void>? _loading;
+
   List<EmbyServer> get servers => List<EmbyServer>.unmodifiable(_servers);
 
   /// 当前选中的服务器；选中项被删掉时退回第一个。
@@ -100,8 +103,18 @@ class EmbyService {
   /// 生成一个本地服务器 id（不和 Emby 服务端的 ServerId 混用）。
   static String newServerId() => _randomHex(8);
 
-  Future<void> load({bool force = false}) async {
-    if (_loaded && !force) return;
+  Future<void> load({bool force = false}) {
+    if (_loaded && !force) return Future<void>.value();
+    final inFlight = _loading;
+    if (inFlight != null && !force) return inFlight;
+    final future = _loadInner();
+    _loading = future;
+    return future.whenComplete(() {
+      if (identical(_loading, future)) _loading = null;
+    });
+  }
+
+  Future<void> _loadInner() async {
     _loaded = true;
     final raw = GStorage.getSetting(SettingsKeys.embyServers);
     if (raw.trim().isEmpty) {
@@ -190,6 +203,8 @@ class EmbyService {
   }
 
   Future<void> setActive(String id) async {
+    // 同值短路：不重复写盘、不触发全页 reload。
+    if (GStorage.getSetting(SettingsKeys.embyActiveServerId) == id) return;
     await GStorage.putSetting(SettingsKeys.embyActiveServerId, id);
     revision.value++;
   }

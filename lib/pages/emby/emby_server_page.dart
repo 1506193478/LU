@@ -203,7 +203,10 @@ class EmbyServerPage extends StatelessWidget {
       destructive: true,
     );
     if (confirmed != true) return;
+    // 两处一致：EmbyService 与资源库 Vault 同 id 条目一起删，
+    // 否则资源库里留一张打不开的幽灵卡（资源库删除本来就两边都删）。
     await EmbyService.instance.remove(server.id);
+    await LuMediaVault.instance.removeServer(server.id);
   }
 }
 

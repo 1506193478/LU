@@ -42,6 +42,21 @@ class QrServerDraft {
 /// - 普通 `http(s)://host:port/path` URL（userinfo 里的账号密码也会取）
 /// - 裸 `host:port/path`
 /// 都不像时整段当服务器地址填进表单，让用户自己改。
+/// decodeComponent 对非法 % 转义会抛错（密码里带 % 很常见），兜底原样。
+String _safeDecode(String value) {
+  try {
+    return Uri.decodeComponent(value);
+  } catch (_) {
+    return value;
+  }
+}
+
+int _parsePort(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim()) ?? 0;
+  return 0;
+}
+
 QrServerDraft parseQrServerContent(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return const QrServerDraft(type: 'emby');
@@ -71,7 +86,10 @@ QrServerDraft parseQrServerContent(String raw) {
               : fromUrl.name,
           host: fromUrl.host,
           path: fromUrl.path,
-          port: (map['port'] as num?)?.toInt() ?? fromUrl.port,
+          // port 可能是字符串 "8096"，不能只认 num（as 强转会抛）。
+          port: _parsePort(map['port']) > 0
+              ? _parsePort(map['port'])
+              : fromUrl.port,
           https: map['https'] == true || fromUrl.https,
           user: pick(['username', 'user', 'account']).isNotEmpty
               ? pick(['username', 'user', 'account'])
@@ -102,13 +120,15 @@ QrServerDraft _draftFromUrlLike(String text) {
   var type = 'emby';
 
   // 自定义 scheme：emby:// / jellyfin:// / webdav://
-  final schemeMatch =
-      RegExp(r'^(emby|jellyfin|webdav)://', caseSensitive: false)
-          .firstMatch(value);
+  final schemeMatch = RegExp(
+    r'^(emby|jellyfin|webdav)://',
+    caseSensitive: false,
+  ).firstMatch(value);
   if (schemeMatch != null) {
     type = schemeMatch.group(1)!.toLowerCase();
     // webdav 默认 https，其余默认 http（局域网 Emby 多为 http:8096）。
-    value = '${type == 'webdav' ? 'https' : 'http'}://'
+    value =
+        '${type == 'webdav' ? 'https' : 'http'}://'
         '${value.substring(schemeMatch.end)}';
   } else if (!value.contains('://')) {
     // 裸 host:port/path，补个 scheme 让 Uri 能解析。
@@ -131,7 +151,12 @@ QrServerDraft _draftFromUrlLike(String text) {
   }
   if (path == '/') path = '';
 
-  final query = uri.queryParameters;
+  Map<String, String> query;
+  try {
+    query = uri.queryParameters;
+  } catch (_) {
+    query = const {};
+  }
   String q(List<String> keys) {
     for (final k in keys) {
       final v = query[k]?.trim() ?? '';
@@ -145,9 +170,9 @@ QrServerDraft _draftFromUrlLike(String text) {
   var password = '';
   if (uri.userInfo.isNotEmpty) {
     final parts = uri.userInfo.split(':');
-    user = Uri.decodeComponent(parts.first);
+    user = _safeDecode(parts.first);
     if (parts.length > 1) {
-      password = Uri.decodeComponent(parts.sublist(1).join(':'));
+      password = _safeDecode(parts.sublist(1).join(':'));
     }
   }
   if (q(['username', 'user', 'account']).isNotEmpty) {
@@ -162,7 +187,7 @@ QrServerDraft _draftFromUrlLike(String text) {
     name: q(['name', 'title', 'label']),
     host: uri.host,
     path: path,
-    port: uri.hasPort ? uri.port : 0,
+    port: uri.hasPort ? uri.port : _parsePort(q(['port'])),
     https: uri.scheme.toLowerCase() == 'https',
     user: user,
     password: password,
@@ -253,15 +278,12 @@ class _EmbyQrScanPageState extends State<EmbyQrScanPage> {
                     }
                   }
                 },
-                errorBuilder: (context, error) => _CameraError(
-                  onPaste: _pasteFromClipboard,
-                ),
+                errorBuilder: (context, error) =>
+                    _CameraError(onPaste: _pasteFromClipboard),
               ),
             )
           else
-            const Positioned.fill(
-              child: ColoredBox(color: Color(0xFF101014)),
-            ),
+            const Positioned.fill(child: ColoredBox(color: Color(0xFF101014))),
           // 取景框
           if (_controller != null)
             Center(
@@ -408,10 +430,7 @@ class _CameraError extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              FilledButton(
-                onPressed: onPaste,
-                child: const Text('粘贴二维码内容'),
-              ),
+              FilledButton(onPressed: onPaste, child: const Text('粘贴二维码内容')),
             ],
           ),
         ),

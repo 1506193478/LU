@@ -21,6 +21,23 @@ class LuSourceCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (sources.isEmpty) return const SizedBox.shrink();
+    // 默认选中与播放一致：selectedId 不在列表里（旧缓存/单源 id）时
+    // 视觉默认第一张，不出现「没一张选中但播放用了某张」。
+    final effectiveSelectedId = sources.any((s) => s.id == selectedId)
+        ? selectedId
+        : sources.first.id;
+    // 「推荐」只给画质最高的那张（像素数优先，其次码率），
+    // 不是除第一张外全是推荐。
+    var recommended = 0;
+    int score(EmbyMediaSource s) {
+      final v = s.videoStream;
+      return (v?.width ?? 0) * (v?.height ?? 0) * 1000 +
+          ((s.bitrate ?? 0) ~/ 1000000);
+    }
+
+    for (var i = 1; i < sources.length; i++) {
+      if (score(sources[i]) > score(sources[recommended])) recommended = i;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -44,8 +61,7 @@ class LuSourceCards extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, i) {
               final src = sources[i];
-              final selected =
-                  src.id == selectedId || (selectedId == null && i == 0);
+              final selected = src.id == effectiveSelectedId;
               final v = src.videoStream;
               final range = (v?.videoRangeType ?? v?.videoRange ?? '')
                   .toLowerCase();
@@ -56,11 +72,16 @@ class LuSourceCards extends StatelessWidget {
                   : isHdr
                   ? 'HDR'
                   : 'SDR';
+              // 分辨率按宽高一起判：3840×1600 是 4K、1920×800 是 1080P，
+              // 只看高度会把宽银幕片源标低一档。
               final height = v?.height ?? 0;
-              final res = height >= 2000
+              final width = v?.width ?? 0;
+              final res = (width >= 3200 || height >= 1800)
                   ? '4K'
-                  : height >= 1000
+                  : (width >= 1600 || height >= 900)
                   ? '1080P'
+                  : (width >= 1100 || height >= 650)
+                  ? '720P'
                   : height > 0
                   ? '${height}P'
                   : '';
@@ -169,7 +190,13 @@ class LuSourceCards extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          i == 0 ? '最后' : '推荐',
+                          sources.length == 1
+                              ? '默认'
+                              : i == recommended
+                              ? '推荐'
+                              : i == 0
+                              ? '默认'
+                              : '片源 ${i + 1}',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,

@@ -51,7 +51,13 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
   bool _loadingMore = false;
   bool _hasMore = true;
   String _error = '';
+
+  /// load-more 失败单独记：底部给重试入口，不能静默卡死分页。
+  String _loadMoreError = '';
   int _requestSeq = 0;
+
+  /// 进页时固定的服务器：中途切服不许把两台库的内容拼在一起。
+  EmbyServer? _server;
 
   @override
   void initState() {
@@ -83,6 +89,7 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     setState(() {
       _loading = true;
       _error = '';
+      _loadMoreError = '';
       _items.clear();
       _hasMore = true;
     });
@@ -105,9 +112,12 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
   }
 
   Future<void> _loadMore() async {
-    if (_loadingMore) return;
+    if (_loadingMore || _loading || !_hasMore) return;
     final int seq = _requestSeq;
-    setState(() => _loadingMore = true);
+    setState(() {
+      _loadingMore = true;
+      _loadMoreError = '';
+    });
     try {
       final page = await _fetch(_items.length);
       if (!mounted || seq != _requestSeq) return;
@@ -118,6 +128,7 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     } catch (e) {
       if (!mounted || seq != _requestSeq) return;
       KazumiLogger().w('Emby library: failed to load more', error: e);
+      setState(() => _loadMoreError = embyErrorMessage(e));
     } finally {
       // 必须无条件复位：以前 seq 失效（期间 _reload 过）提前 return 时
       // _loadingMore 永远是 true，_onScroll 再也不触发，分页永久失效。
@@ -142,7 +153,8 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
   Future<({List<EmbyItem> items, int total})> _fetch(int startIndex) async {
     final service = EmbyService.instance;
     await service.load();
-    final server = service.activeServer;
+    // 固定进页时的服务器，后续分页/刷新都用同一台。
+    final server = _server ??= service.activeServer;
     if (server == null) return (items: const <EmbyItem>[], total: 0);
     return service
         .clientFor(server)
@@ -175,7 +187,7 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
     // 直播 / 音乐 / 有声书 / 书籍库有专用页，别再用影视海报墙硬套
     // （以前这里写死 Series,Movie，这几类库点进来永远是空的）。
     final library = widget.library;
-    final server = EmbyService.instance.activeServer;
+    final server = _server ?? EmbyService.instance.activeServer;
     if (server != null && library.isLiveTv) {
       return LuLivePage(server: server);
     }
@@ -257,7 +269,7 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
       );
     }
 
-    final server = EmbyService.instance.activeServer;
+    final server = _server ?? EmbyService.instance.activeServer;
     if (server == null) return const SizedBox.shrink();
 
     return RefreshIndicator(
@@ -279,6 +291,15 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
         itemCount: _items.length + (_hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= _items.length) {
+            if (_loadMoreError.isNotEmpty) {
+              return Center(
+                child: TextButton.icon(
+                  onPressed: _loadMore,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('加载失败，重试'),
+                ),
+              );
+            }
             return Center(
               child: SizedBox(
                 width: 22,

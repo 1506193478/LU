@@ -100,6 +100,21 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     '{}',
     group: SettingGroup.emby,
   );
+  static const _showWatchedTimeKey = SettingKey<bool>(
+    'pv.resShowWatchedTime',
+    true,
+    group: SettingGroup.emby,
+  );
+  static const _showMediaStatsKey = SettingKey<bool>(
+    'pv.resShowMediaStats',
+    true,
+    group: SettingGroup.emby,
+  );
+  static const _showConnStateKey = SettingKey<bool>(
+    'pv.resShowConnState',
+    true,
+    group: SettingGroup.emby,
+  );
 
   @override
   void initState() {
@@ -112,6 +127,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       ),
     );
     _gridLayout = GStorage.getSetting(_gridKey);
+    _showWatchedTime = GStorage.getSetting(_showWatchedTimeKey);
+    _showMediaStats = GStorage.getSetting(_showMediaStatsKey);
+    _showConnState = GStorage.getSetting(_showConnStateKey);
     try {
       final decoded = jsonDecode(GStorage.getSetting(_lastUsedKey));
       if (decoded is Map) {
@@ -371,19 +389,28 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
           '显示观看时间',
           icon: Icons.schedule_rounded,
           checked: _showWatchedTime,
-          onTap: () => setState(() => _showWatchedTime = !_showWatchedTime),
+          onTap: () async {
+            setState(() => _showWatchedTime = !_showWatchedTime);
+            await GStorage.putSetting(_showWatchedTimeKey, _showWatchedTime);
+          },
         ),
         LuMenuItem(
           '显示媒体统计',
           icon: Icons.bar_chart_rounded,
           checked: _showMediaStats,
-          onTap: () => setState(() => _showMediaStats = !_showMediaStats),
+          onTap: () async {
+            setState(() => _showMediaStats = !_showMediaStats);
+            await GStorage.putSetting(_showMediaStatsKey, _showMediaStats);
+          },
         ),
         LuMenuItem(
           '连接状态',
           icon: Icons.circle_outlined,
           checked: _showConnState,
-          onTap: () => setState(() => _showConnState = !_showConnState),
+          onTap: () async {
+            setState(() => _showConnState = !_showConnState);
+            await GStorage.putSetting(_showConnStateKey, _showConnState);
+          },
         ),
         LuMenuItem(
           '搜索框',

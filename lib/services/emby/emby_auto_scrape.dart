@@ -68,7 +68,15 @@ class EmbyAutoScrape {
 
   bool _running = false;
 
-  bool? adminStatusOf(String serverId) => _adminByServer[serverId];
+  /// 管理员缓存键带 userId：同服务器换账号不能沿用旧判定。
+  static String _adminKey(EmbyServer server) => '${server.id}:${server.userId}';
+
+  bool? adminStatusOf(String serverId) {
+    for (final entry in _adminByServer.entries) {
+      if (entry.key.startsWith('$serverId:')) return entry.value;
+    }
+    return null;
+  }
 
   /// 这条目缺不缺东西、值不值得刷。
   ///
@@ -93,7 +101,21 @@ class EmbyAutoScrape {
     required Iterable<EmbyItem> items,
   }) async {
     if (_running || !EmbyAutoScrapePrefs.enabled) return;
+    // 先占位再 await 管理员判定，并发调用不许两轮一起跑。
+    _running = true;
+    try {
+      await _maybeRunInner(server: server, client: client, items: items);
+    } finally {
+      _running = false;
+      progress.value = null;
+    }
+  }
 
+  Future<void> _maybeRunInner({
+    required EmbyServer server,
+    required EmbyClient client,
+    required Iterable<EmbyItem> items,
+  }) async {
     final today = _todayKey();
     final log = _readLog();
     final seen = <String>{};
@@ -112,10 +134,10 @@ class EmbyAutoScrape {
     final queue = candidates.take(budget).toList();
 
     // 管理员判定：查不到（null）也按非管理员处理，宁可不刷。
-    var admin = _adminByServer[server.id];
+    var admin = _adminByServer[_adminKey(server)];
     if (admin == null) {
       admin = await client.fetchIsAdministrator(userId: server.userId);
-      _adminByServer[server.id] = admin;
+      _adminByServer[_adminKey(server)] = admin;
     }
     if (admin != true) {
       KazumiLogger().d(
@@ -125,7 +147,6 @@ class EmbyAutoScrape {
       return;
     }
 
-    _running = true;
     var done = 0;
     progress.value = EmbyScrapeProgress(done: 0, total: queue.length);
     try {
@@ -143,14 +164,11 @@ class EmbyAutoScrape {
           );
         }
         done++;
-        progress.value =
-            EmbyScrapeProgress(done: done, total: queue.length);
+        progress.value = EmbyScrapeProgress(done: done, total: queue.length);
         if (done < queue.length) await Future<void>.delayed(interval);
       }
     } finally {
       await _writeLog(log);
-      progress.value = null;
-      _running = false;
     }
   }
 
@@ -160,10 +178,10 @@ class EmbyAutoScrape {
     required EmbyServer server,
     required EmbyClient client,
   }) async {
-    final cached = _adminByServer[server.id];
+    final cached = _adminByServer[_adminKey(server)];
     if (cached != null) return cached;
     final admin = await client.fetchIsAdministrator(userId: server.userId);
-    _adminByServer[server.id] = admin;
+    _adminByServer[_adminKey(server)] = admin;
     return admin;
   }
 
@@ -191,16 +209,14 @@ class EmbyAutoScrape {
   Future<void> _writeLog(Map<String, String> log) async {
     // 只留最近 7 天的记录，免得这个 JSON 无限长。
     final cutoff = DateTime.now().subtract(const Duration(days: 7));
-    final cutoffKey = '${cutoff.year}-'
+    final cutoffKey =
+        '${cutoff.year}-'
         '${cutoff.month.toString().padLeft(2, '0')}-'
         '${cutoff.day.toString().padLeft(2, '0')}';
     final kept = <String, String>{
       for (final entry in log.entries)
         if (entry.value.compareTo(cutoffKey) >= 0) entry.key: entry.value,
     };
-    await GStorage.putSetting(
-      SettingsKeys.embyAutoScrapeLog,
-      jsonEncode(kept),
-    );
+    await GStorage.putSetting(SettingsKeys.embyAutoScrapeLog, jsonEncode(kept));
   }
 }

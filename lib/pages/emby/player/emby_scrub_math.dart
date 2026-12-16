@@ -95,11 +95,13 @@ Duration gestureSeekSpan(Duration duration) {
   final quarter = duration.inMicroseconds ~/ 4;
   const minMicros = 30 * Duration.microsecondsPerSecond;
   const maxMicros = 120 * Duration.microsecondsPerSecond;
-  final clamped =
-      quarter < minMicros ? minMicros : (quarter > maxMicros ? maxMicros : quarter);
+  final clamped = quarter < minMicros
+      ? minMicros
+      : (quarter > maxMicros ? maxMicros : quarter);
   // 时长本身比下限还短时，划满也不能超过全片。
-  final capped =
-      clamped > duration.inMicroseconds ? duration.inMicroseconds : clamped;
+  final capped = clamped > duration.inMicroseconds
+      ? duration.inMicroseconds
+      : clamped;
   return Duration(microseconds: capped);
 }
 
@@ -126,4 +128,106 @@ String formatScrubDelta(Duration delta) {
   final ss = s.toString().padLeft(2, '0');
   if (h > 0) return '$sign$h:${m.toString().padLeft(2, '0')}:$ss';
   return '$sign$m:$ss';
+}
+
+/// 竖向手势（音量 / 亮度）一次拖动的会话。
+///
+/// 旧实现是「起始值 + 本次增量」：`_onVerticalUpdate` 拿
+/// `details.delta.dy`（单帧增量）去加拖动开始时记下的起始值，
+/// 增量不累积，所以手指划多远都只相当于最后一帧那几像素，
+/// 音量/亮度几乎不动，松手再划又从新值算——表现就是「上下滑没反应 /
+/// 跳一下」。正确做法：落点（drag down）时存下起始值、侧别和落点，
+/// 之后一律用**总位移**（当前位置 - 落点）算。
+class EmbyVerticalGestureSession {
+  const EmbyVerticalGestureSession({
+    required this.isVolume,
+    required this.startValue,
+    required this.startDy,
+  });
+
+  /// true=右侧音量，false=左侧亮度。落点时定死，拖动中不许换边。
+  final bool isVolume;
+
+  /// 落点那一刻的值：音量 0~100（baseVolume，不含增益），亮度 0~1。
+  final double startValue;
+
+  /// 落点的纵坐标（px）。
+  final double startDy;
+
+  /// 划满 [screenHeight] 的 60% 走完整个量程（[fullRange]：
+  /// 音量 100、亮度 1）。[currentDy] 是手指当前纵坐标，
+  /// 用总位移算，所以来回划严格可逆、不漂移。
+  double valueAt(double currentDy, double screenHeight, double fullRange) {
+    if (screenHeight <= 0 || fullRange <= 0) return startValue;
+    final totalDy = currentDy - startDy;
+    final next = startValue - totalDy / (screenHeight * 0.6) * fullRange;
+    return next.clamp(0.0, fullRange);
+  }
+}
+
+/// 一帧采样统计（黑屏判定用）。
+class EmbyFrameLumaStats {
+  const EmbyFrameLumaStats({
+    required this.meanLuma,
+    required this.brightRatio,
+    required this.sampleCount,
+  });
+
+  /// 采样点平均亮度 0~255。
+  final double meanLuma;
+
+  /// 亮度 > 16 的采样点占比 0~1。
+  final double brightRatio;
+
+  final int sampleCount;
+
+  /// 是否判黑。阈值极低防暗场误报：夜戏/暗场平均亮度也远高于 2，
+  /// 只有解码出不来帧的那种纯黑才同时满足平均 <=2 且几乎没有亮点。
+  bool get isBlack => sampleCount > 0 && meanLuma <= 2 && brightRatio <= 0.001;
+}
+
+/// 对 RGBA 像素缓冲稀疏采样算亮度统计（纯函数，可单测）。
+///
+/// 只采画面中部（横 20%~80%、纵 20%~80%）的网格点：避开信箱黑边和
+/// 台标/水印角落，84 个点足够判黑，解码后的逐像素扫描没必要。
+/// [rgba] 是 `ImageByteFormat.rawRgba` 的字节，[width]/[height] 是像素尺寸。
+EmbyFrameLumaStats sampleFrameLuma(
+  List<int> rgba,
+  int width,
+  int height, {
+  int columns = 12,
+  int rows = 7,
+}) {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
+    return const EmbyFrameLumaStats(
+      meanLuma: 0,
+      brightRatio: 0,
+      sampleCount: 0,
+    );
+  }
+  var sum = 0.0;
+  var bright = 0;
+  var count = 0;
+  for (var row = 0; row < rows; row++) {
+    final y = (height * (0.2 + 0.6 * (rows == 1 ? 0.5 : row / (rows - 1))))
+        .floor()
+        .clamp(0, height - 1);
+    for (var col = 0; col < columns; col++) {
+      final x =
+          (width * (0.2 + 0.6 * (columns == 1 ? 0.5 : col / (columns - 1))))
+              .floor()
+              .clamp(0, width - 1);
+      final i = (y * width + x) * 4;
+      // Rec.601 亮度，足够判黑。
+      final luma = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+      sum += luma;
+      if (luma > 16) bright++;
+      count++;
+    }
+  }
+  return EmbyFrameLumaStats(
+    meanLuma: count == 0 ? 0 : sum / count,
+    brightRatio: count == 0 ? 0 : bright / count,
+    sampleCount: count,
+  );
 }

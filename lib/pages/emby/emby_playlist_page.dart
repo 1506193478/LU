@@ -6,6 +6,7 @@ import 'package:XL/pages/emby/emby_lu_play.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/services/emby/lu_media_vault.dart';
 import 'package:XL/services/emby/emby_watch_log.dart';
 
 /// 「Emby 设置 → Emby 观看记录」：在 Emby 播放器里真正播过的影片记录。
@@ -34,14 +35,20 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
   }
 
   Future<void> _open(EmbyWatchRecord record) async {
-    // 本地直链：直接重开。
+    // 本地直链：直接重开。观看记录里不存凭据，WebDAV 地址重播时
+    // 按 host 从资源库服务器回填账号密码。
     if (record.source.isNotEmpty) {
-      luPlay(context, title: record.title, url: record.source);
+      luPlay(
+        context,
+        title: record.title,
+        url: _withVaultCredentials(record.source),
+      );
       return;
     }
-    final server = EmbyService.instance.servers
-        .cast<EmbyServer?>()
-        .firstWhere((s) => s?.id == record.serverId, orElse: () => null);
+    final server = EmbyService.instance.servers.cast<EmbyServer?>().firstWhere(
+      (s) => s?.id == record.serverId,
+      orElse: () => null,
+    );
     if (server == null) {
       _toast('这台服务器已经不在列表里了');
       return;
@@ -61,6 +68,27 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
         ],
       ),
     );
+  }
+
+  String _withVaultCredentials(String source) {
+    final uri = Uri.tryParse(source);
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return source;
+    }
+    for (final server in LuMediaVault.instance.servers) {
+      if (!server.isWebdav || server.user.isEmpty) continue;
+      final base = Uri.tryParse(server.baseUrl);
+      if (base == null || base.host.toLowerCase() != uri.host.toLowerCase()) {
+        continue;
+      }
+      if (base.hasPort && uri.hasPort && base.port != uri.port) continue;
+      return LuWebDavClient(
+        baseUrl: server.baseUrl,
+        user: server.user,
+        password: server.password,
+      ).playableUrl(WebDavEntry(name: '', href: uri.path, isDirectory: false));
+    }
+    return source;
   }
 
   void _toast(String message) {
@@ -150,8 +178,9 @@ class _EmbyPlaylistPageState extends State<EmbyPlaylistPage> {
                         child: LinearProgressIndicator(
                           value: r.progress <= 0 ? null : r.progress,
                           minHeight: 3,
-                          backgroundColor:
-                              dark ? Colors.white12 : LuColors.cardRaised(context),
+                          backgroundColor: dark
+                              ? Colors.white12
+                              : LuColors.cardRaised(context),
                           valueColor: const AlwaysStoppedAnimation(
                             Color(0xFF3A5680),
                           ),

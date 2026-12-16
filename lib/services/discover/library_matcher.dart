@@ -19,6 +19,9 @@ class LibraryMatcher {
   List<EmbyItem> _items = const [];
   EmbyServer? _server;
   DateTime? _loadedAt;
+
+  /// 缓存属于哪台服务器：切服后旧索引不许继续用。
+  String? _loadedServerId;
   Future<void>? _loading;
 
   EmbyServer? get server => _server;
@@ -33,8 +36,11 @@ class LibraryMatcher {
   /// 拉当前服务器的电影+剧集索引（只拉一次，30 分钟内复用）。
   /// 没配服务器 / 拉失败时静默降级为「无库」，发现页照常浏览。
   Future<void> ensureLoaded({bool force = false}) async {
+    await EmbyService.instance.load();
+    final activeId = EmbyService.instance.activeServer?.id;
     final fresh =
         _loadedAt != null &&
+        _loadedServerId == activeId &&
         DateTime.now().difference(_loadedAt!) < const Duration(minutes: 30);
     if (!force && fresh) return;
     if (_loading != null) return _loading;
@@ -54,11 +60,14 @@ class LibraryMatcher {
       if (server == null || client == null) {
         _items = const [];
         _server = null;
-        _loadedAt = DateTime.now();
+        // 没服务器不记新鲜：加了服务器后下次立刻重试。
+        _loadedAt = null;
+        _loadedServerId = null;
         return;
       }
       final libraries = await client.fetchLibraries(server.userId);
       final all = <EmbyItem>[];
+      var failures = 0;
       for (final library in libraries) {
         if (library.collectionType != 'movies' &&
             library.collectionType != 'tvshows' &&
@@ -73,6 +82,7 @@ class LibraryMatcher {
             ),
           );
         } catch (e) {
+          failures++;
           KazumiLogger().w(
             'Discover: library ${library.name} load failed',
             error: e,
@@ -81,10 +91,14 @@ class LibraryMatcher {
       }
       _items = all;
       _server = server;
-      _loadedAt = DateTime.now();
+      _loadedServerId = server.id;
+      // 有库拉失败不记新鲜，下次进发现页重试补齐。
+      _loadedAt = failures == 0 ? DateTime.now() : null;
     } catch (e) {
       KazumiLogger().w('Discover: library index load failed', error: e);
-      _loadedAt = DateTime.now();
+      // 失败不记新鲜，否则 30 分钟内都当「无库」。
+      _loadedAt = null;
+      _loadedServerId = null;
     }
   }
 

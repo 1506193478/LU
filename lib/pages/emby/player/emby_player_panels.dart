@@ -37,6 +37,7 @@ Color get _inkTertiary =>
     _panelLight ? LuSurfacePalette.lightInk3 : const Color(0xFF6E6E78);
 Color get _accent =>
     _panelLight ? const Color(0xFF0B0B0F) : const Color(0xFFFFFFFF);
+
 /// 面板材质跟随双材质开关：液态玻璃开 = 半透明 + 高光描边，
 /// 关 = 优化实色 + 发丝描边 + 投影。版式不变，只换材质。
 bool get _glassOn => LuLiquidGlass.state.value.enabled;
@@ -46,8 +47,9 @@ Color _sheetMaterial(Color base) =>
 
 ShapeBorder _sheetShape(double radius, {bool topOnly = false}) {
   final side = BorderSide(
-    color: (_panelLight ? Colors.black : Colors.white)
-        .withValues(alpha: _glassOn ? 0.16 : 0.08),
+    color: (_panelLight ? Colors.black : Colors.white).withValues(
+      alpha: _glassOn ? 0.16 : 0.08,
+    ),
     width: 0.5,
   );
   return RoundedRectangleBorder(
@@ -120,10 +122,7 @@ Future<T?> showEmbyPlayerSheet<T>(
         Flexible(
           child: scrollable
               ? SingleChildScrollView(
-                  padding: EdgeInsets.only(
-                    bottom: wide ? 20 : 12,
-                    top: 4,
-                  ),
+                  padding: EdgeInsets.only(bottom: wide ? 20 : 12, top: 4),
                   child: builder(ctx),
                 )
               : builder(ctx),
@@ -162,8 +161,7 @@ Future<T?> showEmbyPlayerSheet<T>(
 
   // 横屏：贴在画面右侧的浮层，右上角有关闭按钮，点空白处收起。
   if (landscape) {
-    final double maxHeight =
-        (size.height - 54 - 92).clamp(240.0, size.height);
+    final double maxHeight = (size.height - 54 - 92).clamp(240.0, size.height);
     return showDialog<T>(
       context: context,
       barrierColor: const Color(0x55000000),
@@ -314,8 +312,7 @@ class _PanelRow extends StatelessWidget {
                     style: TextStyle(
                       color: fg,
                       fontSize: 14.5,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
@@ -324,10 +321,7 @@ class _PanelRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _inkTertiary,
-                        fontSize: 11.5,
-                      ),
+                      style: TextStyle(color: _inkTertiary, fontSize: 11.5),
                     ),
                   ],
                 ],
@@ -338,8 +332,7 @@ class _PanelRow extends StatelessWidget {
               Icon(Icons.check_rounded, size: 18, color: _accent),
             ] else if (onTap != null) ...[
               const SizedBox(width: 8),
-              Icon(Icons.chevron_right_rounded,
-                  size: 18, color: _inkTertiary),
+              Icon(Icons.chevron_right_rounded, size: 18, color: _inkTertiary),
             ],
           ],
         ),
@@ -426,10 +419,7 @@ class _StepperRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: _ink, fontSize: 14),
-            ),
+            child: Text(label, style: TextStyle(color: _ink, fontSize: 14)),
           ),
           RexPressable(
             onTap: onMinus,
@@ -643,8 +633,7 @@ class _EpisodeRow extends StatelessWidget {
                     style: TextStyle(
                       color: selected ? _accent : _ink,
                       fontSize: 14,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                   if (ratio > 0.01) ...[
@@ -678,7 +667,17 @@ class _EpisodeRow extends StatelessWidget {
 
 /// 倍速面板。Rex 是「自定义」滚动列表，0.5× 到 8.0×。
 const List<double> _speeds = <double>[
-  0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 8.0,
+  0.5,
+  0.75,
+  1.0,
+  1.25,
+  1.5,
+  1.75,
+  2.0,
+  2.5,
+  3.0,
+  4.0,
+  8.0,
 ];
 
 String embySpeedLabel(double value) {
@@ -720,11 +719,7 @@ Widget buildEmbyAudioPanel({
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _PanelRow(
-        title: '关闭音频',
-        selected: audioOff,
-        onTap: onDisableAudio,
-      ),
+      _PanelRow(title: '关闭音频', selected: audioOff, onTap: onDisableAudio),
       if (tracks.isEmpty)
         Padding(
           padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
@@ -800,7 +795,9 @@ Widget buildEmbyGainPanel({
       for (int i = 0; i < _gains.length; i++)
         _PanelRow(
           title: _gains[i] == 1.0 ? '关闭' : '${embyGainLabel(_gains[i])}×',
-          subtitle: _gains[i] == 1.0 ? '原声' : '放大 ${embyGainLabel(_gains[i])} 倍',
+          subtitle: _gains[i] == 1.0
+              ? '原声'
+              : '放大 ${embyGainLabel(_gains[i])} 倍',
           selected: i == index,
           onTap: () => onSelect(_gains[i]),
         ),
@@ -809,13 +806,13 @@ Widget buildEmbyGainPanel({
   );
 }
 
-/// 字幕面板（按演示视频）：主字幕 / 副字幕（各自展开选轨）+ 字幕搜索 +
-/// 本地导入 + 字幕设置 + 永久禁用。
-///
-/// 主/副字幕是就地展开的单选列表，选中项左侧打勾，跟视频里一致。
+/// 字幕面板：主字幕展开选轨 + 字幕搜索 + 本地导入 + 字幕设置 + 永久禁用。
+/// 副字幕不渲染，入口已撤（不留假功能）。
 Widget buildEmbySubtitlePanel({
   required List<SubtitleTrack> tracks,
   required SubtitleTrack? current,
+  // 副字幕不渲染（media_kit 一次只渲染一路），入口已撤；
+  // 参数保留兼容调用方，不再展示假入口。
   required SubtitleTrack? secondary,
   required ValueChanged<SubtitleTrack> onSelect,
   required ValueChanged<SubtitleTrack> onSelectSecondary,
@@ -824,103 +821,94 @@ Widget buildEmbySubtitlePanel({
   required VoidCallback onSearch,
   required VoidCallback onImport,
 }) {
-  return StatefulBuilder(
-    builder: (context, setState) {
-      var expanded = _SubtitleSection.primary;
-
-      Widget section(
-        String title, {
-        required _SubtitleSection which,
-        required SubtitleTrack? selected,
-        required ValueChanged<SubtitleTrack> onPick,
-        required bool withDisable,
-      }) {
-        final bool open = expanded == which;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _SubExpandRow(
-              title: title,
-              open: open,
-              onTap: () => setState(() {
-                expanded = open ? _SubtitleSection.none : which;
-              }),
-            ),
-            if (open) ...[
-              _SubOptionRow(
-                label: '禁用',
-                checked: selected == null || selected.id == 'no',
-                onTap: () => onPick(SubtitleTrack.no()),
-              ),
-              if (tracks.isEmpty)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(20, 10, 20, 6),
-                  child: Text(
-                    '这条视频没有内封字幕',
-                    style: TextStyle(color: _inkSecondary, fontSize: 12.5),
-                  ),
-                ),
-              for (final track in tracks)
-                _SubOptionRow(
-                  label: track.title?.trim().isNotEmpty == true
-                      ? track.title!.trim()
-                      : _languageName(track.language),
-                  // 视频里这一行只有名字，没有「简体中文 · SRT」这种副标题。
-                  checked: track.id == selected?.id && selected?.id != 'no',
-                  onTap: () => onPick(track),
-                ),
-            ],
-          ],
-        );
-      }
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          section(
-            '主字幕',
-            which: _SubtitleSection.primary,
-            selected: current,
-            onPick: onSelect,
-            withDisable: true,
-          ),
-          section(
-            '副字幕',
-            which: _SubtitleSection.secondary,
-            selected: secondary,
-            onPick: onSelectSecondary,
-            withDisable: true,
-          ),
-          // 分界：上面是选轨，下面是动作。视频里这两组之间有一条淡线。
-          Container(
-            height: 0.8,
-            margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-            color: _ink.withValues(alpha: 0.08),
-          ),
-          _PanelRow(
-            title: '字幕搜索',
-            onTap: onSearch,
-          ),
-          _PanelRow(
-            title: '本地导入',
-            onTap: onImport,
-          ),
-          _PanelRow(
-            title: '字幕设置',
-            onTap: onSettings,
-          ),
-          _PanelRow(
-            title: '永久禁用',
-            onTap: onDisableForever,
-          ),
-          const SizedBox(height: 8),
-        ],
-      );
-    },
+  return _EmbySubtitlePanel(
+    tracks: tracks,
+    current: current,
+    onSelect: onSelect,
+    onSettings: onSettings,
+    onDisableForever: onDisableForever,
+    onSearch: onSearch,
+    onImport: onImport,
   );
 }
 
-enum _SubtitleSection { none, primary, secondary }
+/// expanded 状态放在 State 里。旧版 `var expanded` 写在
+/// StatefulBuilder 的 builder 内，每次重建都重置回 primary，
+/// 点副字幕/收起永远不生效。
+class _EmbySubtitlePanel extends StatefulWidget {
+  const _EmbySubtitlePanel({
+    required this.tracks,
+    required this.current,
+    required this.onSelect,
+    required this.onSettings,
+    required this.onDisableForever,
+    required this.onSearch,
+    required this.onImport,
+  });
+
+  final List<SubtitleTrack> tracks;
+  final SubtitleTrack? current;
+  final ValueChanged<SubtitleTrack> onSelect;
+  final VoidCallback onSettings;
+  final VoidCallback onDisableForever;
+  final VoidCallback onSearch;
+  final VoidCallback onImport;
+
+  @override
+  State<_EmbySubtitlePanel> createState() => _EmbySubtitlePanelState();
+}
+
+class _EmbySubtitlePanelState extends State<_EmbySubtitlePanel> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.current;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SubExpandRow(
+          title: '主字幕',
+          open: _expanded,
+          onTap: () => setState(() => _expanded = !_expanded),
+        ),
+        if (_expanded) ...[
+          _SubOptionRow(
+            label: '禁用',
+            checked: selected == null || selected.id == 'no',
+            onTap: () => widget.onSelect(SubtitleTrack.no()),
+          ),
+          if (widget.tracks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+              child: Text(
+                '这条视频没有内封字幕',
+                style: TextStyle(color: _inkSecondary, fontSize: 12.5),
+              ),
+            ),
+          for (final track in widget.tracks)
+            _SubOptionRow(
+              label: track.title?.trim().isNotEmpty == true
+                  ? track.title!.trim()
+                  : _languageName(track.language),
+              checked: track.id == selected?.id && selected?.id != 'no',
+              onTap: () => widget.onSelect(track),
+            ),
+        ],
+        Container(
+          height: 0.8,
+          margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          color: _ink.withValues(alpha: 0.08),
+        ),
+        _PanelRow(title: '字幕搜索', onTap: widget.onSearch),
+        _PanelRow(title: '本地导入', onTap: widget.onImport),
+        _PanelRow(title: '字幕设置', onTap: widget.onSettings),
+        _PanelRow(title: '永久禁用', onTap: widget.onDisableForever),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
 
 /// 可展开的分组标题（视频里标题左边是向下箭头）。
 class _SubExpandRow extends StatelessWidget {
@@ -1011,8 +999,7 @@ class _SubOptionRow extends StatelessWidget {
                     style: TextStyle(
                       color: _ink,
                       fontSize: 14.5,
-                      fontWeight:
-                          checked ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: checked ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -1046,35 +1033,48 @@ Widget buildEmbySubtitleSettingsPanel({
         ),
       _StepperRow(
         label: '延迟显示',
-        value: '${settings.delay >= 0 ? '+' : ''}${settings.delay.toStringAsFixed(1)}s',
-        onMinus: () => onChanged(settings.copyWith(
-            delay: (settings.delay - 0.5).clamp(-10, 10))),
+        value:
+            '${settings.delay >= 0 ? '+' : ''}${settings.delay.toStringAsFixed(1)}s',
+        onMinus: () => onChanged(
+          settings.copyWith(delay: (settings.delay - 0.5).clamp(-10, 10)),
+        ),
         onPlus: () => onChanged(
-            settings.copyWith(delay: (settings.delay + 0.5).clamp(-10, 10))),
+          settings.copyWith(delay: (settings.delay + 0.5).clamp(-10, 10)),
+        ),
       ),
       _StepperRow(
         label: '垂直偏移',
         value: '${settings.verticalOffset.round()}',
-        onMinus: () => onChanged(settings.copyWith(
-            verticalOffset: (settings.verticalOffset - 5).clamp(0, 100))),
-        onPlus: () => onChanged(settings.copyWith(
-            verticalOffset: (settings.verticalOffset + 5).clamp(0, 100))),
+        onMinus: () => onChanged(
+          settings.copyWith(
+            verticalOffset: (settings.verticalOffset - 5).clamp(0, 100),
+          ),
+        ),
+        onPlus: () => onChanged(
+          settings.copyWith(
+            verticalOffset: (settings.verticalOffset + 5).clamp(0, 100),
+          ),
+        ),
       ),
       _StepperRow(
         label: '大小缩放',
         value: '${settings.scale.toStringAsFixed(2)}×',
         onMinus: () => onChanged(
-            settings.copyWith(scale: (settings.scale - 0.1).clamp(0.5, 2))),
+          settings.copyWith(scale: (settings.scale - 0.1).clamp(0.5, 2)),
+        ),
         onPlus: () => onChanged(
-            settings.copyWith(scale: (settings.scale + 0.1).clamp(0.5, 2))),
+          settings.copyWith(scale: (settings.scale + 0.1).clamp(0.5, 2)),
+        ),
       ),
       _StepperRow(
         label: '不透明度',
         value: '${(settings.opacity * 100).round()}%',
-        onMinus: () => onChanged(settings.copyWith(
-            opacity: (settings.opacity - 0.1).clamp(0.1, 1))),
+        onMinus: () => onChanged(
+          settings.copyWith(opacity: (settings.opacity - 0.1).clamp(0.1, 1)),
+        ),
         onPlus: () => onChanged(
-            settings.copyWith(opacity: (settings.opacity + 0.1).clamp(0.1, 1))),
+          settings.copyWith(opacity: (settings.opacity + 0.1).clamp(0.1, 1)),
+        ),
       ),
       if (onReset != null) ...[
         Container(
@@ -1181,7 +1181,8 @@ Widget buildEmbyPlaybackModePanel({
   );
 }
 
-/// 片头片尾面板。
+/// 片头片尾面板。开关状态放 State 里：旧版直接读构造参数，
+/// 点了之后面板内部不刷新，显示还是旧状态。
 Widget buildEmbyIntroOutroPanel({
   required bool introSkip,
   required bool outroSkip,
@@ -1189,29 +1190,70 @@ Widget buildEmbyIntroOutroPanel({
   required ValueChanged<bool> onIntroChanged,
   required ValueChanged<bool> onOutroChanged,
 }) {
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _PanelRow(
-        icon: Icons.bookmark_outline_rounded,
-        title: '标记当前进度为片尾',
-        onTap: onMarkOutro,
-      ),
-      _PanelRow(
-        icon: Icons.skip_next_rounded,
-        title: '自动跳过片头',
-        subtitle: introSkip ? '已开启' : '关闭',
-        onTap: () => onIntroChanged(!introSkip),
-      ),
-      _PanelRow(
-        icon: Icons.skip_next_rounded,
-        title: '自动跳过片尾',
-        subtitle: outroSkip ? '已开启' : '关闭',
-        onTap: () => onOutroChanged(!outroSkip),
-      ),
-      const SizedBox(height: 8),
-    ],
+  return _EmbyIntroOutroPanel(
+    introSkip: introSkip,
+    outroSkip: outroSkip,
+    onMarkOutro: onMarkOutro,
+    onIntroChanged: onIntroChanged,
+    onOutroChanged: onOutroChanged,
   );
+}
+
+class _EmbyIntroOutroPanel extends StatefulWidget {
+  const _EmbyIntroOutroPanel({
+    required this.introSkip,
+    required this.outroSkip,
+    required this.onMarkOutro,
+    required this.onIntroChanged,
+    required this.onOutroChanged,
+  });
+
+  final bool introSkip;
+  final bool outroSkip;
+  final VoidCallback onMarkOutro;
+  final ValueChanged<bool> onIntroChanged;
+  final ValueChanged<bool> onOutroChanged;
+
+  @override
+  State<_EmbyIntroOutroPanel> createState() => _EmbyIntroOutroPanelState();
+}
+
+class _EmbyIntroOutroPanelState extends State<_EmbyIntroOutroPanel> {
+  late bool _introSkip = widget.introSkip;
+  late bool _outroSkip = widget.outroSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PanelRow(
+          icon: Icons.bookmark_outline_rounded,
+          title: '标记当前进度为片尾',
+          onTap: widget.onMarkOutro,
+        ),
+        _PanelRow(
+          icon: Icons.skip_next_rounded,
+          title: '自动跳过片头',
+          subtitle: _introSkip ? '已开启' : '关闭',
+          onTap: () {
+            setState(() => _introSkip = !_introSkip);
+            widget.onIntroChanged(_introSkip);
+          },
+        ),
+        _PanelRow(
+          icon: Icons.skip_next_rounded,
+          title: '自动跳过片尾',
+          subtitle: _outroSkip ? '已开启' : '关闭',
+          onTap: () {
+            setState(() => _outroSkip = !_outroSkip);
+            widget.onOutroChanged(_outroSkip);
+          },
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
 }
 
 /// 定时关闭面板。
@@ -1231,7 +1273,9 @@ Widget buildEmbySleepPanel({
   required int current,
   required ValueChanged<int> onSelect,
 }) {
-  final index = _sleepOptions.indexOf(current).clamp(0, _sleepOptions.length - 1);
+  final index = _sleepOptions
+      .indexOf(current)
+      .clamp(0, _sleepOptions.length - 1);
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -1268,7 +1312,8 @@ Widget buildEmbyChapterPanel({
         _PanelRow(
           title: c.name,
           subtitle: _fmtDuration(c.start),
-          selected: current >= c.start &&
+          selected:
+              current >= c.start &&
               (chapters.last == c || current < _nextChapterStart(chapters, c)),
           onTap: () => onSelect(c.start),
         ),
@@ -1332,11 +1377,7 @@ Widget buildEmbyInfoPanel({
               Expanded(
                 child: SelectableText(
                   value,
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 12.5,
-                    height: 1.4,
-                  ),
+                  style: TextStyle(color: _ink, fontSize: 12.5, height: 1.4),
                 ),
               ),
             ],

@@ -176,7 +176,10 @@ class _ServerSheetState extends State<_ServerSheet> {
     _reminderDays = e?.unplayedReminderDays ?? 0;
     // 编辑时端口（含空=无端口）都是用户已定的，自动探测不许再注入。
     _portTouched = editing || (e?.port ?? 0) > 0;
-    if (widget.existing == null && widget.existingEmbyServer == null) {
+    // 扫码 prefill 已填好字段，剪贴板自动导入不许覆盖它。
+    if (widget.existing == null &&
+        widget.existingEmbyServer == null &&
+        widget.prefill == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_importClipboard(auto: true));
       });
@@ -333,6 +336,8 @@ class _ServerSheetState extends State<_ServerSheet> {
 
   Future<void> _detectPortAndLatency() async {
     final host = _host.text.trim();
+    final pathSnapshot = _path.text.trim();
+    final httpsSnapshot = _https;
     if (host.isEmpty || !_isEmbyLike || _probing) return;
     setState(() {
       _probing = true;
@@ -347,11 +352,18 @@ class _ServerSheetState extends State<_ServerSheet> {
       }
       final detected = await detectServerEndpoint(
         host: host,
-        path: _path.text.trim(),
-        preferHttps: _https,
+        path: pathSnapshot,
+        preferHttps: httpsSnapshot,
         allowBadCertificate: _allowBadCertificate,
       );
       if (!mounted) return;
+      // 探测期间用户改了 host/path/https：结果是旧地址的，丢弃，
+      // 不能把旧探测的端口/https 写进新地址。
+      if (_host.text.trim() != host ||
+          _path.text.trim() != pathSnapshot ||
+          _https != httpsSnapshot) {
+        return;
+      }
       if (detected == null) {
         setState(() => _latencyLabel = '未识别到可用端口');
         return;
@@ -388,6 +400,8 @@ class _ServerSheetState extends State<_ServerSheet> {
         measureServerLatency(url, allowBadCertificate: _allowBadCertificate),
     ]);
     if (!mounted) return;
+    // 测延迟期间 host 变了，旧结果不许覆盖新地址的标签。
+    if (_host.text.trim() != host) return;
     final main = results.first;
     final reachable = results.where((r) => r.reachable).toList()
       ..sort(
@@ -432,6 +446,24 @@ class _ServerSheetState extends State<_ServerSheet> {
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
+    // SMB/FTP 暂不支持直连、Plex 手动填主机也不会真的连上：
+    // 明确阻止假保存，不留一个点开只能报错的死条目。入口保留（设计稿），
+    // 但保存时说清楚。Plex 请走上方浏览器授权；已授权的 Plex 编辑可保存。
+    if (_type == 'smb' || _type == 'ftp') {
+      setState(() {
+        _failed = true;
+        _message =
+            '${_title} 暂不支持直连，保存了也打不开。请在 NAS/服务器上开启 WebDAV 后用 WebDAV 添加。';
+      });
+      return;
+    }
+    if (_type == 'plex' && widget.existing == null) {
+      setState(() {
+        _failed = true;
+        _message = 'Plex 手动填主机无法登录，请用上方「浏览器授权登录 Plex」。';
+      });
+      return;
+    }
     final host = _host.text.trim();
     if (host.isEmpty) {
       setState(() {
@@ -948,15 +980,19 @@ class _ServerSheetState extends State<_ServerSheet> {
                                 child: const Text('取消授权'),
                               ),
                           ],
-                          if (_type == 'feiniu' ||
-                              _type == 'webdav' ||
-                              _type == 'smb' ||
-                              _type == 'ftp')
+                          if (_type == 'feiniu' || _type == 'webdav')
                             SheetHint(
                               dark: dark,
                               text:
                                   '这类服务没有 OAuth 授权网站，使用下方账号密码连接；'
-                                  '保存时会校验连通性（Emby/Jellyfin 类）或保存配置。',
+                                  '保存时会校验连通性，连不上不入库。',
+                            ),
+                          if (_type == 'smb' || _type == 'ftp')
+                            SheetHint(
+                              dark: dark,
+                              text:
+                                  '$_title 暂不支持直连：这里填了也保存不了、打不开。'
+                                  '请在 NAS/服务器上开启 WebDAV，改用 WebDAV 添加。',
                             ),
                           SheetFieldRow(
                             dark: dark,

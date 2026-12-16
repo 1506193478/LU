@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -7,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
+import 'package:XL/pages/emby/player/emby_scrub_math.dart';
 import 'package:XL/pages/player/controller/player_debug_controller.dart';
 import 'package:XL/pages/player/controller/player_playback_controller.dart';
 import 'package:XL/request/clients/emby_client.dart';
@@ -110,16 +113,57 @@ class EmbyPlayerController extends ChangeNotifier {
   /// 换集后旧条目的结果不许写进新条目。
   int _openSerial = 0;
 
-  /// 首帧是否已经出来。出来之前界面盖着 backdrop + 缓冲指示，
-  /// 直连地址在首帧前报错也靠它判断要不要回落转码。
-  bool hasVideoFrame = false;
+  /// 真正看见画面了（screenshot 采样非黑确认）。width 有值只说明
+  /// 解码器报了尺寸，有声无画黑屏时 width 照样有——旧版拿 width 当
+  /// 首帧成功，黑屏就被当成播好了，回退链也再不触发。出来之前界面
+  /// 盖着 backdrop，报错也靠它判断要不要走回退链。
+  bool hasVisibleFrame = false;
+
+  /// 兼容旧名字，语义已是「看见画面」。
+  bool get hasVideoFrame => hasVisibleFrame;
+
+  /// mpv 实际在用的解码器（hwdec-current 读回）。null=还没读到，
+  /// 标签显示「—」，不拿偏好值假报。
+  String? actualHwdec;
+
+  // 黑屏检测：position 推进且非缓冲/暂停时稀疏采样 screenshot 判黑。
+  Timer? _blackCheckTimer;
+  bool _blackCheckInFlight = false;
+  int _blackStreak = 0;
+  Duration? _firstBlackPosition;
+  Duration? _lastSampledPosition;
+  int _screenshotFailures = 0;
+  DateTime? _blackCheckStartedAt;
+
+  /// 黑屏回退阶梯进度：0=还没回退，1=已试同 URL 软解，2=已试强制转码。
+  int _blackStage = 0;
+
+  /// 当前这条流的视频轨信息（起播日志用），回退同 URL 时沿用。
+  EmbyMediaStream? _videoStream;
+
+  /// 当前尝试的标签（server-direct / black-soft / …），日志用。
+  String _attemptLabel = '';
+
+  /// 面板打开计数：>0 时控件不自动隐藏。
+  int _panelOpenCount = 0;
+  bool get panelOpen => _panelOpenCount > 0;
+
+  /// 换集后新引擎要重新应用的倍速（rate 流的初始事件不许把它冲掉）。
+  double _desiredSpeed = 1;
+  DateTime? _rateGuardUntil;
+
+  bool _introSkipped = false;
+  bool _restartingLoop = false;
+
+  /// 字幕搜索在飞请求（防重复请求），key=itemId|language。
+  final Map<String, Future<List<EmbyRemoteSubtitle>>> _subtitleSearchInFlight =
+      {};
 
   /// 回退候选队列：首选失败后逐条试（直连→转码），试完再逐条换线。
   List<EmbyStreamAttempt> _fallbacks = [];
   bool _fallbackInProgress = false;
   String? _playSessionId;
   Timer? _firstFrameWatchdog;
-  DateTime? _engineOpenedAt;
 
   /// 已经为哪一集预热过下一集的 PlaybackInfo（片尾触发防重复）。
   int _prewarmedNextForIndex = -1;
@@ -265,9 +309,13 @@ class EmbyPlayerController extends ChangeNotifier {
   /// 当前条目的章节（Emby 提供时才有）。
   List<EmbyChapter> chapters = const [];
 
-  /// 解码方式。media_kit 在移动端会走硬解，桌面端视平台而定，
-  /// 这里只按平台给一个大致标签，不假装精确。
-  String get decodeLabel => decodeMode.label;
+  /// 解码标签读真实 hwdec-current；读不到显示「—」，不假报。
+  String get decodeLabel {
+    final actual = actualHwdec;
+    if (actual == null || actual.isEmpty) return '—';
+    if (actual == 'no') return EmbyDecodeMode.soft.label;
+    return '硬解码 ($actual)';
+  }
 
   /// 形如 `1920×1080`，拿不到时返回空串。
   String get resolutionLabel =>
@@ -349,6 +397,16 @@ class EmbyPlayerController extends ChangeNotifier {
     bool forceTranscode = false,
     bool keepLineRotate = false,
     EmbyStreamAttempt? attempt,
+
+    /// 保进度重开（解码切换 / 黑屏回退）：从这个位置起播，
+    /// 不用条目的续播点。
+    Duration? startAtOverride,
+
+    /// 一次性 hwdec 指定（软解回退传 'no'，解码面板传映射值）。
+    String? hwdecOverride,
+
+    /// 黑屏回退阶梯进度，普通起播/换集为 0。
+    int blackStage = 0,
   }) async {
     if (_disposed) return;
     final item = launch.episodes[target];
@@ -367,14 +425,31 @@ class EmbyPlayerController extends ChangeNotifier {
       _fallbacks = [];
     }
     _prewarmedNextForIndex = -1;
-    hasVideoFrame = false;
+    hasVisibleFrame = false;
+    actualHwdec = null;
+    // 清掉上一条的尺寸残值：不然新集还没出帧，分辨率标签先显示旧集的。
+    videoWidth = 0;
+    videoHeight = 0;
+    _blackStage = blackStage;
+    _blackStreak = 0;
+    _firstBlackPosition = null;
+    _lastSampledPosition = null;
+    _screenshotFailures = 0;
+    _blackCheckTimer?.cancel();
+    _introSkipped = false;
+    _outroSkipped = false;
+    _restartingLoop = false;
+    if (attempt == null && !forceTranscode) {
+      _videoStream = null;
+      _attemptLabel = '';
+    }
     error = '';
     loading = true;
     completed = false;
     // 先把续播位置和总时长摆上界面：引擎还没起来，进度条/时间也已经是
     // 对的，不会出现「先显示 0:00 再跳到续播点」。真正的续播靠下面
     // Media(start:) 在首帧前定位，不靠起播后再 seek。
-    position = item.resumePosition ?? Duration.zero;
+    position = startAtOverride ?? item.resumePosition ?? Duration.zero;
     duration = item.runTime ?? Duration.zero;
     buffer = Duration.zero;
     _startupWatch = Stopwatch()..start();
@@ -407,7 +482,9 @@ class EmbyPlayerController extends ChangeNotifier {
                 : null,
             startTimeTicks: launch.isLive
                 ? null
-                : (item.resumePosition?.inMicroseconds ?? 0) * 10,
+                : ((startAtOverride ?? item.resumePosition)?.inMicroseconds ??
+                          0) *
+                      10,
           );
     // 换集前先停掉旧引擎，避免两个 Player 抢同一个音频输出。
     await _teardownPlayer(
@@ -440,6 +517,7 @@ class EmbyPlayerController extends ChangeNotifier {
         _isHls = true;
         isHls = true;
         streamModeLabel = '直播';
+        _attemptLabel = 'live';
         chapters = const [];
         embySubtitleTracks = const [];
         embySubtitleStreams = const [];
@@ -470,11 +548,13 @@ class EmbyPlayerController extends ChangeNotifier {
       embySubtitleStreams = const [];
       importedSubtitleTracks = const [];
       streamModeLabel = '本地文件';
+      _attemptLabel = 'direct-url';
     } else if (attempt != null) {
       // 回退候选：不重新协商，直接试下一条地址；媒体源/字幕信息沿用上一轮。
       _url = attempt.url;
       _isHls = attempt.hls;
       isHls = attempt.hls;
+      _attemptLabel = attempt.label;
       streamModeLabel = attempt.hls ? '服务器转码' : '原盘直连';
       KazumiLogger().w(
         '[Emby秒播] fallback attempt ${attempt.label} '
@@ -503,6 +583,8 @@ class EmbyPlayerController extends ChangeNotifier {
       _playSessionId = resolution.playSessionId;
       _fallbacks = [...resolution.fallbacks];
       streamModeLabel = resolution.modeLabel;
+      _attemptLabel = forceTranscode ? 'force-transcode' : 'negotiated';
+      _videoStream = resolution.mediaSource?.videoStream;
 
       // 字幕轨要从 `MediaStreams` 里翻。极少数服务端的 PlaybackInfo 只回
       // 媒体源的壳、不带 MediaStreams，那种情况下字幕面板会是空的——看起来
@@ -532,8 +614,10 @@ class EmbyPlayerController extends ChangeNotifier {
       importedSubtitleTracks = const [];
     }
 
-    // 服务端记着上次看到哪，直接接着播。
-    final startAt = launch.isLive ? 0 : (item.resumePosition?.inSeconds ?? 0);
+    // 服务端记着上次看到哪，直接接着播；保进度重开用 override。
+    final startAt = launch.isLive
+        ? 0
+        : (startAtOverride?.inSeconds ?? item.resumePosition?.inSeconds ?? 0);
 
     Player? player;
     try {
@@ -547,6 +631,7 @@ class EmbyPlayerController extends ChangeNotifier {
             ? VideoSourceFormat.hls
             : VideoSourceFormat.auto,
         allowBadCertificate: _client.allowBadCertificate,
+        hwdecOverride: hwdecOverride,
       );
     } catch (e) {
       KazumiLogger().w('Emby: createVideoController failed', error: e);
@@ -554,7 +639,6 @@ class EmbyPlayerController extends ChangeNotifier {
       _maybeFallback('播放器初始化失败：$e');
       return;
     }
-    _engineOpenedAt = DateTime.now();
     _armFirstFrameWatchdog(serial);
     if (_disposed || serial != _openSerial) return;
     KazumiLogger().i(
@@ -568,8 +652,17 @@ class EmbyPlayerController extends ChangeNotifier {
       return;
     }
 
+    _logEngineOpen();
     _attachStreams(player);
+    // 换集/重开后把用户设的倍速、音量、增益重新应用到新 player：
+    // 新引擎默认 1× / 100，不应用就表现为「换集倍速音量被重置」。
+    _desiredSpeed = speed;
+    _rateGuardUntil = DateTime.now().add(const Duration(seconds: 2));
+    if ((speed - 1).abs() > 0.001) unawaited(player.setRate(speed));
+    unawaited(_applyVolume());
     _applySubtitleSettings();
+    _armBlackCheck(serial);
+    unawaited(_refreshActualHwdec(serial));
     _applyStartupMpvProperties(player);
     loading = false;
     _notify();
@@ -587,6 +680,231 @@ class EmbyPlayerController extends ChangeNotifier {
     _scheduleHideControls();
   }
 
+  /// 起播日志（脱敏：不打 URL/token，只打编码规格与尝试信息）。
+  /// 黑屏排查靠这一行：codec/profile/bitDepth/range + attempt + hwdec。
+  void _logEngineOpen() {
+    String clean(String? v) =>
+        (v ?? '').replaceAll(RegExp(r'[^A-Za-z0-9 ._\-]'), '').trim();
+    final v = _videoStream;
+    KazumiLogger().i(
+      '[Emby秒播] engine open attempt=$_attemptLabel '
+      'hwdec=${playback.effectiveHwdec} blackStage=$_blackStage '
+      'codec=${clean(v?.codec)} profile=${clean(v?.profile)} '
+      'bitDepth=${v?.bitDepth ?? '-'} '
+      'range=${clean(v?.videoRangeType)}/${clean(v?.videoRange)} '
+      'srcRes=${v?.width ?? '-'}x${v?.height ?? '-'} hls=$_isHls',
+    );
+  }
+
+  /// 读回真实 hwdec-current（起播后解码器要过一会儿才定下来，重试几次）。
+  Future<void> _refreshActualHwdec(int serial) async {
+    for (final delay in const [
+      Duration(milliseconds: 400),
+      Duration(milliseconds: 1200),
+      Duration(seconds: 3),
+    ]) {
+      await Future<void>.delayed(delay);
+      if (_disposed || serial != _openSerial) return;
+      final value = await playback.currentHwdec();
+      if (_disposed || serial != _openSerial) return;
+      if (value != null) {
+        if (actualHwdec != value) {
+          actualHwdec = value;
+          _notify();
+        }
+        return;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ 黑屏检测
+
+  /// 稀疏采样判黑：每 1.1 秒一次，只在 playing、非缓冲、position
+  /// 确实在推进时采。连续 3 次全黑且 position 推进 >=3 秒判黑屏，
+  /// 走阶梯回退。采到非黑帧即确认 hasVisibleFrame 并停检。
+  void _armBlackCheck(int serial) {
+    _blackCheckTimer?.cancel();
+    _blackCheckStartedAt = DateTime.now();
+    _blackCheckTimer = Timer.periodic(
+      const Duration(milliseconds: 1100),
+      (_) => unawaited(_blackCheckTick(serial)),
+    );
+  }
+
+  Future<void> _blackCheckTick(int serial) async {
+    if (_disposed || serial != _openSerial || hasVisibleFrame) {
+      _blackCheckTimer?.cancel();
+      return;
+    }
+    if (_blackCheckInFlight || _fallbackInProgress) return;
+    // 没尺寸说明还没解出视频轨（或纯音频），不判黑。
+    if (videoWidth <= 0 || videoHeight <= 0) return;
+    if (!playing || buffering || completed) return;
+    final pos = position;
+    final last = _lastSampledPosition;
+    _lastSampledPosition = pos;
+    // position 没推进（暂停/卡住）不采样，避免拿同一帧重复判黑。
+    if (last != null && pos <= last) return;
+    // 检了 60 秒还没结论（采样一直失败/时黑时不黑）：别无限检下去，
+    // 按可见处理，错误回退门控也随之关闭。
+    final startedAt = _blackCheckStartedAt;
+    if (startedAt != null &&
+        DateTime.now().difference(startedAt) > const Duration(seconds: 60)) {
+      _confirmVisibleFrame('black-check timeout, assume visible');
+      return;
+    }
+    _blackCheckInFlight = true;
+    try {
+      final png = await playback.screenshotPng();
+      if (_disposed || serial != _openSerial || hasVisibleFrame) return;
+      if (png == null || png.isEmpty) {
+        _screenshotFailures++;
+        if (_screenshotFailures >= 5) {
+          _confirmVisibleFrame('screenshot unavailable, assume visible');
+        }
+        return;
+      }
+      final stats = await _samplePngLuma(png);
+      if (_disposed || serial != _openSerial || hasVisibleFrame) return;
+      if (stats == null || stats.sampleCount == 0) {
+        _screenshotFailures++;
+        if (_screenshotFailures >= 5) {
+          _confirmVisibleFrame('screenshot undecodable, assume visible');
+        }
+        return;
+      }
+      _screenshotFailures = 0;
+      if (!stats.isBlack) {
+        _confirmVisibleFrame(
+          'meanLuma=${stats.meanLuma.toStringAsFixed(1)} '
+          'bright=${stats.brightRatio.toStringAsFixed(3)}',
+        );
+        return;
+      }
+      _blackStreak++;
+      _firstBlackPosition ??= pos;
+      final advanced = pos - _firstBlackPosition!;
+      KazumiLogger().w(
+        '[Emby黑屏] black sample streak=$_blackStreak '
+        'meanLuma=${stats.meanLuma.toStringAsFixed(2)} '
+        'advanced=${advanced.inMilliseconds}ms pos=${pos.inSeconds}s',
+      );
+      if (_blackStreak >= 3 && advanced >= const Duration(seconds: 3)) {
+        _blackCheckTimer?.cancel();
+        _handleBlackScreen();
+      }
+    } catch (e) {
+      KazumiLogger().w('[Emby黑屏] sample failed', error: e);
+    } finally {
+      _blackCheckInFlight = false;
+    }
+  }
+
+  Future<EmbyFrameLumaStats?> _samplePngLuma(List<int> png) async {
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      codec = await ui.instantiateImageCodec(
+        png is Uint8List ? png : Uint8List.fromList(png),
+      );
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) return null;
+      return sampleFrameLuma(
+        data.buffer.asUint8List(),
+        image.width,
+        image.height,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+    }
+  }
+
+  void _confirmVisibleFrame(String why) {
+    if (hasVisibleFrame) return;
+    hasVisibleFrame = true;
+    _blackCheckTimer?.cancel();
+    _firstFrameWatchdog?.cancel();
+    KazumiLogger().i(
+      '[Emby秒播] visible frame '
+      '+${_startupWatch?.elapsedMilliseconds}ms '
+      'position=${position.inSeconds}s ${videoWidth}x$videoHeight $why',
+    );
+    unawaited(_refreshActualHwdec(_openSerial));
+    _notify();
+  }
+
+  /// 判黑后阶梯回退：同 URL 软解保进度 → 强制转码保进度 → 落错误态。
+  void _handleBlackScreen() {
+    if (_disposed || _fallbackInProgress) return;
+    final item = current;
+    if (item == null) return;
+    final resumeAt = position;
+    final direct = item.directUrl;
+    final isDirectUrl = direct != null && direct.isNotEmpty;
+    final alreadySoft = actualHwdec == 'no' || playback.effectiveHwdec == 'no';
+    KazumiLogger().w(
+      '[Emby黑屏] confirmed stage=$_blackStage alreadySoft=$alreadySoft '
+      'direct=$isDirectUrl live=${launch.isLive} pos=${resumeAt.inSeconds}s',
+    );
+    _fallbackInProgress = true;
+    Future<void> reopen;
+    if (_blackStage == 0 && !alreadySoft && _url.isNotEmpty) {
+      decodeMode = EmbyDecodeMode.soft;
+      // 第一阶：同一条 URL 软解重开，保进度。
+      reopen = _open(
+        _index,
+        attempt: EmbyStreamAttempt(_url, hls: _isHls, label: 'black-soft'),
+        startAtOverride: resumeAt,
+        hwdecOverride: 'no',
+        blackStage: 1,
+      );
+    } else if (_blackStage < 2 && !isDirectUrl && !launch.isLive) {
+      // 第二阶：重新协商强制转码（EnableDirectPlay/DirectStream=false），
+      // 拿服务端 TranscodingUrl，保进度。解码恢复默认（转码是 h264）。
+      decodeMode = EmbyDecodeMode.hard;
+      _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
+      reopen = _open(
+        _index,
+        forceTranscode: true,
+        startAtOverride: resumeAt,
+        blackStage: 2,
+      );
+    } else if (_blackStage < 2 && launch.isLive) {
+      // 直播没有转码协商这条路：软解重开频道一次。
+      reopen = _open(_index, hwdecOverride: 'no', blackStage: 2);
+    } else {
+      _fallbackInProgress = false;
+      loading = false;
+      buffering = false;
+      error = '画面黑屏：软解和转码都试过了还是出不来画面。可以重试，或换一条线路/片源';
+      _notify();
+      return;
+    }
+    unawaited(
+      reopen.whenComplete(() {
+        _fallbackInProgress = false;
+      }),
+    );
+  }
+
+  /// 面板打开/关闭（引用计数）：打开期间控件不自动隐藏。
+  void beginPanel() {
+    _panelOpenCount++;
+    _hideTimer?.cancel();
+    if (!locked) controlsVisible = true;
+    _notify();
+  }
+
+  void endPanel() {
+    if (_panelOpenCount > 0) _panelOpenCount--;
+    if (_panelOpenCount == 0) _scheduleHideControls();
+  }
+
   /// PlaybackInfo 没带 MediaStreams 时，起播后异步补拉字幕流。
   Future<void> _fillSubtitleStreamsLater(EmbyItem item, int serial) async {
     final fallback = await _client.fetchItemMediaSource(
@@ -596,6 +914,7 @@ class EmbyPlayerController extends ChangeNotifier {
     if (_disposed || serial != _openSerial) return;
     if (fallback == null || fallback.subtitleStreams.isEmpty) return;
     _mediaSourceId ??= fallback.id;
+    _videoStream ??= fallback.videoStream;
     embySubtitleStreams = fallback.subtitleStreams;
     embySubtitleTracks = _buildSubtitleTracks(item.id, embySubtitleStreams);
     if (chapters.isEmpty) chapters = fallback.chapters;
@@ -648,7 +967,17 @@ class EmbyPlayerController extends ChangeNotifier {
   void _armFirstFrameWatchdog(int serial) {
     _firstFrameWatchdog?.cancel();
     _firstFrameWatchdog = Timer(const Duration(seconds: 30), () {
-      if (_disposed || serial != _openSerial || hasVideoFrame) return;
+      if (_disposed || serial != _openSerial || hasVisibleFrame) return;
+      if (!playing) {
+        // 用户暂停/还没开始播：不是失败，重新计时。
+        _armFirstFrameWatchdog(serial);
+        return;
+      }
+      if (videoWidth <= 0) {
+        // 在播但一直没视频尺寸：纯音频条目，别当失败回退。
+        _confirmVisibleFrame('no video track, assume audio');
+        return;
+      }
       KazumiLogger().w('[Emby秒播] first frame watchdog fired');
       _maybeFallback('首帧超时');
     });
@@ -659,12 +988,22 @@ class EmbyPlayerController extends ChangeNotifier {
     return m.contains('subtitle') || m.contains('sub-') || m.contains('字幕');
   }
 
-  /// 首帧前失败回退链：候选地址逐条试（直连带id→不带→服务端转码→
-  /// 手拼HLS），试完逐条换线重新协商，全灭才落错误态（不吞错黑屏）。
+  /// 失败回退链：看见画面之前报错走候选地址逐条试（直连带id→不带→
+  /// 服务端转码→手拼HLS），试完逐条换线重新协商，全灭才落错误态。
+  /// 已经看见画面后再报错不再偷偷换地址（会丢进度），直接落错误态
+  /// 给重试按钮。门控看 hasVisibleFrame，不看 width。
   void _maybeFallback(String message) {
-    if (_disposed || hasVideoFrame || _fallbackInProgress) return;
+    if (_disposed || _fallbackInProgress) return;
     if (_isSubtitleError(message)) {
       KazumiLogger().w('Emby: subtitle error ignored: $message');
+      return;
+    }
+    if (hasVisibleFrame) {
+      KazumiLogger().w('Emby: error after visible frame: $message');
+      loading = false;
+      buffering = false;
+      error = '播放出错：$message';
+      _notify();
       return;
     }
     final item = current;
@@ -676,22 +1015,23 @@ class EmbyPlayerController extends ChangeNotifier {
       _notify();
       return;
     }
-    // 窗口从引擎 open 起算（旧逻辑从 _open 起算，含协商+拆引擎，
-    // 海外慢报错常被忽略）；首帧前 90 秒内的错误都算起播失败。
-    final openedAt = _engineOpenedAt;
-    if (openedAt != null &&
-        DateTime.now().difference(openedAt) > const Duration(seconds: 90)) {
-      return;
-    }
+    // 不再设 90 秒窗口：没看见画面之前的错误都算起播失败，
+    // 海外慢报错（>90 秒才回来）旧版会被静默吞掉只剩黑屏。
     _fallbackInProgress = true;
     KazumiLogger().w(
       '[Emby秒播] open failed before first frame: $message '
       'fallbacks=${_fallbacks.length}',
     );
+    final resumeAt = position > const Duration(seconds: 5) ? position : null;
     if (_fallbacks.isNotEmpty) {
       final next = _fallbacks.removeAt(0);
       unawaited(
-        _open(_index, attempt: next).whenComplete(() {
+        _open(
+          _index,
+          attempt: next,
+          startAtOverride: resumeAt,
+          blackStage: _blackStage,
+        ).whenComplete(() {
           _fallbackInProgress = false;
         }),
       );
@@ -700,7 +1040,12 @@ class EmbyPlayerController extends ChangeNotifier {
     if (_client.rotateLine()) {
       _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
       unawaited(
-        _open(_index, keepLineRotate: true).whenComplete(() {
+        _open(
+          _index,
+          keepLineRotate: true,
+          startAtOverride: resumeAt,
+          blackStage: _blackStage,
+        ).whenComplete(() {
           _fallbackInProgress = false;
         }),
       );
@@ -768,7 +1113,15 @@ class EmbyPlayerController extends ChangeNotifier {
       _notify();
     });
     bind(player.stream.rate, (value) {
+      // 换集重应用倍速期间，新引擎的初始 1× 事件不许冲掉用户倍速。
+      final guard = _rateGuardUntil;
+      if (guard != null &&
+          DateTime.now().isBefore(guard) &&
+          (value - _desiredSpeed).abs() > 0.001) {
+        return;
+      }
       speed = value;
+      _desiredSpeed = value;
       _notify();
     });
     bind(player.stream.volume, (value) {
@@ -776,16 +1129,9 @@ class EmbyPlayerController extends ChangeNotifier {
       _notify();
     });
     bind(player.stream.width, (value) {
+      // width 有值只是解码器报了尺寸，不算看见画面（黑屏时也有）。
+      // 真正的确认走黑屏检测的 screenshot 采样。
       videoWidth = value ?? 0;
-      if (videoWidth > 0 && !hasVideoFrame) {
-        hasVideoFrame = true;
-        _firstFrameWatchdog?.cancel();
-        KazumiLogger().i(
-          '[Emby秒播] first frame '
-          '+${_startupWatch?.elapsedMilliseconds}ms '
-          'position=${position.inSeconds}s ${videoWidth}x$videoHeight',
-        );
-      }
       _notify();
     });
     bind(player.stream.height, (value) {
@@ -797,26 +1143,45 @@ class EmbyPlayerController extends ChangeNotifier {
     subtitleTracks = player.state.tracks.subtitle;
     currentAudio = player.state.track.audio;
     currentSubtitle = player.state.track.subtitle;
-    baseVolume = player.state.volume.clamp(0, 100);
+    // 不从新引擎读 baseVolume：它默认 100，会把用户音量/增益冲掉。
+    // baseVolume/audioGain 是控制器状态，_open 后重新应用到新 player。
     volume = (baseVolume * audioGain).clamp(0, 1000);
-    videoWidth = player.state.width ?? 0;
-    videoHeight = player.state.height ?? 0;
+    if ((player.state.width ?? 0) > 0) videoWidth = player.state.width!;
+    if ((player.state.height ?? 0) > 0) videoHeight = player.state.height!;
   }
 
   void _handleCompleted() {
-    // 定时「播完当前后停止」。
+    // 定时「播完当前后停止」：直接 pause，不经 toggle
+    // （toggle 在 completed 状态会 seek 0 又 play 起来）。
     if (sleepMode == -1) {
       sleepMode = 0;
       sleepRemaining = 0;
       _cancelSleepTimer();
-      unawaited(togglePlay().then((_) => playback.mediaPlayer?.pause()));
+      unawaited(pausePlayback());
       _notify();
       return;
     }
-    if (_autoAdvanced) return;
-    _autoAdvanced = true;
+    if (_autoAdvanced || _restartingLoop) return;
     final target = _nextIndexForMode();
     if (target == null) return;
+    if (target == _index) {
+      // 单集循环（或单条列表循环）：原地 seek 0 + play。
+      // 旧版走 openIndex(同集)，被「已在放这一条」守卫挡掉，循环失效。
+      _restartingLoop = true;
+      _introSkipped = false;
+      _outroSkipped = false;
+      unawaited(() async {
+        try {
+          await seek(Duration.zero);
+          await playback.mediaPlayer?.play();
+        } finally {
+          _restartingLoop = false;
+          _autoAdvanced = false;
+        }
+      }());
+      return;
+    }
+    _autoAdvanced = true;
     // 片尾自动连播。留两秒，让用户来得及按返回。
     _autoNextTimer?.cancel();
     _autoNextTimer = Timer(const Duration(seconds: 2), () {
@@ -891,6 +1256,9 @@ class EmbyPlayerController extends ChangeNotifier {
   Future<void> seekBy(Duration delta) => seek(position + delta);
 
   Future<void> setSpeed(double value) async {
+    speed = value;
+    _desiredSpeed = value;
+    _notify();
     final player = playback.mediaPlayer;
     if (player == null) return;
     await player.setRate(value);
@@ -933,8 +1301,11 @@ class EmbyPlayerController extends ChangeNotifier {
   Future<void> selectAudio(AudioTrack track) async {
     final player = playback.mediaPlayer;
     if (player == null) return;
-    await player.setAudioTrack(track);
+    // 先抓条目再 await：换集后回来的结果不许记到新集头上。
     final item = current;
+    final serial = _openSerial;
+    await player.setAudioTrack(track);
+    if (serial != _openSerial) return;
     if (item != null) {
       unawaited(
         EmbyStreamPrefs.rememberTrack(
@@ -948,6 +1319,8 @@ class EmbyPlayerController extends ChangeNotifier {
   Future<void> selectSubtitle(SubtitleTrack track) async {
     final player = playback.mediaPlayer;
     if (player == null) return;
+    final serial = _openSerial;
+    final capturedItem = current;
     // 用户手动挑了一条，就把他之前的「永久禁用」解开——不然下一集又自动关掉，
     // 用户会觉得这个开关管不住。
     if (track.id != 'no') {
@@ -957,7 +1330,8 @@ class EmbyPlayerController extends ChangeNotifier {
       }
     }
     await player.setSubtitleTrack(track);
-    final cur = current;
+    if (serial != _openSerial) return;
+    final cur = capturedItem;
     if (cur != null && track.id != 'no') {
       unawaited(
         EmbyStreamPrefs.rememberTrack(
@@ -975,6 +1349,7 @@ class EmbyPlayerController extends ChangeNotifier {
   ///
   /// 挑哪一条的逻辑在 [pickDefaultSubtitleIndex]，这里只负责落地。
   Future<void> _applyDefaultSubtitle() async {
+    final serial = _openSerial;
     if (_disposed || embySubtitleTracks.isEmpty) return;
     final item = current;
     if (item == null) return;
@@ -990,6 +1365,7 @@ class EmbyPlayerController extends ChangeNotifier {
           break;
         }
       }
+      if (_disposed || serial != _openSerial) return;
     }
     if (memory.subtitle != null) {
       for (var i = 0; i < embySubtitleStreams.length; i++) {
@@ -1025,37 +1401,47 @@ class EmbyPlayerController extends ChangeNotifier {
         ? path.split(RegExp(r'[\\/]')).last
         : title;
     final track = SubtitleTrack.uri(path, title: label);
+    final serial = _openSerial;
     importedSubtitleTracks = [...importedSubtitleTracks, track];
     await player.setSubtitleTrack(track);
+    if (serial != _openSerial) return false;
     _notify();
     return true;
   }
 
   /// 字幕搜索：问服务端有哪些字幕可下（服务器上要配好 OpenSubtitles 之类的插件）。
-  Future<List<EmbyRemoteSubtitle>> searchRemoteSubtitles(
-    String language,
-  ) async {
+  Future<List<EmbyRemoteSubtitle>> searchRemoteSubtitles(String language) {
     final item = current;
-    if (item == null) return const [];
-    return _client.searchRemoteSubtitles(
-      itemId: item.id,
-      language: language.isEmpty ? 'chi' : language,
-    );
+    if (item == null) return Future.value(const []);
+    final lang = language.isEmpty ? 'chi' : language;
+    final key = '${item.id}|$lang';
+    // 同一集同一语言的在飞请求只发一次（面板重建不许重复请求）。
+    return _subtitleSearchInFlight.putIfAbsent(key, () {
+      final future = _client.searchRemoteSubtitles(
+        itemId: item.id,
+        language: lang,
+      );
+      unawaited(future.whenComplete(() => _subtitleSearchInFlight.remove(key)));
+      return future;
+    });
   }
 
   /// 下载选中的字幕，并把新轨道列进面板、直接挂上。
   Future<bool> applyRemoteSubtitle(EmbyRemoteSubtitle subtitle) async {
     final item = current;
     if (item == null) return false;
+    final serial = _openSerial;
     await _client.downloadRemoteSubtitle(
       itemId: item.id,
       subtitleId: subtitle.id,
     );
+    if (_disposed || serial != _openSerial) return false;
     // 服务端把文件挂到媒体源之后，重新问一次才有新轨道。
     final source = await _client.fetchItemMediaSource(
       itemId: item.id,
       userId: launch.server.userId,
     );
+    if (_disposed || serial != _openSerial) return false;
     if (source == null || source.subtitleStreams.isEmpty) return false;
     embySubtitleStreams = source.subtitleStreams;
     embySubtitleTracks = _buildSubtitleTracks(item.id, embySubtitleStreams);
@@ -1111,9 +1497,41 @@ class EmbyPlayerController extends ChangeNotifier {
     _notify();
   }
 
-  void setDecodeMode(EmbyDecodeMode mode) {
+  /// 解码面板接真：切换后以当前 position 重开引擎。
+  /// hard=平台硬解（iOS videotoolbox-copy），hardGpu=auto-copy，
+  /// soft=hwdec=no。标签读 actualHwdec，不读这个偏好。
+  Future<void> setDecodeMode(EmbyDecodeMode mode) async {
+    // 同模式但实际解码器对不上（黑屏回退软解后选硬解）也要重开。
+    final actualMatches =
+        (mode == EmbyDecodeMode.soft) == (playback.effectiveHwdec == 'no');
+    if (mode == decodeMode && actualMatches && playback.mediaPlayer != null) {
+      return;
+    }
     decodeMode = mode;
     _notify();
+    if (_url.isEmpty || playback.mediaPlayer == null) return;
+    final override = switch (mode) {
+      EmbyDecodeMode.hard =>
+        (Platform.isIOS || Platform.isMacOS)
+            ? 'videotoolbox-copy'
+            : 'auto-safe',
+      EmbyDecodeMode.hardGpu => 'auto-copy',
+      EmbyDecodeMode.soft => 'no',
+    };
+    if (launch.isLive) {
+      await _open(_index, hwdecOverride: override);
+      return;
+    }
+    await _open(
+      _index,
+      attempt: EmbyStreamAttempt(
+        _url,
+        hls: _isHls,
+        label: 'decode-${mode.name}',
+      ),
+      startAtOverride: position,
+      hwdecOverride: override,
+    );
   }
 
   void setProgressAlwaysVisible(bool value) {
@@ -1194,8 +1612,16 @@ class EmbyPlayerController extends ChangeNotifier {
 
   void _maybeSkipIntroOutro(Duration value) {
     if (!playing || duration <= Duration.zero) return;
-    if (introSkip && _introStart != null && _introEnd != null) {
-      if (value >= _introStart! && value < _introEnd!) {
+    if (introSkip &&
+        !_introSkipped &&
+        _introStart != null &&
+        _introEnd != null) {
+      if (value >= _introEnd!) {
+        // 已经在片头之后（续播/手动跳过）：标记完成，之后拖回片头
+        // 不再自动跳——片头跳过只做一次。
+        _introSkipped = true;
+      } else if (value >= _introStart!) {
+        _introSkipped = true;
         unawaited(seek(_introEnd!));
         return;
       }
@@ -1217,6 +1643,7 @@ class EmbyPlayerController extends ChangeNotifier {
   void setSleepTimer(int mode) {
     sleepMode = mode;
     _cancelSleepTimer();
+    if (mode < 5) sleepRemaining = 0;
     if (mode >= 5) {
       sleepRemaining = mode * 60;
       _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1226,7 +1653,8 @@ class EmbyPlayerController extends ChangeNotifier {
           _cancelSleepTimer();
           sleepMode = 0;
           sleepRemaining = 0;
-          unawaited(togglePlay().then((_) => playback.mediaPlayer?.pause()));
+          // 直接 pause，不经 toggle：toggle 会把暂停中的视频又播起来。
+          unawaited(pausePlayback());
           _notify();
         } else {
           _notify();
@@ -1244,6 +1672,8 @@ class EmbyPlayerController extends ChangeNotifier {
   void setControlsVisible(bool visible) {
     // 锁定状态下只允许「收起」，不允许唤出。
     if (locked && visible) return;
+    // 面板打开期间不许收起控件（自动隐藏真暂停）。
+    if (panelOpen && !visible) return;
     // 进度条常显时永远保持控件可见。
     if (progressAlwaysVisible && !visible) {
       controlsVisible = true;
@@ -1260,9 +1690,9 @@ class EmbyPlayerController extends ChangeNotifier {
 
   void _scheduleHideControls() {
     _hideTimer?.cancel();
-    if (!playing || progressAlwaysVisible) return;
+    if (!playing || progressAlwaysVisible || panelOpen) return;
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (_disposed || !playing || progressAlwaysVisible) return;
+      if (_disposed || !playing || progressAlwaysVisible || panelOpen) return;
       setControlsVisible(false);
     });
   }
@@ -1355,6 +1785,7 @@ class EmbyPlayerController extends ChangeNotifier {
   }) async {
     _progressTimer?.cancel();
     _autoNextTimer?.cancel();
+    _blackCheckTimer?.cancel();
     _cancelSubscriptions();
     if (playback.mediaPlayer != null) {
       // 进度上报是网络请求，不许挡下一集起播；发出去即可。
@@ -1390,6 +1821,7 @@ class EmbyPlayerController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _hideTimer?.cancel();
+    _blackCheckTimer?.cancel();
     _firstFrameWatchdog?.cancel();
     _progressTimer?.cancel();
     _autoNextTimer?.cancel();

@@ -10,6 +10,7 @@ import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/emby/emby_urls.dart';
 import 'package:XL/pages/discover/discover_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
+import 'package:XL/pages/emby/emby_favorites_page.dart';
 import 'package:XL/pages/emby/emby_import_panel.dart';
 import 'package:XL/pages/emby/emby_audio_engine.dart';
 import 'package:XL/pages/emby/emby_media_dedicated.dart';
@@ -53,6 +54,9 @@ class _EmbyPageState extends State<EmbyPage> {
   int _pane = 0;
   Future<_HomeData>? _future;
   bool _opening = false;
+
+  /// reload 序号：旧一轮加载回来不许写快照/触发刮削覆盖新一轮。
+  int _loadSerial = 0;
 
   /// 顶栏要用的服务器。故意和 future 解耦：future 还在跑、或者已经失败，
   /// 顶栏也得显示当前是哪台服务器，否则用户不知道自己在连谁。
@@ -175,6 +179,7 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 
   Future<_HomeData> _load() async {
+    final serial = ++_loadSerial;
     final service = EmbyService.instance;
     await service.load();
     final server = service.activeServer;
@@ -189,7 +194,9 @@ class _EmbyPageState extends State<EmbyPage> {
     }
     final client = service.clientFor(server);
     final libraries = await client.fetchLibraries(server.userId);
-    if (mounted) setState(() => _libCount = libraries.length);
+    if (mounted && serial == _loadSerial) {
+      setState(() => _libCount = libraries.length);
+    }
 
     // 这两块是「锦上添花」，服务器不支持或者超时都不该让整页变成错误态。
     var resume = <EmbyItem>[];
@@ -429,6 +436,7 @@ class _EmbyPageState extends State<EmbyPage> {
       availability: availability,
       crossRails: crossRails,
     );
+    if (serial != _loadSerial) return data;
     _writeSnapshot(data);
     // 自动刮削：首页数据里缺海报 / Logo / 简介的条目，后台让服务端
     // 补齐（管理员才触发、节流 + 每日去重都在 EmbyAutoScrape 里）。
@@ -516,21 +524,21 @@ class _EmbyPageState extends State<EmbyPage> {
   /// 单集要先把整季拉下来，否则播放器里没有「下一集」；剧集本身不能直接播，
   /// 交给详情页让用户选。电影就是自己一条。
   Future<void> _play(EmbyItem item) async {
+    // 防重入前置：连点不能在 await 专用页解析期间开出两个播放器。
+    if (_opening) return;
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
-    // 直播 / 歌曲 / 有声书 / 专辑等走专用页，不进影视播放器。
-    if (await openEmbyMediaItem(context, item, server: server)) {
-      if (mounted) _onRevisionChanged();
-      return;
-    }
-    if (!mounted) return;
-    if (item.isSeries) {
-      _openDetail(item);
-      return;
-    }
-    if (_opening) return;
-    setState(() => _opening = true);
+    _opening = true;
     try {
+      // 直播 / 歌曲 / 有声书 / 专辑等走专用页，不进影视播放器。
+      if (await openEmbyMediaItem(context, item, server: server)) {
+        return; // finally 里统一刷新
+      }
+      if (!mounted) return;
+      if (item.isSeries) {
+        _openDetail(item);
+        return;
+      }
       final client = EmbyService.instance.clientFor(server);
       var episodes = <EmbyItem>[item];
       var index = 0;
@@ -1050,14 +1058,13 @@ class _HomeBody extends StatelessWidget {
                         onPickPane: onPickPane,
                       ),
                       const Spacer(),
+                      // 爱心是真入口：打开服务端收藏列表，不再假 toast。
                       _HeartButton(
-                        onTap: () =>
-                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                              const SnackBar(
-                                content: Text('已收藏这个服务器'),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const EmbyFavoritesPage(),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -1190,7 +1197,25 @@ class _HomeBody extends StatelessWidget {
             LuSliverHead(
               title: rail.library.name,
               count: rail.count > 0 ? _formatCount(rail.count) : null,
-              onMore: () => onOpenLibrary(rail.library),
+              // 合成库（lu-music/lu-audiobooks）没有真实库 id，
+              // 「更多」走专用页，不能拿假 id 去开媒体库页。
+              onMore: () {
+                if (rail.library.id == 'lu-music') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LuMusicPage(server: server),
+                    ),
+                  );
+                } else if (rail.library.id == 'lu-audiobooks') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LuAudiobookShelfPage(server: server),
+                    ),
+                  );
+                } else {
+                  onOpenLibrary(rail.library);
+                }
+              },
             ),
             SliverToBoxAdapter(
               child: _PosterRail(

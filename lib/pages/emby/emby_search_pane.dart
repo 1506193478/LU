@@ -41,12 +41,15 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
   /// 搜哪台服务器：null = 聚合搜索（所有已添加的都搜）。
   String? _serverId;
 
-  /// 结果条目 → 它来自哪台服务器（聚合搜索后要用它取图、起播）。
-  final Map<String, EmbyServer> _origin = <String, EmbyServer>{};
-
   bool _loading = false;
   String _error = '';
-  List<EmbyItem> _results = const <EmbyItem>[];
+
+  /// 部分服务器失败时的提示（有结果但不全），与真空/全失败区分。
+  String _partialError = '';
+
+  /// 结果带来源服务器：不同服务器可能有相同 itemId，
+  /// 只按 itemId 去重/记来源会串台。
+  List<({EmbyItem item, EmbyServer server})> _results = const [];
 
   /// 已经真正发出去的关键词（用来避免防抖连发重复请求）。
   String _sent = '';
@@ -76,9 +79,10 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
       ++_runToken;
       if (!mounted) return;
       setState(() {
-        _results = const <EmbyItem>[];
+        _results = const [];
         _loading = false;
         _error = '';
+        _partialError = '';
       });
       return;
     }
@@ -93,7 +97,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
       setState(() {
         _loading = false;
         _error = '还没有添加 Emby 服务器';
-        _results = const <EmbyItem>[];
+        _results = const [];
       });
       return;
     }
@@ -106,18 +110,33 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     });
 
     try {
-      var merged = await _searchAll(targets, text);
+      var (merged, failures) = await _searchAll(targets, text);
       // 第二轮：库里如果存的是「单集」或者「家庭视频」（网盘同步进来的
       // 往往是 Video），第一轮的类型过滤会把它们全挡掉，看起来就是「搜不到」。
       // 这里放开类型再捞一遍，把单集折回它所属的剧。
-      if (merged.isEmpty) {
-        merged = await _searchAll(targets, text, includeEpisodes: true);
+      if (merged.isEmpty && failures < targets.length) {
+        (merged, failures) = await _searchAll(
+          targets,
+          text,
+          includeEpisodes: true,
+        );
       }
       if (!mounted || token != _runToken) return;
+      // 全部服务器都失败 = 搜索失败，不是「没有找到」。
+      if (merged.isEmpty && failures >= targets.length) {
+        _sent = '';
+        setState(() {
+          _results = const [];
+          _loading = false;
+          _error = '搜索失败：服务器连不上，检查网络后重试';
+        });
+        return;
+      }
       setState(() {
         _results = merged;
         _loading = false;
         _error = '';
+        _partialError = failures > 0 ? '$failures 台服务器搜索失败，结果可能不全' : '';
       });
     } catch (e) {
       if (!mounted || token != _runToken) return;
@@ -126,7 +145,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
       setState(() {
         _loading = false;
         _error = '搜索失败：${e.toString().split('\n').first}';
-        _results = const <EmbyItem>[];
+        _results = const [];
       });
     }
   }
@@ -137,12 +156,13 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
       value.replaceAll('\u3000', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   /// 对每台服务器发一次搜索请求，合并结果并记下来源服务器。
-  Future<List<EmbyItem>> _searchAll(
+  Future<(List<({EmbyItem item, EmbyServer server})>, int)> _searchAll(
     List<EmbyServer> targets,
     String keyword, {
     bool includeEpisodes = false,
   }) async {
     final service = EmbyService.instance;
+    var failures = 0;
     final lists = await Future.wait(
       targets.map((s) async {
         try {
@@ -174,28 +194,25 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
               if (!seen.contains(channel.id)) channel,
           ];
         } catch (_) {
-          // 某台挂了不影响别的。
+          // 某台挂了不影响别的，但要计数：全挂时不能装成真空结果。
+          failures++;
           return <EmbyItem>[];
         }
       }),
     );
 
-    final origin = <String, EmbyServer>{};
-    final merged = <EmbyItem>[];
+    final merged = <({EmbyItem item, EmbyServer server})>[];
     final seen = <String>{};
     for (var i = 0; i < targets.length; i++) {
       for (final item in lists[i]) {
         // 只出「剧」不出「集」：搜「仙逆」应该给一部剧，不是 194 个单集。
         if (item.isEpisode) continue;
-        if (!seen.add(item.id)) continue;
-        merged.add(item);
-        origin[item.id] = targets[i];
+        // 去重键带 serverId：两台服务器同 id 是两条不同结果。
+        if (!seen.add('${targets[i].id}:${item.id}')) continue;
+        merged.add((item: item, server: targets[i]));
       }
     }
-    _origin
-      ..clear()
-      ..addAll(origin);
-    return merged;
+    return (merged, failures);
   }
 
   void _onChanged(String value) {
@@ -208,7 +225,14 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     if (mounted) setState(() {});
   }
 
-  String get _scopeName => '所有媒体库';
+  String get _scopeName {
+    final id = _serverId;
+    if (id == null) return '所有服务器';
+    for (final s in EmbyService.instance.servers) {
+      if (s.id == id) return s.name;
+    }
+    return '所有服务器';
+  }
 
   /// 左上角那个蓝色图标按钮：点开选「聚合搜索」或某一台服务器。
   Widget _serverPickerButton() {
@@ -250,7 +274,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
           onTap: () => setState(() {
             _serverId = null;
             _sent = '';
-            _results = const <EmbyItem>[];
+            _results = const [];
           }),
         ),
         if (servers.isNotEmpty) const LuMenuItem.divider(),
@@ -261,7 +285,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
             onTap: () => setState(() {
               _serverId = s.id;
               _sent = '';
-              _results = const <EmbyItem>[];
+              _results = const [];
             }),
           ),
       ],
@@ -365,7 +389,10 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
                         controller: _controller,
                         focusNode: _focus,
                         onChanged: _onChanged,
-                        onSubmitted: (v) => _run(v.trim(), force: true),
+                        onSubmitted: (v) {
+                          _debounce?.cancel();
+                          _run(v.trim(), force: true);
+                        },
                         textInputAction: TextInputAction.search,
                         style: const TextStyle(fontSize: 15),
                         decoration: InputDecoration(
@@ -384,6 +411,8 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
                     if (_controller.text.isNotEmpty)
                       GestureDetector(
                         onTap: () {
+                          // 先取消待发的 debounce，否则清空后旧词又搜回来。
+                          _debounce?.cancel();
                           _controller.clear();
                           _run('');
                           setState(() {});
@@ -452,7 +481,7 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
     if (_results.isEmpty) {
       return _EmptyHint(dark: dark, text: '没有找到「$keyword」相关的内容');
     }
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       onRefresh: () => _run(_controller.text.trim(), force: true),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(
@@ -468,30 +497,27 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
           color: dark ? Colors.white12 : LuColors.cardRaised(context),
         ),
         itemBuilder: (context, i) {
-          final item = _results[i];
-          final server = _origin[item.id] ?? EmbyService.instance.activeServer;
+          final item = _results[i].item;
+          final server = _results[i].server;
           return _ResultRow(
             item: item,
-            imageUrl: server == null
-                ? ''
-                : embyImageUrl(
-                    serverUrl: server.url,
-                    itemId: item.id,
-                    accessToken: server.accessToken,
-                    maxHeight: 300,
-                    tag: item.primaryImageTag,
-                  ),
+            imageUrl: embyImageUrl(
+              serverUrl: server.url,
+              itemId: item.id,
+              accessToken: server.accessToken,
+              maxHeight: 300,
+              tag: item.primaryImageTag,
+            ),
             headers: embyAuthHeaders(server),
             dark: dark,
             onTap: () async {
               // 聚合搜索可能搜到别的服务器上的东西，点进去前先切过去，
               // 否则详情页拿的还是当前服务器的图。
-              if (server != null &&
-                  EmbyService.instance.activeServer?.id != server.id) {
+              if (EmbyService.instance.activeServer?.id != server.id) {
                 await EmbyService.instance.setActive(server.id);
               }
               if (!mounted) return;
-              if (item.type == 'Person' && server != null) {
+              if (item.type == 'Person') {
                 await _showPersonWorks(item, server);
                 return;
               }
@@ -508,6 +534,25 @@ class _EmbySearchPaneState extends State<EmbySearchPane> {
           );
         },
       ),
+    );
+    if (_partialError.isEmpty) return list;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _partialError,
+              style: TextStyle(
+                fontSize: 12,
+                color: dark ? Colors.white54 : const Color(0xFF8A8A90),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: list),
+      ],
     );
   }
 }

@@ -39,40 +39,59 @@ class EmbyWatchRecord {
   final int playedAt;
   final String imageUrl;
 
-  bool get finished =>
-      durationMs > 0 && positionMs >= durationMs * 0.92;
+  bool get finished => durationMs > 0 && positionMs >= durationMs * 0.92;
 
   double get progress =>
       durationMs <= 0 ? 0 : (positionMs / durationMs).clamp(0.0, 1.0);
 
   Map<String, dynamic> toJson() => {
-        'key': key,
-        'title': title,
-        'subtitle': subtitle,
-        'itemId': itemId,
-        'serverId': serverId,
-        'serverName': serverName,
-        'source': source,
-        'positionMs': positionMs,
-        'durationMs': durationMs,
-        'playedAt': playedAt,
-        'imageUrl': imageUrl,
-      };
+    'key': key,
+    'title': title,
+    'subtitle': subtitle,
+    'itemId': itemId,
+    'serverId': serverId,
+    'serverName': serverName,
+    'source': source,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    'playedAt': playedAt,
+    'imageUrl': imageUrl,
+  };
 
   factory EmbyWatchRecord.fromJson(Map<String, dynamic> json) =>
       EmbyWatchRecord(
-        key: json['key']?.toString() ?? '',
+        // 旧记录里 key/source 可能带 WebDAV userinfo 凭据，读进来就脱敏。
+        key: embyWatchLogSanitize(json['key']?.toString() ?? ''),
         title: json['title']?.toString() ?? '',
         subtitle: json['subtitle']?.toString() ?? '',
         itemId: json['itemId']?.toString() ?? '',
         serverId: json['serverId']?.toString() ?? '',
         serverName: json['serverName']?.toString() ?? '',
-        source: json['source']?.toString() ?? '',
+        source: embyWatchLogSanitize(json['source']?.toString() ?? ''),
         positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
         durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
         playedAt: (json['playedAt'] as num?)?.toInt() ?? 0,
-        imageUrl: json['imageUrl']?.toString() ?? '',
+        imageUrl: embyWatchLogSanitize(json['imageUrl']?.toString() ?? ''),
       );
+}
+
+/// 脱敏：去掉 URL 的 userinfo（WebDAV 账号密码）和敏感查询参数，
+/// 凭据不许进观看记录的 key/source 落盘。非 URL（本地路径）原样返回。
+String embyWatchLogSanitize(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return value;
+  const sensitive = {'api_key', 'apikey', 'token', 'password', 'access_token'};
+  final query = <String, String>{
+    for (final e in uri.queryParameters.entries)
+      if (!sensitive.contains(e.key.toLowerCase())) e.key: e.value,
+  };
+  return uri
+      .replace(
+        userInfo: '',
+        // 空 map 才是清除查询串，null 是保留原样。
+        queryParameters: query,
+      )
+      .toString();
 }
 
 /// 播放记录本。存设置盒里（JSON），最多留 300 条，超出丢最旧的。
@@ -115,9 +134,23 @@ class EmbyWatchLog {
 
   Future<void> put(EmbyWatchRecord record) async {
     _ensureLoaded();
+    // 写入前强制脱敏：播放器传进来的 directUrl 可能带 WebDAV 凭据。
+    final clean = EmbyWatchRecord(
+      key: embyWatchLogSanitize(record.key),
+      title: record.title,
+      subtitle: record.subtitle,
+      itemId: record.itemId,
+      serverId: record.serverId,
+      serverName: record.serverName,
+      source: embyWatchLogSanitize(record.source),
+      positionMs: record.positionMs,
+      durationMs: record.durationMs,
+      playedAt: record.playedAt,
+      imageUrl: embyWatchLogSanitize(record.imageUrl),
+    );
     final list = List<EmbyWatchRecord>.from(_items)
-      ..removeWhere((r) => r.key == record.key);
-    list.add(record);
+      ..removeWhere((r) => r.key == clean.key);
+    list.add(clean);
     list.sort((a, b) => b.playedAt.compareTo(a.playedAt));
     _items = list.take(_max).toList();
     await GStorage.putSetting(

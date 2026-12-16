@@ -58,6 +58,12 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   bool _overviewExpanded = false;
   bool _favorite = false;
   bool _played = false;
+  bool _favoriteBusy = false;
+  bool _playedBusy = false;
+
+  /// 加载序号：刷新/切季连点时旧请求回来不许覆盖新状态。
+  int _loadSerial = 0;
+  int _episodesSerial = 0;
 
   /// 详情接口补齐后的条目（演职员 / 媒体源 / Logo / 预告）。
   /// 没回来之前用列表传进来的那份先画。
@@ -67,6 +73,9 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
 
   /// 选中集的播放信息缓存：itemId -> mediaSource（可能为 null = 加载失败）。
   final Map<String, EmbyMediaSource?> _mediaCache = {};
+
+  /// 正在拉 PlaybackInfo 的集 id；失败不进缓存，下次选中可重试。
+  final Set<String> _mediaLoading = {};
   final Map<String, GlobalKey> _cardKeys = {};
   final Map<String, GlobalKey> _numKeys = {};
 
@@ -83,6 +92,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   }
 
   Future<_DetailData> _load() async {
+    final serial = ++_loadSerial;
     final service = EmbyService.instance;
     await service.load();
     final server = service.activeServer;
@@ -96,7 +106,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
       itemId: widget.item.id,
       userId: server.userId,
     );
-    if (detail != null && mounted) {
+    if (detail != null && mounted && serial == _loadSerial) {
       _detailItem = detail;
       _favorite = detail.isFavorite;
       _played = detail.played;
@@ -112,8 +122,10 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
         KazumiLogger().w('Emby detail: failed to load seasons', error: e);
       }
     }
-    _seasonId = seasons.isNotEmpty ? seasons.first.id : null;
-    _episodesFuture = _loadEpisodes(server, _seasonId);
+    if (serial == _loadSerial) {
+      _seasonId = seasons.isNotEmpty ? seasons.first.id : null;
+      _episodesFuture = _loadEpisodes(server, _seasonId);
+    }
 
     var similar = <EmbyItem>[];
     try {
@@ -131,6 +143,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     EmbyServer server,
     String? seasonId,
   ) async {
+    final serial = ++_episodesSerial;
     final client = EmbyService.instance.clientFor(server);
     final List<EmbyItem> episodes;
     if (widget.item.isSeries) {
@@ -144,6 +157,8 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
       // 徽标不用再等 PlaybackInfo）。
       episodes = [_item];
     }
+    if (episodes.isEmpty) return episodes;
+    if (serial != _episodesSerial) return episodes;
     // 恢复观看：上次看到第几集就选中第几集。
     final progress = inject<HistoryController>().lastWatching(
       embyBangumiItem(widget.item, server),
@@ -164,6 +179,13 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
       _seasonId = seasonId;
       _picked = 0;
       _episodesFuture = _loadEpisodes(server, seasonId);
+    });
+  }
+
+  /// 剧集列表加载失败/为空时的真重试：重新拉当前季。
+  void _retryEpisodes(EmbyServer server) {
+    setState(() {
+      _episodesFuture = _loadEpisodes(server, _seasonId);
     });
   }
 
@@ -201,23 +223,29 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   Future<void> _ensureMedia(EmbyItem episode) async {
     // 合集本身没有媒体源，别拿合集 id 去打 PlaybackInfo。
     if (episode.type == 'BoxSet') return;
-    if (_mediaCache.containsKey(episode.id)) return;
+    if (_mediaCache[episode.id] != null) return;
+    if (_mediaLoading.contains(episode.id)) return;
     // 条目自带媒体源（详情 / 单集列表带了 MediaSources）就直接用，
     // 徽标立刻有，不必再打一发 PlaybackInfo。
     if (episode.mediaSources.isNotEmpty) {
       _mediaCache[episode.id] = episode.mediaSources.first;
       return;
     }
-    _mediaCache[episode.id] = null;
     final server = EmbyService.instance.activeServer;
     if (server == null) return;
+    _mediaLoading.add(episode.id);
     try {
       final source = await EmbyService.instance
           .clientFor(server)
           .fetchPlaybackInfo(itemId: episode.id, userId: server.userId);
-      if (mounted) setState(() => _mediaCache[episode.id] = source);
+      // 失败（null）不记缓存：下次选中/刷新还能重试，不永久空白。
+      if (source != null && mounted) {
+        setState(() => _mediaCache[episode.id] = source);
+      }
     } catch (e) {
       KazumiLogger().w('Emby detail: playback info failed', error: e);
+    } finally {
+      _mediaLoading.remove(episode.id);
     }
   }
 
@@ -315,6 +343,8 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
   }
 
   Future<void> _toggleFavorite(EmbyServer server) async {
+    if (_favoriteBusy) return;
+    _favoriteBusy = true;
     final next = !_favorite;
     setState(() => _favorite = next);
     try {
@@ -324,10 +354,14 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     } catch (e) {
       KazumiLogger().w('Emby detail: set favorite failed', error: e);
       if (mounted) setState(() => _favorite = !next);
+    } finally {
+      _favoriteBusy = false;
     }
   }
 
   Future<void> _togglePlayed(EmbyServer server) async {
+    if (_playedBusy) return;
+    _playedBusy = true;
     final next = !_played;
     setState(() => _played = next);
     try {
@@ -337,6 +371,8 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     } catch (e) {
       KazumiLogger().w('Emby detail: set played failed', error: e);
       if (mounted) setState(() => _played = !next);
+    } finally {
+      _playedBusy = false;
     }
   }
 
@@ -451,6 +487,7 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
                     setState(() => _overviewExpanded = !_overviewExpanded),
                 onToggleOrder: _toggleOrder,
                 onSwitchSeason: (id) => _switchSeason(server, id),
+                onRetryEpisodes: () => _retryEpisodes(server),
                 onPick: _pick,
                 onPlayPicked: (items, index) => _play(items, index),
                 onToggleFavorite: () => _toggleFavorite(server),
@@ -567,6 +604,7 @@ class _InfoColumn extends StatelessWidget {
     required this.onToggleOverview,
     required this.onToggleOrder,
     required this.onSwitchSeason,
+    required this.onRetryEpisodes,
     required this.onPick,
     required this.onPlayPicked,
     required this.onToggleFavorite,
@@ -597,6 +635,7 @@ class _InfoColumn extends StatelessWidget {
   final VoidCallback onToggleOverview;
   final VoidCallback onToggleOrder;
   final ValueChanged<String> onSwitchSeason;
+  final VoidCallback onRetryEpisodes;
   final void Function(List<EmbyItem> items, int index) onPick;
   final void Function(List<EmbyItem> items, int index) onPlayPicked;
   final VoidCallback onToggleFavorite;
@@ -613,7 +652,7 @@ class _InfoColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     return EmbyFutureView<List<EmbyItem>>(
       future: episodesFuture,
-      onRetry: () {},
+      onRetry: onRetryEpisodes,
       isEmpty: (eps) => eps.isEmpty,
       emptyTitle: '没有可播放的内容',
       emptyMessage: '这个季在 Emby 服务端还没有任何剧集文件。',

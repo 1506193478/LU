@@ -96,7 +96,7 @@ class EmbyServer {
     accessToken: json['accessToken']?.toString() ?? '',
     allowBadCertificate: json['allowBadCertificate'] == true,
     backupUrls: [
-      for (final item in (json['backupUrls'] as List<dynamic>? ?? const []))
+      for (final item in (json['backupUrls'] is List ? json['backupUrls'] as List : const []))
         if (item?.toString().trim().isNotEmpty ?? false) item.toString(),
     ],
   );
@@ -942,6 +942,7 @@ class EmbyMediaStream {
     this.profile = '',
     this.videoRange = '',
     this.videoRangeType = '',
+    this.bitDepth,
     this.frameRate,
   });
 
@@ -985,6 +986,10 @@ class EmbyMediaStream {
   /// （`VideoRangeType`，Jellyfin 给得全，Emby 不一定）。
   final String videoRange;
   final String videoRangeType;
+
+  /// 位深（`BitDepth`，8 / 10 / 12）。10bit HEVC、DV 是 iOS 黑屏高发区，
+  /// 起播日志和徽标判定都要它；服务端没给时为 null，不猜。
+  final int? bitDepth;
 
   /// 帧率（`RealFrameRate` 优先，退回 `AverageFrameRate`）。
   final double? frameRate;
@@ -1042,6 +1047,7 @@ class EmbyMediaStream {
         profile: json['Profile']?.toString() ?? '',
         videoRange: json['VideoRange']?.toString() ?? '',
         videoRangeType: json['VideoRangeType']?.toString() ?? '',
+        bitDepth: _intOrNull(json['BitDepth']),
         frameRate:
             _doubleOrNull(json['RealFrameRate']) ??
             _doubleOrNull(json['AverageFrameRate']),

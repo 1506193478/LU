@@ -139,6 +139,20 @@ Map<String, String> embyAuthHeaders(EmbyServer? server) {
   return {'X-Emby-Token': token};
 }
 
+/// 只给服务器自己 host 的地址带鉴权头。外部 STRM / directUrl 的 host
+/// 与服务器不一致时绝不能把 token 发过去（泄漏凭据）；本地文件也不带。
+Map<String, String> embyAuthHeadersForUrl(EmbyServer? server, String url) {
+  final target = Uri.tryParse(url);
+  final base = Uri.tryParse(server?.url ?? '');
+  if (target == null ||
+      base == null ||
+      target.host.isEmpty ||
+      target.host.toLowerCase() != base.host.toLowerCase()) {
+    return const {};
+  }
+  return embyAuthHeaders(server);
+}
+
 /// 页面外壳。
 ///
 /// Rex 的页面没有 Material 的 AppBar：顶部就是一行「返回 + 标题 + 操作」，
@@ -167,8 +181,9 @@ class EmbyPageShell extends StatelessWidget {
     final RexPalette p = RexPalette.of(context);
     final double pad = embyPagePadding(context);
     final Color ink = overlay ? Colors.white : p.inkPrimary;
-    final Color subInk =
-        overlay ? Colors.white.withValues(alpha: 0.72) : p.inkSecondary;
+    final Color subInk = overlay
+        ? Colors.white.withValues(alpha: 0.72)
+        : p.inkSecondary;
 
     final Widget bar = Padding(
       padding: EdgeInsets.fromLTRB(pad - 6, RexSpace.xs, pad - 6, RexSpace.xs),
@@ -338,14 +353,13 @@ class EmbyRail extends StatelessWidget {
       height: railHeight,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: padding ??
+        padding:
+            padding ??
             EdgeInsets.symmetric(horizontal: embyPagePadding(context)),
         itemCount: itemCount,
         separatorBuilder: (_, _) => const SizedBox(width: RexSpace.rail),
-        itemBuilder: (context, index) => SizedBox(
-          width: width,
-          child: itemBuilder(context, index),
-        ),
+        itemBuilder: (context, index) =>
+            SizedBox(width: width, child: itemBuilder(context, index)),
       ),
     );
   }
@@ -459,11 +473,11 @@ class _EmbyPosterTileState extends State<EmbyPosterTile> {
                             top: 6,
                             right: 6,
                             child: Container(
-                              constraints:
-                                  const BoxConstraints(minWidth: 21),
+                              constraints: const BoxConstraints(minWidth: 21),
                               height: 21,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 5),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                              ),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: const Color(0xFF3E7BFA),
@@ -689,7 +703,9 @@ class EmbyHero extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(RexRadius.badge),
+                            borderRadius: BorderRadius.circular(
+                              RexRadius.badge,
+                            ),
                           ),
                           child: Text(
                             eyebrow!,
@@ -823,11 +839,7 @@ class _HeroButton extends StatelessWidget {
 
 /// 服务器切换胶囊。
 class EmbyServerChip extends StatelessWidget {
-  const EmbyServerChip({
-    super.key,
-    required this.server,
-    required this.onTap,
-  });
+  const EmbyServerChip({super.key, required this.server, required this.onTap});
 
   final EmbyServer server;
   final VoidCallback onTap;
@@ -927,7 +939,9 @@ class EmbyResumeCard extends StatelessWidget {
                     bottom: 8,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 3),
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.55),
                         borderRadius: BorderRadius.circular(6),
