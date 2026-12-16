@@ -13,8 +13,12 @@ String _withQuery(String base, List<String> params) {
   return '$base$separator${meaningful.join('&')}';
 }
 
+String _enc(String v) => Uri.encodeQueryComponent(v);
+
 String _tokenParam(String? accessToken) =>
-    accessToken == null || accessToken.isEmpty ? '' : 'api_key=$accessToken';
+    accessToken == null || accessToken.isEmpty
+    ? ''
+    : 'api_key=${_enc(accessToken)}';
 
 /// `MediaSourceId` 只在拿到真实媒体源 id 时才写。
 ///
@@ -28,8 +32,8 @@ String _tokenParam(String? accessToken) =>
 /// 实测不写时服务端会自己挑唯一媒体源，同样能出 206。
 String _mediaSourceParam(String? mediaSourceId) =>
     mediaSourceId == null || mediaSourceId.isEmpty
-        ? ''
-        : 'MediaSourceId=$mediaSourceId';
+    ? ''
+    : 'MediaSourceId=${_enc(mediaSourceId)}';
 
 /// 封面 / 剧照。
 ///
@@ -47,7 +51,7 @@ String embyImageUrl({
   return _withQuery(base, [
     'maxHeight=$maxHeight',
     'quality=90',
-    if (tag != null && tag.isNotEmpty) 'tag=$tag',
+    if (tag != null && tag.isNotEmpty) 'tag=${_enc(tag)}',
     _tokenParam(accessToken),
   ]);
 }
@@ -65,7 +69,7 @@ String embyBackdropUrl({
   return _withQuery(base, [
     'maxWidth=$maxWidth',
     'quality=85',
-    if (tag != null && tag.isNotEmpty) 'tag=$tag',
+    if (tag != null && tag.isNotEmpty) 'tag=${_enc(tag)}',
     _tokenParam(accessToken),
   ]);
 }
@@ -85,7 +89,7 @@ String embyLogoUrl({
   return _withQuery(base, [
     'maxWidth=$maxWidth',
     'quality=90',
-    if (tag != null && tag.isNotEmpty) 'tag=$tag',
+    if (tag != null && tag.isNotEmpty) 'tag=${_enc(tag)}',
     _tokenParam(accessToken),
   ]);
 }
@@ -113,27 +117,39 @@ String embySubtitleUrl({
 }
 
 String _subtitleExt(String? codec) => switch ((codec ?? '').toLowerCase()) {
-      'subrip' || 'srt' => 'srt',
-      'ass' || 'ssa' => 'ass',
-      'webvtt' || 'vtt' => 'vtt',
-      'mov_text' || 'mp4' => 'vtt',
-      'pgssub' || 'pgs' || 'hdmv_pgs_subtitle' => 'sup',
-      'dvdsub' || 'dvd_subtitle' => 'sub',
-      final other when other.isNotEmpty => other,
-      _ => 'srt',
-    };
+  'subrip' || 'srt' => 'srt',
+  'ass' || 'ssa' => 'ass',
+  'webvtt' || 'vtt' => 'vtt',
+  'mov_text' || 'mp4' => 'vtt',
+  'pgssub' || 'pgs' || 'hdmv_pgs_subtitle' => 'sup',
+  'dvdsub' || 'dvd_subtitle' => 'sub',
+  final other when other.isNotEmpty => other,
+  _ => 'srt',
+};
 
 /// 原盘直连：服务端不转码，mpv 自己解。绝大多数片源都该走这条。
+///
+/// 这是手拼兜底（服务端没给 DirectStreamUrl 时才用）：带容器扩展名
+/// （`stream.mkv`）、DeviceId 与 PlaySessionId，参数全部编码——缺这些时
+/// 买的账号常见 401/403（会话绑定 / WAF 校验）。
 String embyDirectStreamUrl({
   required String serverUrl,
   required String itemId,
   String? accessToken,
   String? mediaSourceId,
+  String? container,
+  String? deviceId,
+  String? playSessionId,
 }) {
-  final base = '$serverUrl/Videos/$itemId/stream';
+  final ext = (container ?? '').trim().toLowerCase();
+  final safeExt = RegExp(r'^[a-z0-9]{2,5}$').hasMatch(ext) ? '.$ext' : '';
+  final base = '$serverUrl/Videos/$itemId/stream$safeExt';
   return _withQuery(base, [
     'static=true',
     _mediaSourceParam(mediaSourceId),
+    if (deviceId != null && deviceId.isNotEmpty) 'DeviceId=${_enc(deviceId)}',
+    if (playSessionId != null && playSessionId.isNotEmpty)
+      'PlaySessionId=${_enc(playSessionId)}',
     _tokenParam(accessToken),
   ]);
 }
@@ -142,16 +158,34 @@ String embyDirectStreamUrl({
 ///
 /// [maxBitrateBps] 是「转码与串流」页里的画质上限，0 表示不限（服务端按
 /// 自己的转码策略挑）。Emby 认的是比特每秒，UI 上填的是 Mbps，换算在调用方做。
+///
+/// 手拼兜底（服务端没给 TranscodingUrl 时）：Emby 的清单名是
+/// `master.m3u8`，Jellyfin 是 `main.m3u8`，拼错必 404；PlaySessionId /
+/// StartTimeTicks / 音轨字幕索引缺了，服务端可能拒绝或从头转。
 String embyHlsStreamUrl({
   required String serverUrl,
   required String itemId,
   String? accessToken,
   String? mediaSourceId,
   int maxBitrateBps = 0,
+  String? playSessionId,
+  int? startTimeTicks,
+  int? audioStreamIndex,
+  int? subtitleStreamIndex,
+  String? deviceId,
+  bool isJellyfin = false,
 }) {
-  final base = '$serverUrl/Videos/$itemId/master.m3u8';
+  final base =
+      '$serverUrl/Videos/$itemId/${isJellyfin ? 'main' : 'master'}.m3u8';
   return _withQuery(base, [
     _mediaSourceParam(mediaSourceId),
+    if (deviceId != null && deviceId.isNotEmpty) 'DeviceId=${_enc(deviceId)}',
+    if (playSessionId != null && playSessionId.isNotEmpty)
+      'PlaySessionId=${_enc(playSessionId)}',
+    if (startTimeTicks != null && startTimeTicks > 0)
+      'StartTimeTicks=$startTimeTicks',
+    if (audioStreamIndex != null) 'AudioStreamIndex=$audioStreamIndex',
+    if (subtitleStreamIndex != null) 'SubtitleStreamIndex=$subtitleStreamIndex',
     'VideoCodec=h264',
     'AudioCodec=aac,mp3',
     'TranscodingMaxAudioChannels=2',
@@ -197,14 +231,20 @@ String embyLiveHlsUrl({
   return _withQuery(base, [
     _mediaSourceParam(mediaSourceId),
     if (liveStreamId != null && liveStreamId.isNotEmpty)
-      'LiveStreamId=$liveStreamId',
+      'LiveStreamId=${_enc(liveStreamId)}',
     _tokenParam(accessToken),
   ]);
 }
 
-/// 把 PlaybackInfo 给的相对地址（TranscodingUrl / DirectStreamUrl）
-/// 补成完整地址，并补上 api_key（相对地址里通常已经带了，重复带无害，
-/// 但已带就不重复加）。
+/// 把 PlaybackInfo 给的地址（TranscodingUrl / DirectStreamUrl）补成
+/// 当前线路能用的完整地址，并补上 api_key（已带就不重复加）。
+///
+/// 三种形态都要处理：
+///   * 相对路径 `/Videos/...`：拼当前 base；base 带路径前缀（反代
+///     `host/ccemby.eu.org`）时前缀只出现一次，服务端已带前缀就不重复；
+///   * 绝对地址但指向服务端内网/旧线路（路径是 /Videos|/Audio 出流）：
+///     重写 scheme/host/port + 前缀到当前线路，否则换线/反代后必死；
+///   * 其它绝对地址（STRM 外链等）：原样保留，只补 token。
 String embyAbsoluteUrl({
   required String serverUrl,
   required String relativeOrAbsolute,
@@ -212,13 +252,63 @@ String embyAbsoluteUrl({
 }) {
   var url = relativeOrAbsolute.trim();
   if (url.isEmpty) return '';
-  if (!url.contains('://')) {
-    url = url.startsWith('/') ? '$serverUrl$url' : '$serverUrl/$url';
+  final base = serverUrl.replaceAll(RegExp(r'/+$'), '');
+  final baseUri = Uri.tryParse(base);
+  final prefix = (baseUri?.path ?? '').replaceAll(RegExp(r'/+$'), '');
+
+  String withPrefix(String path) {
+    var p = path.startsWith('/') ? path : '/$path';
+    if (prefix.isNotEmpty && p != prefix && !p.startsWith('$prefix/')) {
+      p = '$prefix$p';
+    }
+    return p;
+  }
+
+  final parsed = Uri.tryParse(url);
+  if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
+    final isStreamPath =
+        parsed.path.contains('/Videos/') ||
+        parsed.path.contains('/Audio/') ||
+        parsed.path.endsWith('.m3u8');
+    if (isStreamPath && baseUri != null && baseUri.host.isNotEmpty) {
+      // 去掉服务端自带的前缀段再按当前 base 重拼，避免双前缀。
+      var path = parsed.path;
+      final videosAt = path.indexOf('/Videos/');
+      final audioAt = path.indexOf('/Audio/');
+      final cut = [
+        videosAt,
+        audioAt,
+      ].where((i) => i > 0).fold<int>(-1, (a, b) => a < 0 || b < a ? b : a);
+      if (cut > 0) path = path.substring(cut);
+      final rebuilt = Uri(
+        scheme: baseUri.scheme,
+        userInfo: baseUri.userInfo,
+        host: baseUri.host,
+        port: baseUri.hasPort ? baseUri.port : null,
+        path: withPrefix(path),
+        query: parsed.query.isEmpty ? null : parsed.query,
+      );
+      url = rebuilt.toString();
+    }
+  } else {
+    final qAt = url.indexOf('?');
+    final path = qAt >= 0 ? url.substring(0, qAt) : url;
+    final query = qAt >= 0 ? url.substring(qAt) : '';
+    final origin = baseUri != null && baseUri.host.isNotEmpty
+        ? '${baseUri.scheme}://${baseUri.authority}'
+        : base;
+    url = '$origin${withPrefix(path)}$query';
   }
   if (accessToken != null &&
       accessToken.isNotEmpty &&
-      !url.contains('api_key=')) {
+      !url.contains('api_key=') &&
+      !url.contains('ApiKey=')) {
     url = _withQuery(url, [_tokenParam(accessToken)]);
   }
   return url;
 }
+
+/// 日志脱敏：播放地址里的 api_key / token 不许进日志。
+String embyRedactUrl(String url) => url
+    .replaceAll(RegExp(r'([?&](?:api_key|ApiKey|token)=)[^&]*'), r'$1***')
+    .replaceAll(RegExp(r'(Token=")[^"]*'), r'$1***');

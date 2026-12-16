@@ -11,6 +11,7 @@ class EmbyPlaybackLaunch {
     required this.episodes,
     this.initialIndex = 0,
     this.isLive = false,
+    this.initialMediaSourceId,
   });
 
   final EmbyServer server;
@@ -29,4 +30,7 @@ class EmbyPlaybackLaunch {
   /// 播放器已消费：seek 条禁用、快进快退与手势 seek 不生效；
   /// 退出时由调用方关直播流（见 EmbyClient.closeLiveStream）。
   final bool isLive;
+
+  /// 详情页片源卡选中的媒体源 id，只作用于起播那一条。
+  final String? initialMediaSourceId;
 }

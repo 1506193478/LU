@@ -42,6 +42,16 @@ class _WatchlistPageState extends State<WatchlistPage> {
     if (mounted) setState(() {});
   }
 
+  /// 进详情前先把 activeServer 切到条目所在服务器，
+  /// 否则详情/播放会拿当前服务器去拉别的服务器的 id（串台）。
+  Future<void> _switchToServer(String? serverId) async {
+    if (serverId == null || serverId.isEmpty) return;
+    await EmbyService.instance.load();
+    if (EmbyService.instance.activeServer?.id == serverId) return;
+    if (!EmbyService.instance.servers.any((s) => s.id == serverId)) return;
+    await EmbyService.instance.setActive(serverId);
+  }
+
   Future<void> _open(WatchlistTicket ticket) async {
     if (ticket.isTmdb && ticket.tmdbId != null) {
       // 已入库的 TMDB 票直接进 Emby 详情，少绕一层。
@@ -49,18 +59,18 @@ class _WatchlistPageState extends State<WatchlistPage> {
         id: ticket.tmdbId!,
         mediaType: ticket.tmdbMediaType ?? TmdbMediaType.movie,
         title: ticket.title,
-        releaseDate:
-            ticket.year == null ? null : DateTime(ticket.year!),
+        releaseDate: ticket.year == null ? null : DateTime(ticket.year!),
       );
       final libraryItem = LibraryMatcher.instance.match(probe);
       if (libraryItem != null) {
+        // 索引条目属于 LibraryMatcher 加载时那台服务器，先切过去。
+        await _switchToServer(LibraryMatcher.instance.server?.id);
+        if (!mounted) return;
         await context.pushNamed('/emby/detail', arguments: libraryItem);
         return;
       }
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => TmdbDetailPage(item: probe),
-        ),
+        MaterialPageRoute<void>(builder: (_) => TmdbDetailPage(item: probe)),
       );
       return;
     }
@@ -74,14 +84,19 @@ class _WatchlistPageState extends State<WatchlistPage> {
           break;
         }
       }
-      final item = found ??
+      final item =
+          found ??
           EmbyItem(
             id: ticket.embyItemId!,
             name: ticket.title,
             type: ticket.mediaType == 'tv' ? 'Series' : 'Movie',
             productionYear: ticket.year,
           );
-      await EmbyService.instance.load();
+      // 票上存了来源服务器 id；老票没有就退回索引所在服务器。
+      await _switchToServer(
+        ticket.embyServerId ??
+            (found != null ? LibraryMatcher.instance.server?.id : null),
+      );
       if (!mounted) return;
       await context.pushNamed('/emby/detail', arguments: item);
     }
@@ -137,17 +152,20 @@ class _WatchlistPageState extends State<WatchlistPage> {
                       separatorBuilder: (_, __) => const SizedBox(height: 16),
                       itemBuilder: (context, index) {
                         final ticket = tickets[index];
-                        final inLibrary = ticket.isTmdb &&
+                        final inLibrary =
+                            ticket.isTmdb &&
                             ticket.tmdbId != null &&
-                            LibraryMatcher.instance.isInLibrary(TmdbItem(
-                              id: ticket.tmdbId!,
-                              mediaType: ticket.tmdbMediaType ??
-                                  TmdbMediaType.movie,
-                              title: ticket.title,
-                              releaseDate: ticket.year == null
-                                  ? null
-                                  : DateTime(ticket.year!),
-                            ));
+                            LibraryMatcher.instance.isInLibrary(
+                              TmdbItem(
+                                id: ticket.tmdbId!,
+                                mediaType:
+                                    ticket.tmdbMediaType ?? TmdbMediaType.movie,
+                                title: ticket.title,
+                                releaseDate: ticket.year == null
+                                    ? null
+                                    : DateTime(ticket.year!),
+                              ),
+                            );
                         return WatchlistTicketCard(
                           ticket: ticket,
                           inLibrary: inLibrary,
@@ -192,8 +210,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
           const SizedBox(height: 18),
           FilledButton.icon(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                  builder: (_) => const DiscoverPage()),
+              MaterialPageRoute<void>(builder: (_) => const DiscoverPage()),
             ),
             icon: const Icon(Icons.explore_rounded, size: 18),
             label: const Text('去发现页逛逛'),
@@ -292,9 +309,7 @@ class WatchlistTicketCard extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                             letterSpacing: 1.2,
                             color: LuColors.ink3(context),
-                            fontFeatures: const [
-                              FontFeature.tabularFigures()
-                            ],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -305,8 +320,11 @@ class WatchlistTicketCard extends StatelessWidget {
                           ),
                         if (ticket.rating != null && ticket.rating! > 0) ...[
                           const Spacer(),
-                          Icon(Icons.star_rounded,
-                              size: 14, color: const Color(0xFFFF9F0A)),
+                          Icon(
+                            Icons.star_rounded,
+                            size: 14,
+                            color: const Color(0xFFFF9F0A),
+                          ),
                           const SizedBox(width: 3),
                           Text(
                             ticket.rating!.toStringAsFixed(1),
@@ -348,16 +366,8 @@ class WatchlistTicketCard extends StatelessWidget {
           children: [
             card,
             // 齿孔上下缺口：用页面底色圆盖出撕票缺口。
-            Positioned(
-              right: 85,
-              top: -9,
-              child: _Notch(dark: dark),
-            ),
-            Positioned(
-              right: 85,
-              bottom: -9,
-              child: _Notch(dark: dark),
-            ),
+            Positioned(right: 85, top: -9, child: _Notch(dark: dark)),
+            Positioned(right: 85, bottom: -9, child: _Notch(dark: dark)),
           ],
         ),
       ),
@@ -403,8 +413,10 @@ class _Perforation extends StatelessWidget {
                 Container(
                   width: 3.5,
                   height: 3.5,
-                  decoration:
-                      BoxDecoration(color: color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
                 ),
             ],
           );

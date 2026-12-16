@@ -13,6 +13,8 @@ import 'package:XL/modules/history/history_module.dart';
 import 'package:XL/repositories/download_repository.dart';
 import 'package:XL/services/download/download_manager.dart';
 import 'package:XL/services/emby/emby_service.dart';
+import 'package:XL/services/emby/emby_stream_prefs.dart';
+import 'package:XL/services/emby/emby_stream_resolver.dart';
 import 'package:XL/services/video_source/services.dart';
 import 'package:XL/services/video_source/video_source_format.dart';
 import 'package:XL/bean/dialog/dialog_helper.dart';
@@ -35,10 +37,7 @@ part 'video_controller.g.dart';
 class VideoPageController = _VideoPageController with _$VideoPageController;
 
 class VideoEpisodeSelection {
-  const VideoEpisodeSelection({
-    required this.episode,
-    required this.road,
-  });
+  const VideoEpisodeSelection({required this.episode, required this.road});
 
   final int episode;
   final int road;
@@ -82,8 +81,10 @@ abstract class _VideoPageController with Store implements Disposable {
   String? _errorMessage;
 
   @observable
-  VideoEpisodeSelection selectedEpisode =
-      const VideoEpisodeSelection(episode: 1, road: 0);
+  VideoEpisodeSelection selectedEpisode = const VideoEpisodeSelection(
+    episode: 1,
+    road: 0,
+  );
 
   @observable
   VideoEpisodeSelection? playingEpisode;
@@ -216,17 +217,19 @@ abstract class _VideoPageController with Store implements Disposable {
     // 这样 `_resolveOnlineEpisode` 不用改就能直接用，pageUrl 正好是 item id。
     roadList
       ..clear()
-      ..add(Road(
-        name: '正片',
-        data: [for (final episode in _embyEpisodes) episode.itemId],
-        identifier: [for (final episode in _embyEpisodes) episode.title],
-      ));
+      ..add(
+        Road(
+          name: '正片',
+          data: [for (final episode in _embyEpisodes) episode.itemId],
+          identifier: [for (final episode in _embyEpisodes) episode.title],
+        ),
+      );
 
     // 起播集由调用方决定（用户点了哪一集就播哪一集）。
     // 该集自己的续播进度在 `_changeEmbyEpisode` 里按集号去查，
     // 所以这里不需要碰 `_initOnlineMode` 的"上次看到第几集"逻辑。
-    final int first = args.initialEpisode < 1 ||
-            args.initialEpisode > _embyEpisodes.length
+    final int first =
+        args.initialEpisode < 1 || args.initialEpisode > _embyEpisodes.length
         ? 1
         : args.initialEpisode;
     selectedEpisode = VideoEpisodeSelection(episode: first, road: 0);
@@ -239,7 +242,8 @@ abstract class _VideoPageController with Store implements Disposable {
       _playbackHistoryIdentity = null;
     }
     KazumiLogger().i(
-        'VideoPageController: initialized for emby playback, ${_embyEpisodes.length} episode(s)');
+      'VideoPageController: initialized for emby playback, ${_embyEpisodes.length} episode(s)',
+    );
   }
 
   void _setEmbyHistoryIdentity(EpisodeRef episode) {
@@ -268,8 +272,9 @@ abstract class _VideoPageController with Store implements Disposable {
   }) {
     this.bangumiItem = bangumiItem;
     _offlinePluginName = pluginName;
-    title =
-        bangumiItem.nameCn.isNotEmpty ? bangumiItem.nameCn : bangumiItem.name;
+    title = bangumiItem.nameCn.isNotEmpty
+        ? bangumiItem.nameCn
+        : bangumiItem.name;
     isOfflineMode = true;
     _loading = false;
 
@@ -296,7 +301,8 @@ abstract class _VideoPageController with Store implements Disposable {
       _playbackHistoryIdentity = null;
     }
     KazumiLogger().i(
-        'VideoPageController: initialized for offline playback, episode $episodeNumber (position: ${selected.episode})');
+      'VideoPageController: initialized for offline playback, episode $episodeNumber (position: ${selected.episode})',
+    );
   }
 
   void _buildOfflineRoadList(List<DownloadEpisode> episodes) {
@@ -306,11 +312,13 @@ abstract class _VideoPageController with Store implements Disposable {
     _offlineEpisodesByNumber.clear();
     _offlineEpisodesByNumber.addAll(snapshot.episodesByNumber);
     _offlineDisplayRoadToOriginalRoad.clear();
-    _offlineDisplayRoadToOriginalRoad
-        .addAll(snapshot.displayRoadToOriginalRoad);
+    _offlineDisplayRoadToOriginalRoad.addAll(
+      snapshot.displayRoadToOriginalRoad,
+    );
     _offlineOriginalRoadToDisplayRoad.clear();
-    _offlineOriginalRoadToDisplayRoad
-        .addAll(snapshot.originalRoadToDisplayRoad);
+    _offlineOriginalRoadToDisplayRoad.addAll(
+      snapshot.originalRoadToDisplayRoad,
+    );
   }
 
   String get offlinePluginName => _offlinePluginName;
@@ -443,7 +451,8 @@ abstract class _VideoPageController with Store implements Disposable {
       displayTitle: episodeTitle,
       pageUrl: downloadEpisode?.episodePageUrl ?? '',
       episodeNumber: episodeNumber,
-      originalRoadIndex: downloadEpisode?.road ??
+      originalRoadIndex:
+          downloadEpisode?.road ??
           _offlineDisplayRoadToOriginalRoad[targetRoad] ??
           targetRoad,
     );
@@ -542,7 +551,8 @@ abstract class _VideoPageController with Store implements Disposable {
     final resolvedEpisode = _resolveOnlineEpisode(episode, road: currentRoad);
     if (resolvedEpisode == null) {
       KazumiLogger().e(
-          'VideoPageController: failed to resolve online episode. road=$currentRoad, episode=$episode');
+        'VideoPageController: failed to resolve online episode. road=$currentRoad, episode=$episode',
+      );
       _failLoading('集数解析失败');
       return;
     }
@@ -550,8 +560,9 @@ abstract class _VideoPageController with Store implements Disposable {
     _applyResolvedSelection(resolvedEpisode);
     _setOnlineHistoryIdentity(resolvedEpisode);
 
-    KazumiLogger()
-        .i('VideoPageController: changed to ${resolvedEpisode.displayTitle}');
+    KazumiLogger().i(
+      'VideoPageController: changed to ${resolvedEpisode.displayTitle}',
+    );
     final urlItem = normalizeEpisodeUrl(
       currentPlugin.baseUrl,
       resolvedEpisode.pageUrl,
@@ -572,11 +583,14 @@ abstract class _VideoPageController with Store implements Disposable {
     required AsyncSession session,
     required PlayerController playerController,
   }) async {
-    final resolvedEpisode =
-        _resolveOfflineEpisode(selection.episode, road: selection.road);
+    final resolvedEpisode = _resolveOfflineEpisode(
+      selection.episode,
+      road: selection.road,
+    );
     if (resolvedEpisode == null) {
       KazumiLogger().e(
-          'VideoPageController: failed to resolve offline episode. road=${selection.road}, episode=${selection.episode}');
+        'VideoPageController: failed to resolve offline episode. road=${selection.road}, episode=${selection.episode}',
+      );
       _failLoading('集数解析失败');
       return;
     }
@@ -596,11 +610,13 @@ abstract class _VideoPageController with Store implements Disposable {
       return;
     }
     _finishLoading();
-    final resolvedOffset =
-        offset > 0 ? offset : getHistoryOffsetFor(_playbackHistoryIdentity!);
+    final resolvedOffset = offset > 0
+        ? offset
+        : getHistoryOffsetFor(_playbackHistoryIdentity!);
 
     KazumiLogger().i(
-        'VideoPageController: offline episode changed to ${resolvedEpisode.historyEpisodeNumber} (index: ${selection.episode}), path: $localPath');
+      'VideoPageController: offline episode changed to ${resolvedEpisode.historyEpisodeNumber} (index: ${selection.episode}), path: $localPath',
+    );
 
     final params = PlaybackInitParams(
       videoUrl: localPath,
@@ -618,8 +634,9 @@ abstract class _VideoPageController with Store implements Disposable {
       referer: '',
       currentRoad: resolvedEpisode.roadIndex,
       coverUrl: bangumiItem.images['large'],
-      bangumiName:
-          bangumiItem.nameCn.isNotEmpty ? bangumiItem.nameCn : bangumiItem.name,
+      bangumiName: bangumiItem.nameCn.isNotEmpty
+          ? bangumiItem.nameCn
+          : bangumiItem.name,
       bangumiOriginalName: bangumiItem.name,
     );
 
@@ -640,11 +657,14 @@ abstract class _VideoPageController with Store implements Disposable {
     required AsyncSession session,
     required PlayerController playerController,
   }) async {
-    final resolvedEpisode =
-        _resolveOnlineEpisode(selection.episode, road: selection.road);
+    final resolvedEpisode = _resolveOnlineEpisode(
+      selection.episode,
+      road: selection.road,
+    );
     if (resolvedEpisode == null) {
       KazumiLogger().e(
-          'VideoPageController: failed to resolve emby episode. episode=${selection.episode}');
+        'VideoPageController: failed to resolve emby episode. episode=${selection.episode}',
+      );
       _failLoading('集数解析失败');
       return;
     }
@@ -660,8 +680,9 @@ abstract class _VideoPageController with Store implements Disposable {
     if (session.isStale) {
       return;
     }
-    final resolvedOffset =
-        offset > 0 ? offset : getHistoryOffsetFor(_playbackHistoryIdentity!);
+    final resolvedOffset = offset > 0
+        ? offset
+        : getHistoryOffsetFor(_playbackHistoryIdentity!);
     final client = EmbyService.instance.clientFor(server);
     final bool directPlay = GStorage.getSetting(SettingsKeys.embyDirectPlay);
     // `_resolveOnlineEpisode` 把 item id 放在 pageUrl 里。
@@ -678,7 +699,7 @@ abstract class _VideoPageController with Store implements Disposable {
     final choice = await _pickEmbyStream(
       client: client,
       itemId: itemId,
-      mediaSourceId: mediaSource?.id,
+      source: mediaSource,
       preferDirect: directPlay,
     );
     if (session.isStale) return;
@@ -719,9 +740,10 @@ abstract class _VideoPageController with Store implements Disposable {
     );
 
     KazumiLogger().i(
-        'VideoPageController: emby episode ${resolvedEpisode.listIndex} -> '
-        '${choice.format == VideoSourceFormat.hls ? "hls" : "direct"}, '
-        'mediaSourceId=${mediaSource?.id ?? "(none)"}');
+      'VideoPageController: emby episode ${resolvedEpisode.listIndex} -> '
+      '${choice.format == VideoSourceFormat.hls ? "hls" : "direct"}, '
+      'mediaSourceId=${mediaSource?.id ?? "(none)"}',
+    );
 
     final initialized = await playerController.init(params);
     if (session.isActive && initialized) {
@@ -750,42 +772,33 @@ abstract class _VideoPageController with Store implements Disposable {
   Future<_EmbyStreamChoice> _pickEmbyStream({
     required EmbyClient client,
     required String itemId,
-    required String? mediaSourceId,
+    required EmbyMediaSource? source,
     required bool preferDirect,
   }) async {
-    final attempts = <_EmbyStreamAttempt>[
-      if (preferDirect) ...[
-        _EmbyStreamAttempt(
-          client.directStreamUrl(itemId, mediaSourceId: mediaSourceId),
-          VideoSourceFormat.auto,
-        ),
-        if (mediaSourceId != null && mediaSourceId.isNotEmpty)
-          _EmbyStreamAttempt(
-            client.directStreamUrl(itemId),
-            VideoSourceFormat.auto,
-          ),
-      ],
-      _EmbyStreamAttempt(
-        client.hlsStreamUrl(itemId, mediaSourceId: mediaSourceId),
-        VideoSourceFormat.hls,
-      ),
-      if (!preferDirect)
-        _EmbyStreamAttempt(
-          client.directStreamUrl(itemId, mediaSourceId: mediaSourceId),
-          VideoSourceFormat.auto,
-        ),
-    ];
-
+    // 与 Emby 专用播放器同一套候选：服务端地址优先，手拼兜底。
+    final attempts = EmbyStreamResolver.buildAttempts(
+      serverUrl: client.serverUrl,
+      itemId: itemId,
+      accessToken: client.accessToken,
+      deviceId: client.deviceId,
+      isJellyfin: client.isJellyfin,
+      source: source,
+      mode: EmbyStreamMode.auto,
+      preferDirect: preferDirect,
+    );
     String lastError = '';
     for (final attempt in attempts) {
       final probe = await client.probeStream(attempt.url);
       if (probe.isOk) {
-        return _EmbyStreamChoice(url: attempt.url, format: attempt.format);
+        return _EmbyStreamChoice(
+          url: attempt.url,
+          format: attempt.hls ? VideoSourceFormat.hls : VideoSourceFormat.auto,
+        );
       }
       lastError = probe.userMessage;
       KazumiLogger().w(
         'VideoPageController: emby stream probe failed '
-        '(${attempt.format == VideoSourceFormat.hls ? "hls" : "direct"}) -> $lastError',
+        '(${attempt.label}) -> $lastError',
       );
     }
     return _EmbyStreamChoice.failed(lastError.isEmpty ? '无法播放这一集' : lastError);
@@ -808,8 +821,9 @@ abstract class _VideoPageController with Store implements Disposable {
       );
       if (session.isActive && danmakuSession.isActive) {
         if (result.hasDanmakus) {
-          final bool enableDanmaku =
-              GStorage.getSetting(SettingsKeys.danmakuEnabledByDefault);
+          final bool enableDanmaku = GStorage.getSetting(
+            SettingsKeys.danmakuEnabledByDefault,
+          );
           playerController.danmaku.applyDanmakuLoad(
             result,
             enableDanmaku: enableDanmaku,
@@ -835,9 +849,15 @@ abstract class _VideoPageController with Store implements Disposable {
   }
 
   String? _getLocalVideoPath(
-      int bangumiId, String pluginName, int episodeNumber) {
-    final episode =
-        downloadRepository.getEpisode(bangumiId, pluginName, episodeNumber);
+    int bangumiId,
+    String pluginName,
+    int episodeNumber,
+  ) {
+    final episode = downloadRepository.getEpisode(
+      bangumiId,
+      pluginName,
+      episodeNumber,
+    );
     return downloadManager.getLocalVideoPath(episode);
   }
 
@@ -868,11 +888,13 @@ abstract class _VideoPageController with Store implements Disposable {
         return;
       }
       _finishLoading();
-      KazumiLogger()
-          .i('VideoPageController: resolved video URL: ${source.url}');
+      KazumiLogger().i(
+        'VideoPageController: resolved video URL: ${source.url}',
+      );
 
-      final bool forceAdBlocker =
-          GStorage.getSetting(SettingsKeys.forceAdBlocker);
+      final bool forceAdBlocker = GStorage.getSetting(
+        SettingsKeys.forceAdBlocker,
+      );
 
       final params = PlaybackInitParams(
         videoUrl: source.url,
@@ -949,8 +971,9 @@ abstract class _VideoPageController with Store implements Disposable {
     }
     final EpisodeCommentResponse value;
     try {
-      value =
-          await BangumiApi.getBangumiCommentsByEpisodeID(latestEpisodeInfo.id);
+      value = await BangumiApi.getBangumiCommentsByEpisodeID(
+        latestEpisodeInfo.id,
+      );
     } catch (_) {
       if (session.isStale) {
         return false;
@@ -962,15 +985,18 @@ abstract class _VideoPageController with Store implements Disposable {
     }
     final commentsList = value.commentList;
     if (!isCommentsAscending) {
-      commentsList
-          .sort((a, b) => b.comment.createdAt.compareTo(a.comment.createdAt));
+      commentsList.sort(
+        (a, b) => b.comment.createdAt.compareTo(a.comment.createdAt),
+      );
     } else {
-      commentsList
-          .sort((a, b) => a.comment.createdAt.compareTo(b.comment.createdAt));
+      commentsList.sort(
+        (a, b) => a.comment.createdAt.compareTo(b.comment.createdAt),
+      );
     }
     _applyEpisodeComments(episode, latestEpisodeInfo, commentsList);
     KazumiLogger().i(
-        'VideoPageController: loaded comments list length ${episodeCommentsList.length}');
+      'VideoPageController: loaded comments list length ${episodeCommentsList.length}',
+    );
     return true;
   }
 
@@ -1051,16 +1077,21 @@ OfflineRoadListSnapshot buildOfflineRoadListSnapshot(
     final displayRoad = roads.length;
     displayRoadToOriginalRoad[displayRoad] = originalRoad;
     originalRoadToDisplayRoad[originalRoad] = displayRoad;
-    roads.add(Road(
-      name: originalRoad >= 0
-          ? '播放列表${originalRoad + 1}'
-          : '播放列表${displayRoad + 1}',
-      data: roadEpisodes.map((e) => e.episodeNumber.toString()).toList(),
-      identifier: roadEpisodes
-          .map((e) =>
-              e.episodeName.isNotEmpty ? e.episodeName : '第${e.episodeNumber}集')
-          .toList(),
-    ));
+    roads.add(
+      Road(
+        name: originalRoad >= 0
+            ? '播放列表${originalRoad + 1}'
+            : '播放列表${displayRoad + 1}',
+        data: roadEpisodes.map((e) => e.episodeNumber.toString()).toList(),
+        identifier: roadEpisodes
+            .map(
+              (e) => e.episodeName.isNotEmpty
+                  ? e.episodeName
+                  : '第${e.episodeNumber}集',
+            )
+            .toList(),
+      ),
+    );
   }
 
   return OfflineRoadListSnapshot(
@@ -1111,8 +1142,9 @@ class EpisodeRef {
       pageUrl: pageUrl,
       sortNumber: parsedEpisodeNumber > 0 ? parsedEpisodeNumber : null,
       historyEpisodeNumber: listIndex,
-      danmakuEpisodeNumber:
-          parsedEpisodeNumber > 0 ? parsedEpisodeNumber : listIndex,
+      danmakuEpisodeNumber: parsedEpisodeNumber > 0
+          ? parsedEpisodeNumber
+          : listIndex,
       originalRoadIndex: roadIndex,
     );
   }
@@ -1136,28 +1168,20 @@ class _OfflineEpisodeRef extends EpisodeRef {
     required int episodeNumber,
     required super.originalRoadIndex,
   }) : super(
-          sortNumber: episodeNumber,
-          historyEpisodeNumber: episodeNumber,
-          danmakuEpisodeNumber: episodeNumber,
-        );
-}
-
-/// 一次候选地址尝试：地址 + 交给播放器时该用的格式。
-class _EmbyStreamAttempt {
-  const _EmbyStreamAttempt(this.url, this.format);
-
-  final String url;
-  final VideoSourceFormat format;
+         sortNumber: episodeNumber,
+         historyEpisodeNumber: episodeNumber,
+         danmakuEpisodeNumber: episodeNumber,
+       );
 }
 
 /// 挑地址的结果。`url` 为空表示全部尝试都失败，`error` 是给用户看的原因。
 class _EmbyStreamChoice {
   const _EmbyStreamChoice({required this.url, required this.format})
-      : error = '';
+    : error = '';
 
   const _EmbyStreamChoice.failed(this.error)
-      : url = '',
-        format = VideoSourceFormat.auto;
+    : url = '',
+      format = VideoSourceFormat.auto;
 
   final String url;
   final VideoSourceFormat format;

@@ -199,6 +199,8 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
 
   /// 选中集变了就把它的媒体流信息拉回来（媒体信息胶囊用）。
   Future<void> _ensureMedia(EmbyItem episode) async {
+    // 合集本身没有媒体源，别拿合集 id 去打 PlaybackInfo。
+    if (episode.type == 'BoxSet') return;
     if (_mediaCache.containsKey(episode.id)) return;
     // 条目自带媒体源（详情 / 单集列表带了 MediaSources）就直接用，
     // 徽标立刻有，不必再打一发 PlaybackInfo。
@@ -219,6 +221,37 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     }
   }
 
+  /// 合集播放解析：取合集子项里可直接播的（电影/视频）排成播放列表；
+  /// 子项全是剧集时取第一部剧的剧集列表。没有可播子项返回 null。
+  Future<({List<EmbyItem> items, String title})?> _resolveBoxSetPlayable(
+    EmbyServer server,
+  ) async {
+    try {
+      final client = EmbyService.instance.clientFor(server);
+      final children = await client.fetchItems(
+        userId: server.userId,
+        parentId: _item.id,
+        includeItemTypes: 'Movie,Series,Video',
+      );
+      final playable = children.where((e) => e.isPlayable).toList();
+      if (playable.isNotEmpty) {
+        return (items: playable, title: playable.first.name);
+      }
+      for (final series in children.where((e) => e.isSeries)) {
+        final episodes = await client.fetchEpisodes(
+          userId: server.userId,
+          seriesId: series.id,
+        );
+        if (episodes.isNotEmpty) {
+          return (items: episodes, title: series.name);
+        }
+      }
+    } catch (e) {
+      KazumiLogger().w('Emby detail: boxset children failed', error: e);
+    }
+    return null;
+  }
+
   Future<void> _play(List<EmbyItem> items, int index) async {
     if (_starting) return;
     final server = EmbyService.instance.activeServer;
@@ -228,27 +261,49 @@ class _EmbyDetailPageState extends State<EmbyDetailPage> {
     }
     if (index < 0 || index >= items.length) return;
     setState(() => _starting = true);
-    // 秒播：选中集时 _ensureMedia 已经预取过 PlaybackInfo 并进了客户端
-    // 60 秒缓存，播放器起播直接命中。这里再补一发当前集（缓存过期时
-    // 请求与路由跳转并行，播放器等的是同一份在途请求）和下一集预热。
-    final client = EmbyService.instance.clientFor(server);
-    client.prefetchPlaybackInfo(itemId: items[index].id, userId: server.userId);
-    if (index + 1 < items.length) {
+    try {
+      var playItems = items;
+      var playIndex = index;
+      var title = _item.name;
+      // 合集（BoxSet）本身不可播：播放按钮要播它的子项，
+      // 不能把合集 id 丢给播放器（必然加载失败）。
+      if (_item.type == 'BoxSet') {
+        final resolved = await _resolveBoxSetPlayable(server);
+        if (resolved == null) {
+          KazumiDialog.showToast(message: '合集里没有可播放的子项');
+          return;
+        }
+        playItems = resolved.items;
+        playIndex = 0;
+        title = resolved.title;
+      }
+      // 秒播：选中集时 _ensureMedia 已经预取过 PlaybackInfo 并进了客户端
+      // 60 秒缓存，播放器起播直接命中。这里再补一发当前集（缓存过期时
+      // 请求与路由跳转并行，播放器等的是同一份在途请求）和下一集预热。
+      final client = EmbyService.instance.clientFor(server);
       client.prefetchPlaybackInfo(
-        itemId: items[index + 1].id,
+        itemId: playItems[playIndex].id,
         userId: server.userId,
       );
-    }
-    KazumiLogger().i('[Emby秒播] play tap item=${items[index].id} index=$index');
-    try {
+      if (playIndex + 1 < playItems.length) {
+        client.prefetchPlaybackInfo(
+          itemId: playItems[playIndex + 1].id,
+          userId: server.userId,
+        );
+      }
+      KazumiLogger().i(
+        '[Emby秒播] play tap item=${playItems[playIndex].id} index=$playIndex',
+      );
+      if (!mounted) return;
       // 走 Emby 自己的播放器，不再借番剧那条链路（弹幕/一起看/假插件）。
       await context.pushNamed(
         '/emby/player',
         arguments: EmbyPlaybackLaunch(
           server: server,
-          title: _item.name,
-          episodes: items,
-          initialIndex: index,
+          title: title,
+          episodes: playItems,
+          initialIndex: playIndex,
+          initialMediaSourceId: _mediaCache[playItems[playIndex].id]?.id,
         ),
       );
     } finally {

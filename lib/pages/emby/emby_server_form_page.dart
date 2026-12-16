@@ -152,10 +152,17 @@ class _ServerSheetState extends State<_ServerSheet> {
     _note = TextEditingController(text: e?.note ?? '');
     _host = TextEditingController(text: e?.host ?? '');
     _path = TextEditingController(text: e?.path ?? '');
+    // 编辑已有服务器时 port=0 是「反代无端口」的明确语义，必须保留空，
+    // 不能回填默认 8096 把地址改坏；只有新建才预填默认端口（提示不变）。
+    final editing = widget.existing != null;
     _port = TextEditingController(
       text: (e?.port ?? 0) > 0
           ? '${e!.port}'
-          : ((_defaultPort[_type] ?? 0) > 0 ? '${_defaultPort[_type]}' : ''),
+          : (editing
+                ? ''
+                : ((_defaultPort[_type] ?? 0) > 0
+                      ? '${_defaultPort[_type]}'
+                      : '')),
     );
     _user = TextEditingController(text: e?.user ?? '');
     _password = TextEditingController(text: e?.password ?? '');
@@ -167,7 +174,8 @@ class _ServerSheetState extends State<_ServerSheet> {
     _strm = e?.strmDirect ?? false;
     _reportProgress = e?.reportProgress ?? true;
     _reminderDays = e?.unplayedReminderDays ?? 0;
-    _portTouched = (e?.port ?? 0) > 0;
+    // 编辑时端口（含空=无端口）都是用户已定的，自动探测不许再注入。
+    _portTouched = editing || (e?.port ?? 0) > 0;
     if (widget.existing == null && widget.existingEmbyServer == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_importClipboard(auto: true));
@@ -258,6 +266,10 @@ class _ServerSheetState extends State<_ServerSheet> {
           if (parsed.port > 0) {
             _port.text = '${parsed.port}';
             _portTouched = true;
+          } else if (widget.existing != null) {
+            // 编辑时粘进来的地址没端口 = 反代无端口，保留空、不探测注入。
+            _port.text = '';
+            _portTouched = true;
           } else {
             _portTouched = false;
           }
@@ -299,6 +311,10 @@ class _ServerSheetState extends State<_ServerSheet> {
       if (parsed.port > 0) {
         _port.text = '${parsed.port}';
         _portTouched = true;
+      } else if (widget.existing != null && value.contains('://')) {
+        // 编辑时粘贴完整 URL 且没带端口 = 反代无端口，别留着旧端口。
+        _port.text = '';
+        _portTouched = true;
       }
       if (parsed.https != null) setState(() => _https = parsed.https!);
       if (parsed.user.isNotEmpty && _user.text.isEmpty) {
@@ -323,7 +339,9 @@ class _ServerSheetState extends State<_ServerSheet> {
       _latencyLabel = '识别端口中…';
     });
     try {
-      if (_portTouched && _port.text.trim().isNotEmpty) {
+      // 端口已被用户定下（含主动清空=反代无端口）就只测延迟，
+      // 不许探测结果把空端口又填上 443/8096。
+      if (_portTouched) {
         await _refreshLatency();
         return;
       }

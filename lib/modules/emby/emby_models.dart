@@ -759,6 +759,8 @@ class EmbyMediaSource {
     this.liveStreamId,
     this.transcodingUrl,
     this.directStreamUrl,
+    this.playSessionId,
+    this.supportsTranscoding = false,
   });
 
   final String id;
@@ -795,6 +797,34 @@ class EmbyMediaSource {
 
   /// 服务端拼好的直连地址（相对路径）。
   final String? directStreamUrl;
+
+  /// PlaybackInfo 顶层给的会话 id。出流地址与进度上报都要带它，
+  /// 缺了买的账号常见 401/403（会话绑定）。条目详情里没有这一项。
+  final String? playSessionId;
+
+  /// 服务端是否愿意转码（PlaybackInfo 的 SupportsTranscoding）。
+  final bool supportsTranscoding;
+
+  EmbyMediaSource withPlaySessionId(String? sessionId) => EmbyMediaSource(
+    id: id,
+    name: name,
+    container: container,
+    bitrate: bitrate,
+    sizeBytes: sizeBytes,
+    supportsDirectPlay: supportsDirectPlay,
+    supportsDirectStream: supportsDirectStream,
+    runTimeTicks: runTimeTicks,
+    introStartTicks: introStartTicks,
+    introEndTicks: introEndTicks,
+    outroStartTicks: outroStartTicks,
+    chapters: chapters,
+    mediaStreams: mediaStreams,
+    liveStreamId: liveStreamId,
+    transcodingUrl: transcodingUrl,
+    directStreamUrl: directStreamUrl,
+    playSessionId: sessionId ?? playSessionId,
+    supportsTranscoding: supportsTranscoding,
+  );
 
   List<EmbyMediaStream> get audioStreams =>
       mediaStreams.where((s) => s.isAudio).toList();
@@ -879,6 +909,7 @@ class EmbyMediaSource {
       liveStreamId: json['LiveStreamId']?.toString(),
       transcodingUrl: json['TranscodingUrl']?.toString(),
       directStreamUrl: json['DirectStreamUrl']?.toString(),
+      supportsTranscoding: json['SupportsTranscoding'] == true,
       mediaStreams: streams is List
           ? [
               for (final s in streams)

@@ -38,6 +38,28 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
 
   bool get _isDav => widget.server != null;
 
+  /// baseUrl 自带的路径前缀（如 `/dav`）。条目 href 已含这个前缀，
+  /// 它本身就是根目录，不能再当一层子目录往上走。
+  String get _basePath {
+    final raw = Uri.tryParse(widget.server?.baseUrl ?? '')?.path ?? '';
+    String decoded;
+    try {
+      decoded = Uri.decodeComponent(raw);
+    } catch (_) {
+      decoded = raw;
+    }
+    final trimmed = decoded.replaceAll(RegExp(r'/$'), '');
+    return trimmed == '/' ? '' : trimmed;
+  }
+
+  /// 把请求路径归一：根目录（'' / '/' / base 前缀本身）统一存 ''，
+  /// 这样「上一级」只在真的进了子目录时才出现。
+  String _normalizeDavPath(String path) {
+    final trimmed = path.replaceAll(RegExp(r'/$'), '');
+    if (trimmed.isEmpty || trimmed == _basePath) return '';
+    return path;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -64,7 +86,7 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
       if (!mounted) return;
       setState(() {
         _dav = items;
-        _davPath = path;
+        _davPath = _normalizeDavPath(path);
         _loading = false;
       });
     } catch (e) {
@@ -87,11 +109,7 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
       _toast('${entry.name} 不是视频文件');
       return;
     }
-    luPlay(
-      context,
-      title: entry.name,
-      url: client.playableUrl(entry),
-    );
+    luPlay(context, title: entry.name, url: client.playableUrl(entry));
   }
 
   bool _looksLikeVideo(String name) {
@@ -230,9 +248,11 @@ class _EmbyVaultBrowsePageState extends State<EmbyVaultBrowsePage> {
             leading: const Icon(Icons.arrow_upward_rounded),
             title: const Text('上一级'),
             onTap: () {
-              final parent = _davPath.replaceAll(RegExp(r'/$'), '');
-              final cut = parent.lastIndexOf('/');
-              _list(cut <= 0 ? '' : parent.substring(0, cut));
+              final current = _davPath.replaceAll(RegExp(r'/$'), '');
+              final cut = current.lastIndexOf('/');
+              // 父级就是 base 根（或已在根上）时直接回根，不多绕一层。
+              final parent = cut <= 0 ? '' : current.substring(0, cut);
+              _list(parent == _basePath ? '' : parent);
             },
           );
         }

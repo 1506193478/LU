@@ -89,7 +89,7 @@ class EmbyClient {
     required String serverUrl,
     List<String> backupUrls = const <String>[],
     this.accessToken,
-    bool allowBadCertificate = false,
+    this.allowBadCertificate = false,
     String? deviceId,
   }) : _mainUrl = serverUrl,
        _backups = List<String>.unmodifiable(
@@ -127,7 +127,17 @@ class EmbyClient {
   String _activeUrl;
 
   final String? accessToken;
+
+  /// 允许自签证书。dio 与 mpv 必须一致：只放行 dio 时能登录不能播。
+  final bool allowBadCertificate;
   final String _deviceId;
+
+  String get deviceId => _deviceId;
+
+  /// 服务端是不是 Jellyfin（清单名 main.m3u8）。从 PlaybackInfo 的
+  /// TranscodingUrl 形态学到，学到之前按 Emby 的 master.m3u8 拼。
+  bool _isJellyfin = false;
+  bool get isJellyfin => _isJellyfin;
   late final Dio _dio;
 
   /// 当前生效的基址。图片、直链、HLS 地址都按它拼，所以切线路之后
@@ -142,14 +152,29 @@ class EmbyClient {
 
   /// 播放起播失败时切到下一条线路，成功返回 true。
   /// 切完记住，后续请求和播放都从新线路走。
+  /// 本轮起播已经试过且失败的线路。换线只往没试过的走，
+  /// 绝不切回刚失败的那条（旧逻辑 lines[1] 常是死主线）。
+  final Set<String> _triedLines = {};
+
   bool rotateLine() {
     final lines = _lines;
     if (lines.length < 2) return false;
-    final next = lines[1];
-    _activeUrl = next;
-    KazumiLogger().i('Emby: 播放失败切换线路 → $next');
-    return true;
+    _triedLines.add(_activeUrl);
+    for (final next in lines) {
+      if (_triedLines.contains(next)) continue;
+      _activeUrl = next;
+      KazumiLogger().i('Emby: 播放失败切换线路 → $next');
+      return true;
+    }
+    return false;
   }
+
+  /// 新一轮起播（用户主动点播/换集）时清掉失败记录，线路重新可试。
+  void resetLineRotation() => _triedLines.clear();
+
+  /// 还有没试过的线路吗（回退链决策用）。
+  bool get hasUntriedLine =>
+      _lines.any((l) => l != _activeUrl && !_triedLines.contains(l));
 
   /// 要尝试的线路顺序：当前生效的排第一，然后主线路，最后按配置顺序的备用。
   List<String> get _lines {
@@ -185,6 +210,7 @@ class EmbyClient {
           _activeUrl = baseUrl;
           KazumiLogger().i('Emby: 线路切换 → $baseUrl');
         }
+        _triedLines.remove(baseUrl);
         return response;
       } on DioException catch (e) {
         if (!_isLineDown(e)) rethrow;
@@ -199,13 +225,19 @@ class EmbyClient {
   ///
   /// 超时只认 connectTimeout：receiveTimeout 是服务器接了连接但回得慢，
   /// 换个地址通常也没用，反而把用户的等待时间翻倍。
-  bool _isLineDown(DioException e) => switch (e.type) {
-    DioExceptionType.connectionError ||
-    DioExceptionType.connectionTimeout ||
-    DioExceptionType.sendTimeout ||
-    DioExceptionType.unknown => true,
-    _ => false,
-  };
+  bool _isLineDown(DioException e) {
+    // 反代网关错误（502/503/504）说明这条线路的后端不通，换线有意义；
+    // 401/403/404 是账号/资源问题，换线也一样，不换。
+    final status = e.response?.statusCode;
+    if (status == 502 || status == 503 || status == 504) return true;
+    return switch (e.type) {
+      DioExceptionType.connectionError ||
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.unknown => true,
+      _ => false,
+    };
+  }
 
   /// MediaBrowser 认证串，Emby / Jellyfin 通用格式。
   String _authorizationValue({String? token}) {
@@ -228,12 +260,30 @@ class EmbyClient {
     return 'Unknown';
   }
 
+  String get userAgent => 'LU/$_clientVersion (${_deviceLabel()})';
+
   Map<String, String> get _authHeaders {
     final value = _authorizationValue(token: accessToken);
     return {
       'X-Emby-Authorization': value,
       'Authorization': value,
       'Accept': 'application/json',
+      'User-Agent': userAgent,
+    };
+  }
+
+  /// mpv 起播请求头：与 dio 同一套完整身份（Client/Device/DeviceId/
+  /// Version/Token）+ UA + Referer。旧版只有 Token，卖家 WAF/会话绑定
+  /// 会造成「API 通、播放 401/403」。
+  Map<String, String> get playbackHeaders {
+    final value = _authorizationValue(token: accessToken);
+    return {
+      if (accessToken != null && accessToken!.isNotEmpty)
+        'X-Emby-Token': accessToken!,
+      'X-Emby-Authorization': value,
+      'Authorization': value,
+      'User-Agent': userAgent,
+      'Referer': serverUrl.endsWith('/') ? serverUrl : '$serverUrl/',
     };
   }
 
@@ -615,25 +665,50 @@ class EmbyClient {
   ///
   /// [mediaSourceId] 必须来自 `PlaybackInfo`，**不能传条目 id**——传错就是 400。
   /// 传 null 时地址里不带该参数，服务端会自己挑唯一媒体源。
-  String directStreamUrl(String itemId, {String? mediaSourceId}) =>
-      embyDirectStreamUrl(
-        serverUrl: serverUrl,
-        itemId: itemId,
-        accessToken: accessToken,
-        mediaSourceId: mediaSourceId,
-      );
+  String directStreamUrl(
+    String itemId, {
+    String? mediaSourceId,
+    String? container,
+    String? playSessionId,
+  }) => embyDirectStreamUrl(
+    serverUrl: serverUrl,
+    itemId: itemId,
+    accessToken: accessToken,
+    mediaSourceId: mediaSourceId,
+    container: container,
+    deviceId: _deviceId,
+    playSessionId: playSessionId,
+  );
+
+  /// 服务端给的出流地址（DirectStreamUrl/TranscodingUrl）补成当前线路
+  /// 完整地址。优先用它，不要手拼。
+  String serverStreamUrl(String relativeOrAbsolute) => embyAbsoluteUrl(
+    serverUrl: serverUrl,
+    relativeOrAbsolute: relativeOrAbsolute,
+    accessToken: accessToken,
+  );
 
   /// 转码兜底：让服务端出 HLS。遇到 mpv 解不了的编码时才用。
   String hlsStreamUrl(
     String itemId, {
     String? mediaSourceId,
     int maxBitrateBps = 0,
+    String? playSessionId,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
   }) => embyHlsStreamUrl(
     serverUrl: serverUrl,
     itemId: itemId,
     accessToken: accessToken,
     mediaSourceId: mediaSourceId,
     maxBitrateBps: maxBitrateBps,
+    playSessionId: playSessionId,
+    startTimeTicks: startTimeTicks,
+    audioStreamIndex: audioStreamIndex,
+    subtitleStreamIndex: subtitleStreamIndex,
+    deviceId: _deviceId,
+    isJellyfin: _isJellyfin,
   );
 
   // ------------------------------------------------------------ 播放信息
@@ -649,7 +724,16 @@ class EmbyClient {
   _playbackInfoCache = {};
   final Map<String, Future<EmbyMediaSource?>> _playbackInfoInFlight = {};
 
-  String _playbackInfoKey(String itemId, String userId) => '$userId:$itemId';
+  String _playbackInfoKey(
+    String itemId,
+    String userId, {
+    String? mediaSourceId,
+    int maxBitrateBps = 0,
+    bool enableDirectPlay = true,
+    bool enableTranscoding = true,
+  }) =>
+      '$userId:$itemId:${mediaSourceId ?? ''}:$maxBitrateBps:'
+      '${enableDirectPlay ? 1 : 0}${enableTranscoding ? 1 : 0}';
 
   /// 预取 PlaybackInfo（详情页选中集 / 播放器预热下一集时调用）。
   ///
@@ -682,6 +766,14 @@ class EmbyClient {
     bool autoOpenLiveStream = false,
     bool consume = false,
     bool forceRefresh = false,
+    String? mediaSourceId,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+    int maxBitrateBps = 0,
+    bool enableDirectPlay = true,
+    bool enableDirectStream = true,
+    bool enableTranscoding = true,
   }) {
     // 直播流是一次性的（LiveStreamId 用完要关），不能走缓存/预取复用。
     if (autoOpenLiveStream) {
@@ -689,9 +781,24 @@ class EmbyClient {
         itemId: itemId,
         userId: userId,
         autoOpenLiveStream: true,
+        mediaSourceId: mediaSourceId,
+        startTimeTicks: startTimeTicks,
+        audioStreamIndex: audioStreamIndex,
+        subtitleStreamIndex: subtitleStreamIndex,
+        maxBitrateBps: maxBitrateBps,
+        enableDirectPlay: enableDirectPlay,
+        enableDirectStream: enableDirectStream,
+        enableTranscoding: enableTranscoding,
       );
     }
-    final key = _playbackInfoKey(itemId, userId);
+    final key = _playbackInfoKey(
+      itemId,
+      userId,
+      mediaSourceId: mediaSourceId,
+      maxBitrateBps: maxBitrateBps,
+      enableDirectPlay: enableDirectPlay,
+      enableTranscoding: enableTranscoding,
+    );
     if (!forceRefresh) {
       final cached = _playbackInfoCache[key];
       if (cached != null &&
@@ -711,8 +818,19 @@ class EmbyClient {
         });
       }
     }
-    final future = _fetchPlaybackInfoUncached(itemId: itemId, userId: userId)
-        .then((source) {
+    final future =
+        _fetchPlaybackInfoUncached(
+          itemId: itemId,
+          userId: userId,
+          mediaSourceId: mediaSourceId,
+          startTimeTicks: startTimeTicks,
+          audioStreamIndex: audioStreamIndex,
+          subtitleStreamIndex: subtitleStreamIndex,
+          maxBitrateBps: maxBitrateBps,
+          enableDirectPlay: enableDirectPlay,
+          enableDirectStream: enableDirectStream,
+          enableTranscoding: enableTranscoding,
+        ).then((source) {
           if (source != null) {
             _playbackInfoCache[key] = (source: source, at: DateTime.now());
           }
@@ -733,31 +851,66 @@ class EmbyClient {
     required String itemId,
     required String userId,
     bool autoOpenLiveStream = false,
+    String? mediaSourceId,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+    int maxBitrateBps = 0,
+    bool enableDirectPlay = true,
+    bool enableDirectStream = true,
+    bool enableTranscoding = true,
   }) async {
+    // 协商字段同时进 query 与 body：Emby/Jellyfin 不同版本认的位置
+    // 不一致，买的账号后面还可能挡着只透传一边的反代。原画不限码率时
+    // 不传上限（旧版写死 1e9，服务端可能判不支持直连只给转码）。
+    final negotiation = <String, dynamic>{
+      'UserId': userId,
+      'AutoOpenLiveStream': autoOpenLiveStream,
+      'EnableDirectPlay': enableDirectPlay,
+      'EnableDirectStream': enableDirectStream,
+      'EnableTranscoding': enableTranscoding,
+      if (mediaSourceId != null && mediaSourceId.isNotEmpty)
+        'MediaSourceId': mediaSourceId,
+      if (startTimeTicks != null && startTimeTicks > 0)
+        'StartTimeTicks': startTimeTicks,
+      if (audioStreamIndex != null) 'AudioStreamIndex': audioStreamIndex,
+      if (subtitleStreamIndex != null)
+        'SubtitleStreamIndex': subtitleStreamIndex,
+      if (maxBitrateBps > 0) 'MaxStreamingBitrate': maxBitrateBps,
+    };
     try {
       final body = await _postJson(
         '/Items/$itemId/PlaybackInfo',
-        query: {'UserId': userId},
-        data: {
-          'UserId': userId,
-          'AutoOpenLiveStream': autoOpenLiveStream,
-          // 把 mpv 的解码能力如实报给服务端：不报的话服务端按最保守的
-          // 默认 profile 判断，SupportsDirectPlay 常为 false，甚至主动
-          // 建议转码。mpv 几乎什么容器/编码都能解，声明宽一点，
-          // 直连优先才落得下去。服务端不认这个 profile 时请求会失败，
-          // 调用方有不带 MediaSourceId 的兜底地址，不会黑屏。
-          'DeviceProfile': _mpvDeviceProfile,
-          'MaxStreamingBitrate': 1000000000,
-        },
+        query: negotiation,
+        data: {...negotiation, 'DeviceProfile': _mpvDeviceProfile},
       );
       final sources = body['MediaSources'];
       if (sources is! List || sources.isEmpty) return null;
-      final first = sources.first;
-      if (first is! Map) return null;
-      final source = EmbyMediaSource.fromJson(Map<String, dynamic>.from(first));
-      return source.id.isEmpty ? null : source;
+      final playSessionId = body['PlaySessionId']?.toString();
+      EmbyMediaSource? picked;
+      for (final raw in sources) {
+        if (raw is! Map) continue;
+        final source = EmbyMediaSource.fromJson(Map<String, dynamic>.from(raw));
+        if (source.id.isEmpty) continue;
+        picked ??= source;
+        if (mediaSourceId != null && source.id == mediaSourceId) {
+          picked = source;
+          break;
+        }
+      }
+      if (picked == null) return null;
+      final transcoding = picked.transcodingUrl ?? '';
+      if (transcoding.contains('main.m3u8')) _isJellyfin = true;
+      if (transcoding.contains('master.m3u8')) _isJellyfin = false;
+      return picked.withPlaySessionId(playSessionId);
+    } on EmbyApiException catch (e) {
+      // 状态码保留进日志（脱敏：不打 URL/token），上层靠手拼兜底。
+      KazumiLogger().w(
+        'Emby: playback info failed status=${e.statusCode} '
+        'msg=${e.message}, fallback to plain url',
+      );
+      return null;
     } catch (e) {
-      // 拿不到就退回"不带 MediaSourceId"的地址，服务端会自己挑媒体源。
       KazumiLogger().w(
         'Emby: playback info failed, fallback to plain url',
         error: e,
@@ -769,18 +922,14 @@ class EmbyClient {
   /// mpv 的直连能力声明（Emby/Jellyfin 的 DeviceProfile 形状）。
   static const Map<String, dynamic> _mpvDeviceProfile = {
     'Name': 'LU (mpv)',
-    'MaxStreamingBitrate': 1000000000,
     'DirectPlayProfiles': [
       {
-        'Container':
-            'mkv,mp4,m4v,mov,avi,wmv,flv,ts,m2ts,mts,webm,mpg,mpeg,rmvb,rm,vob,ogv,3gp',
+        'Container': 'mkv,mp4,m4v,mov,ts,m2ts,webm,avi',
         'Type': 'Video',
-        'VideoCodec':
-            'h264,hevc,vp9,vp8,av1,mpeg4,mpeg2video,vc1,wmv3,rv40,theora,mjpeg',
-        'AudioCodec':
-            'aac,mp3,flac,ac3,eac3,dts,truehd,opus,vorbis,pcm,alac,mp2,wma',
+        'VideoCodec': 'h264,hevc,vp9,av1,mpeg4',
+        'AudioCodec': 'aac,mp3,ac3,eac3,dts,flac,opus,vorbis,pcm',
       },
-      {'Container': 'mp3,flac,aac,m4a,ogg,opus,wav,wma,ape', 'Type': 'Audio'},
+      {'Container': 'mp3,flac,aac,m4a,ogg,opus,wav', 'Type': 'Audio'},
     ],
     'TranscodingProfiles': [
       {
@@ -791,12 +940,50 @@ class EmbyClient {
         'Protocol': 'hls',
         'Context': 'Streaming',
       },
+      {
+        'Container': 'mp4',
+        'Type': 'Video',
+        'VideoCodec': 'h264',
+        'AudioCodec': 'aac,mp3',
+        'Protocol': 'hls',
+        'Context': 'Streaming',
+      },
+      {
+        'Container': 'mp3',
+        'Type': 'Audio',
+        'AudioCodec': 'mp3',
+        'Protocol': 'http',
+        'Context': 'Streaming',
+      },
+    ],
+    'CodecProfiles': [
+      {
+        'Type': 'Video',
+        'Conditions': [
+          {
+            'Condition': 'LessThanEqual',
+            'Property': 'Width',
+            'Value': '3840',
+            'IsRequired': false,
+          },
+          {
+            'Condition': 'LessThanEqual',
+            'Property': 'Height',
+            'Value': '2160',
+            'IsRequired': false,
+          },
+        ],
+      },
     ],
     'SubtitleProfiles': [
       {'Format': 'srt', 'Method': 'External'},
+      {'Format': 'srt', 'Method': 'Embed'},
       {'Format': 'ass', 'Method': 'External'},
+      {'Format': 'ass', 'Method': 'Embed'},
       {'Format': 'ssa', 'Method': 'External'},
       {'Format': 'vtt', 'Method': 'External'},
+      {'Format': 'vtt', 'Method': 'Embed'},
+      {'Format': 'pgssub', 'Method': 'Embed'},
     ],
   };
 
@@ -931,7 +1118,11 @@ class EmbyClient {
       final response = await _dio.get<ResponseBody>(
         url,
         options: Options(
-          headers: {..._authHeaders, 'Range': 'bytes=0-1023'},
+          headers: {
+            ..._authHeaders,
+            // HLS 清单带 Range 可能被服务端误判/截断，只对直连文件探 1KB。
+            if (!url.contains('.m3u8')) 'Range': 'bytes=0-1023',
+          },
           responseType: ResponseType.stream,
           // 探针不该等太久，卡住就说明这条地址不通。
           receiveTimeout: const Duration(seconds: 12),
@@ -945,6 +1136,8 @@ class EmbyClient {
       // 这种「成功」喂给播放器还是黑屏，必须当失败处理。
       final looksLikeHtml = contentType.contains('text/html');
       if (isSuccess && !looksLikeHtml) {
+        // 取消响应流，别占着并发槽（买的账号常限并发）。
+        unawaited(response.data?.stream.listen((_) {}).cancel());
         return const EmbyStreamProbe.ok();
       }
       if (isSuccess && looksLikeHtml) {
@@ -1653,6 +1846,8 @@ class EmbyClient {
     required String itemId,
     required String mediaSourceId,
     int positionTicks = 0,
+    String? playSessionId,
+    String playMethod = 'DirectStream',
   }) async {
     await _postJson(
       '/Sessions/Playing',
@@ -1663,7 +1858,9 @@ class EmbyClient {
         'CanSeek': true,
         'IsPaused': false,
         'IsMuted': false,
-        'PlayMethod': 'DirectStream',
+        'PlayMethod': playMethod,
+        if (playSessionId != null && playSessionId.isNotEmpty)
+          'PlaySessionId': playSessionId,
       },
       ignoreErrors: true,
     );
@@ -1675,6 +1872,8 @@ class EmbyClient {
     required String mediaSourceId,
     required int positionTicks,
     bool isPaused = false,
+    String? playSessionId,
+    String playMethod = 'DirectStream',
   }) async {
     await _postJson(
       '/Sessions/Playing/Progress',
@@ -1685,7 +1884,9 @@ class EmbyClient {
         'CanSeek': true,
         'IsPaused': isPaused,
         'IsMuted': false,
-        'PlayMethod': 'DirectStream',
+        'PlayMethod': playMethod,
+        if (playSessionId != null && playSessionId.isNotEmpty)
+          'PlaySessionId': playSessionId,
       },
       ignoreErrors: true,
     );
@@ -1695,6 +1896,8 @@ class EmbyClient {
     required String itemId,
     required String mediaSourceId,
     required int positionTicks,
+    String? playSessionId,
+    String playMethod = 'DirectStream',
   }) async {
     await _postJson(
       '/Sessions/Playing/Stopped',
@@ -1702,6 +1905,9 @@ class EmbyClient {
         'ItemId': itemId,
         'MediaSourceId': mediaSourceId,
         'PositionTicks': positionTicks,
+        'PlayMethod': playMethod,
+        if (playSessionId != null && playSessionId.isNotEmpty)
+          'PlaySessionId': playSessionId,
       },
       ignoreErrors: true,
     );

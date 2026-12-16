@@ -24,6 +24,13 @@ class EmbyService {
 
   List<EmbyServer> _servers = const [];
   final Map<String, EmbyClient> _clients = {};
+  final Map<String, String> _clientProxySignatures = {};
+
+  /// 应用内代理签名。代理开关/地址变了，缓存的 EmbyClient（dio 在构造时
+  /// 定格代理）必须失效重建，否则 API 与 mpv 播放走不同路。
+  String get _proxySignature =>
+      '${GStorage.getSetting(SettingsKeys.proxyEnable)}:'
+      '${GStorage.getSetting(SettingsKeys.proxyUrl)}';
   String? _deviceId;
   bool _loaded = false;
 
@@ -51,6 +58,12 @@ class EmbyService {
   /// 备用线路一并交给客户端：主线路连不上时它会自己换下一条，
   /// 切换结果记在客户端实例里，后续请求不用再等主线路超时。
   EmbyClient clientFor(EmbyServer server) {
+    final signature = _proxySignature;
+    final existing = _clients[server.id];
+    if (existing != null && _clientProxySignatures[server.id] != signature) {
+      _disposeClient(server.id);
+    }
+    _clientProxySignatures[server.id] = signature;
     return _clients.putIfAbsent(
       server.id,
       () => EmbyClient(
@@ -80,7 +93,7 @@ class EmbyService {
     final random = Random.secure();
     return [
       for (var i = 0; i < bytes; i++)
-        random.nextInt(256).toRadixString(16).padLeft(2, '0')
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ].join();
   }
 
@@ -101,11 +114,14 @@ class EmbyService {
         _servers = const [];
         return;
       }
-      final parsed = [
-        for (final item in decoded)
-          if (item is Map)
-            EmbyServer.fromJson(Map<String, dynamic>.from(item)),
-      ].where((server) => server.id.isNotEmpty && server.url.isNotEmpty).toList();
+      final parsed =
+          [
+                for (final item in decoded)
+                  if (item is Map)
+                    EmbyServer.fromJson(Map<String, dynamic>.from(item)),
+              ]
+              .where((server) => server.id.isNotEmpty && server.url.isNotEmpty)
+              .toList();
       // accessToken 在安全存储里（启动迁移已进缓存）；缓存没有再直读一次。
       _servers = [
         for (final server in parsed)
@@ -115,9 +131,8 @@ class EmbyService {
             server.copyWith(
               accessToken:
                   SecretStore.cached(SecretStore.embyTokenKey(server.id)) ??
-                      await SecretStore.read(
-                          SecretStore.embyTokenKey(server.id)) ??
-                      '',
+                  await SecretStore.read(SecretStore.embyTokenKey(server.id)) ??
+                  '',
             ),
       ];
     } catch (e) {
@@ -131,7 +146,9 @@ class EmbyService {
     final stored = <Map<String, dynamic>>[];
     for (final server in _servers) {
       final ok = await SecretStore.write(
-          SecretStore.embyTokenKey(server.id), server.accessToken);
+        SecretStore.embyTokenKey(server.id),
+        server.accessToken,
+      );
       stored.add(server.toStorageJson(includeToken: !ok));
     }
     await GStorage.putSetting(SettingsKeys.embyServers, jsonEncode(stored));
@@ -178,6 +195,7 @@ class EmbyService {
   }
 
   void _disposeClient(String serverId) {
+    _clientProxySignatures.remove(serverId);
     _clients.remove(serverId)?.close();
   }
 }

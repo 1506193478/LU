@@ -124,8 +124,12 @@ class LuAudioEngine extends ChangeNotifier {
     });
     bind(_player.stream.error, (v) {
       KazumiLogger().w('LU audio engine error: $v');
-      if (loading) {
+      // player.open 返回后 loading 已复位，但 mpv 的起播失败可能稍后才
+      // 从 error 流冒出来；只要还没真正播起来，就按起播失败处理，
+      // 否则界面只剩 buffering 转圈、没有任何错误提示。
+      if (hasItem && (loading || !playing)) {
         loading = false;
+        buffering = false;
         error = '音频打开失败，请检查服务器和网络后重试';
         notifyListeners();
       }
@@ -164,11 +168,25 @@ class LuAudioEngine extends ChangeNotifier {
   }
 
   Future<void> _open(int target, {Duration? startPosition}) async {
-    final it = queue[target];
+    if (queue.isEmpty) {
+      loading = false;
+      buffering = false;
+      notifyListeners();
+      return;
+    }
+    final clampedTarget = target.clamp(0, queue.length - 1);
+    final it = queue[clampedTarget];
     final client = _client;
-    if (client == null || server == null) return;
+    if (client == null || server == null) {
+      // 之前一首可能还挂着 loading，这里不复位就会一直转圈。
+      loading = false;
+      buffering = false;
+      error = '音频打开失败：服务器未连接';
+      notifyListeners();
+      return;
+    }
     final serial = ++_openSerial;
-    index = target;
+    index = clampedTarget;
     loading = true;
     error = '';
     position = Duration.zero;
@@ -184,7 +202,7 @@ class LuAudioEngine extends ChangeNotifier {
     if (previousLiveStreamId != null) {
       unawaited(client.closeLiveStream(previousLiveStreamId));
     }
-    String streamUrl;
+    String streamUrl = '';
     final direct = it.directUrl;
     if (mode == LuAudioMode.radio && it.isLiveChannel) {
       try {
@@ -203,41 +221,59 @@ class LuAudioEngine extends ChangeNotifier {
         KazumiLogger().w('LU radio open stream failed', error: e);
         if (serial == _openSerial) {
           loading = false;
+          buffering = false;
           error = '电台打开失败：${embyErrorMessage(e)}';
           notifyListeners();
         }
         return;
       }
     } else {
-      final source = await client.fetchPlaybackInfo(
-        itemId: it.id,
-        userId: server!.userId,
-      );
-      if (serial != _openSerial) return;
-      _mediaSourceId = source?.id;
-      if (source != null && source.chapters.isNotEmpty) {
-        chapters = source.chapters;
-      }
-      streamUrl = (direct != null && direct.isNotEmpty)
-          ? direct
-          : client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
-      // 离线缓存命中就播本地文件。
       try {
-        final cached = await _cacheFile(it.id);
-        if (cached.existsSync() && cached.lengthSync() > 0) {
-          streamUrl = cached.path;
-          cachedIds.add(it.id);
+        final source = await client.fetchPlaybackInfo(
+          itemId: it.id,
+          userId: server!.userId,
+        );
+        if (serial != _openSerial) return;
+        _mediaSourceId = source?.id;
+        if (source != null && source.chapters.isNotEmpty) {
+          chapters = source.chapters;
         }
-      } catch (_) {}
+        streamUrl = (direct != null && direct.isNotEmpty)
+            ? direct
+            : client.audioStreamUrl(it.id, mediaSourceId: _mediaSourceId);
+        // 离线缓存命中就播本地文件。
+        try {
+          final cached = await _cacheFile(it.id);
+          if (cached.existsSync() && cached.lengthSync() > 0) {
+            streamUrl = cached.path;
+            cachedIds.add(it.id);
+          }
+        } catch (_) {}
+      } catch (e) {
+        // 以前这里裸 await：请求一抛错就穿出 _open，
+        // loading 永远不复位，界面卡在转圈且无错误提示。
+        KazumiLogger().w('LU audio playback info failed', error: e);
+        if (serial == _openSerial) {
+          loading = false;
+          buffering = false;
+          error = '音频打开失败：${embyErrorMessage(e)}';
+          notifyListeners();
+        }
+        return;
+      }
     }
     if (mode == LuAudioMode.music) {
       unawaited(
-        client.fetchLyrics(it.id).then((lines) {
-          if (serial == _openSerial) {
-            lyrics = lines;
-            notifyListeners();
-          }
-        }),
+        client.fetchLyrics(it.id).then(
+          (lines) {
+            if (serial == _openSerial) {
+              lyrics = lines;
+              notifyListeners();
+            }
+          },
+          // 歌词拉不到不挡播放，也别变成未处理异步错误。
+          onError: (Object _) {},
+        ),
       );
     }
     // 每本书/每首歌记住自己的倍速。
@@ -270,6 +306,7 @@ class LuAudioEngine extends ChangeNotifier {
       KazumiLogger().w('LU audio open failed', error: e);
       if (serial == _openSerial) {
         loading = false;
+        buffering = false;
         error = '音频打开失败：${embyErrorMessage(e)}';
         notifyListeners();
       }
@@ -394,15 +431,22 @@ class LuAudioEngine extends ChangeNotifier {
   Future<void> seek(Duration target) => _player.seek(target);
 
   void reorderQueue(int oldIndex, int newIndex) {
-    if (oldIndex == newIndex) return;
+    if (queue.isEmpty) return;
+    // ReorderableListView 的 onReorder 语义：newIndex 是移除前的位置，
+    // 向下拖（newIndex > oldIndex）时要减 1 才是移除后的插入点；
+    // 拖到末尾时 newIndex == queue.length，不减 1 直接 insert 会越界崩。
+    final from = oldIndex.clamp(0, queue.length - 1);
+    var to = newIndex.clamp(0, queue.length);
+    if (to > from) to--;
+    if (from == to) return;
     final list = List.of(queue);
-    final moved = list.removeAt(oldIndex);
-    list.insert(newIndex, moved);
-    if (index == oldIndex) {
-      index = newIndex;
-    } else if (oldIndex < index && newIndex >= index) {
+    final moved = list.removeAt(from);
+    list.insert(to, moved);
+    if (index == from) {
+      index = to;
+    } else if (from < index && to >= index) {
       index--;
-    } else if (oldIndex > index && newIndex <= index) {
+    } else if (from > index && to <= index) {
       index++;
     }
     queue = list;
@@ -574,6 +618,8 @@ class LuAudioEngine extends ChangeNotifier {
   }
 
   Future<void> stopAndClear() async {
+    // 让在途的 _open 失效，别在清空后又把 loading/错误态写回来。
+    _openSerial++;
     await _reportStopped();
     final liveStreamId = _liveStreamId;
     _liveStreamId = null;
@@ -583,6 +629,9 @@ class LuAudioEngine extends ChangeNotifier {
     await _player.stop();
     queue = const [];
     playing = false;
+    loading = false;
+    buffering = false;
+    error = '';
     position = Duration.zero;
     lyrics = const [];
     unawaited(audioController?.deactivate());

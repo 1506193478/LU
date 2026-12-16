@@ -105,6 +105,7 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
   }
 
   Future<void> _loadMore() async {
+    if (_loadingMore) return;
     final int seq = _requestSeq;
     setState(() => _loadingMore = true);
     try {
@@ -113,12 +114,20 @@ class _EmbyLibraryPageState extends State<EmbyLibraryPage> {
       setState(() {
         _items.addAll(page.items);
         _hasMore = _hasMoreAfter(page);
-        _loadingMore = false;
       });
     } catch (e) {
       if (!mounted || seq != _requestSeq) return;
       KazumiLogger().w('Emby library: failed to load more', error: e);
-      setState(() => _loadingMore = false);
+    } finally {
+      // 必须无条件复位：以前 seq 失效（期间 _reload 过）提前 return 时
+      // _loadingMore 永远是 true，_onScroll 再也不触发，分页永久失效。
+      // _loadingMore 为 true 期间 _onScroll 不会再启动新的 _loadMore，
+      // 所以这里复位不会误清后一轮的状态。
+      if (mounted) {
+        setState(() => _loadingMore = false);
+      } else {
+        _loadingMore = false;
+      }
     }
   }
 

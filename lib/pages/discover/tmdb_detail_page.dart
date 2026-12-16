@@ -10,6 +10,7 @@ import 'package:XL/pages/discover/discover_widgets.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/request/clients/tmdb_client.dart';
 import 'package:XL/services/discover/library_matcher.dart';
+import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/discover/watchlist_store.dart';
 
 /// TMDB 详情：沉浸式背景图 + logo、海报、简介、演员、相似、
@@ -37,6 +38,10 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
   late Future<TmdbDetail> _future;
   EmbyItem? _libraryItem;
   String? _libraryServerName;
+
+  /// 命中条目所在服务器 id。详情/播放都走 activeServer，
+  /// 打开前必须先切到这台，否则会拿别的服务器的 id 串台。
+  String? _libraryServerId;
   bool _searchingLibrary = false;
   int? _searchedServers;
   int _failedServers = 0;
@@ -50,6 +55,10 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
     super.initState();
     _future = TmdbClient.instance.detail(item.mediaType, item.id);
     _libraryItem = LibraryMatcher.instance.match(item);
+    if (_libraryItem != null) {
+      // 索引条目属于 LibraryMatcher 加载时那台服务器，未必是当前激活的。
+      _libraryServerId = LibraryMatcher.instance.server?.id;
+    }
     _searchedServers = widget.searchedServers;
     _failedServers = widget.failedServers;
     if (_libraryItem == null && _searchedServers == null) {
@@ -76,8 +85,24 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
       if (result.item != null) {
         _libraryItem = result.item;
         _libraryServerName = result.server?.name;
+        _libraryServerId = result.server?.id;
       }
     });
+  }
+
+  /// 打开库内详情：命中在别的服务器上就先切 activeServer，
+  /// 否则详情页会用当前服务器去拉这个 id（串台/加载失败）。
+  Future<void> _openLibrary() async {
+    final libraryItem = _libraryItem;
+    if (libraryItem == null) return;
+    final serverId = _libraryServerId;
+    if (serverId != null &&
+        EmbyService.instance.activeServer?.id != serverId &&
+        EmbyService.instance.servers.any((s) => s.id == serverId)) {
+      await EmbyService.instance.setActive(serverId);
+    }
+    if (!mounted) return;
+    await context.pushNamed('/emby/detail', arguments: libraryItem);
   }
 
   void _onWatchlistChanged() {
@@ -261,10 +286,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                     Expanded(
                       child: _libraryItem != null
                           ? FilledButton.icon(
-                              onPressed: () => context.pushNamed(
-                                '/emby/detail',
-                                arguments: _libraryItem,
-                              ),
+                              onPressed: _openLibrary,
                               icon: const Icon(Icons.play_arrow_rounded),
                               label: Text(
                                 _libraryServerName == null

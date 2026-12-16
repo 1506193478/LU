@@ -1,12 +1,21 @@
 import 'package:XL/modules/emby/emby_models.dart';
+import 'package:XL/modules/emby/emby_urls.dart';
 import 'package:XL/request/clients/emby_client.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/logging/logger.dart';
 
-/// 一条真正能出流的地址。
-///
-/// 除了 url 本身，还带出 `mediaSourceId`——进度上报必须用它，否则 Emby 会把
-/// 「正在播放」记到一个不存在的媒体源上，服务端的继续观看永远不会更新。
+/// 一条候选出流地址。回退链按顺序逐条试。
+class EmbyStreamAttempt {
+  const EmbyStreamAttempt(this.url, {this.hls = false, this.label = ''});
+
+  final String url;
+  final bool hls;
+
+  /// server-direct / hand-direct / server-transcode / hand-hls，日志用。
+  final String label;
+}
+
+/// 一条真正能出流的地址 + 后续回退候选。
 class EmbyStreamResolution {
   const EmbyStreamResolution({
     required this.url,
@@ -15,58 +24,160 @@ class EmbyStreamResolution {
     required this.mediaSource,
     this.forcedTranscode = false,
     this.playbackInfoMs = 0,
+    this.fallbacks = const [],
   }) : error = '';
 
   const EmbyStreamResolution.failed(this.error)
-      : url = '',
-        mediaSourceId = null,
-        isHls = false,
-        mediaSource = null,
-        forcedTranscode = false,
-        playbackInfoMs = 0;
+    : url = '',
+      mediaSourceId = null,
+      isHls = false,
+      mediaSource = null,
+      forcedTranscode = false,
+      playbackInfoMs = 0,
+      fallbacks = const [];
 
   final String url;
   final String? mediaSourceId;
   final bool isHls;
   final EmbyMediaSource? mediaSource;
   final String error;
-
-  /// 这一次是用户明确要求「始终转码」，不是探测失败后的回落。
-  ///
-  /// 播放器的媒体信息面板要区分这两件事：一个是「你的设置」，一个是
-  /// 「服务器只能这么给」，用户看到的解释完全不同。
   final bool forcedTranscode;
-
-  /// PlaybackInfo 这一步花了多久（毫秒）。命中详情页预取缓存时接近 0，
-  /// 秒播日志靠它区分「冷启动」和「预取命中」。
   final int playbackInfoMs;
+
+  /// 首选失败后依次试的候选（不含首选本身）。
+  final List<EmbyStreamAttempt> fallbacks;
+
+  String? get playSessionId => mediaSource?.playSessionId;
 
   bool get isOk => url.isNotEmpty;
 
-  /// 面板上那一行「直连 / 转码」。
-  String get modeLabel => isHls
-      ? (forcedTranscode ? '服务器转码（已强制）' : '服务器转码')
-      : '原盘直连';
+  String get modeLabel =>
+      isHls ? (forcedTranscode ? '服务器转码（已强制）' : '服务器转码') : '原盘直连';
 }
 
-/// 把「这一集怎么播」这件事收敛到一处。
-///
-/// 以前这段逻辑散在 `VideoPageController` 里，Emby 换成独立播放器后两边都要用，
-/// 所以抽出来。顺序由「转码与串流」页的设置决定：
-///
-///   * 自动（默认）：直连（带真实媒体源 id）→ 直连（不带）→ 转码；
-///   * 直连：只试两条直连，都不通就报错，绝不偷偷降级成转码；
-///   * 转码：直接走 HLS，并按画质上限压码率。
-///
-/// 秒播改造后，探测（probe）不再挡在起播前面：只要 PlaybackInfo 拿到了
-/// 真实媒体源，就直接把首选地址交给 mpv——旧逻辑每条候选地址都要先发一个
-/// Range 请求等它回话，海外服务器一个 RTT 就是几百毫秒到几秒，HLS 探测
-/// 还会白白把服务端的转码会话拉起来。直连真打不开时，播放器会在首帧前
-/// 收到引擎错误并自动回落到转码重试（见 EmbyPlayerController）。
-/// 探测只保留在 PlaybackInfo 失败的诊断路径：那时地址是猜的，
-/// 先探一下才能把服务端那句错误翻成人话，而不是黑屏。
+/// 把「这一集怎么播」收敛到一处（自研照 Plezy 的协商逻辑）：
+/// 先 PlaybackInfo 协商，优先服务端给的 DirectStreamUrl/TranscodingUrl，
+/// 手拼地址只兜底；尊重 SupportsDirectPlay/DirectStream——服务端说
+/// 不能直连时转码排前面。候选全列出来交给播放器逐条回退。
 class EmbyStreamResolver {
   const EmbyStreamResolver._();
+
+  /// 纯函数候选构建，单测覆盖决策顺序。
+  static List<EmbyStreamAttempt> buildAttempts({
+    required String serverUrl,
+    required String itemId,
+    String? accessToken,
+    String? deviceId,
+    bool isJellyfin = false,
+    EmbyMediaSource? source,
+    required EmbyStreamMode mode,
+    bool preferDirect = true,
+    int bitrateBps = 0,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+  }) {
+    final mediaSourceId = source?.id;
+    final playSessionId = source?.playSessionId;
+
+    EmbyStreamAttempt? serverDirect() {
+      final raw = source?.directStreamUrl?.trim() ?? '';
+      if (raw.isEmpty) return null;
+      return EmbyStreamAttempt(
+        embyAbsoluteUrl(
+          serverUrl: serverUrl,
+          relativeOrAbsolute: raw,
+          accessToken: accessToken,
+        ),
+        label: 'server-direct',
+      );
+    }
+
+    EmbyStreamAttempt handDirect({required bool withSourceId}) =>
+        EmbyStreamAttempt(
+          embyDirectStreamUrl(
+            serverUrl: serverUrl,
+            itemId: itemId,
+            accessToken: accessToken,
+            mediaSourceId: withSourceId ? mediaSourceId : null,
+            container: source?.container,
+            deviceId: deviceId,
+            playSessionId: playSessionId,
+          ),
+          label: withSourceId ? 'hand-direct' : 'hand-direct-noid',
+        );
+
+    EmbyStreamAttempt? serverTranscode() {
+      final raw = source?.transcodingUrl?.trim() ?? '';
+      if (raw.isEmpty) return null;
+      return EmbyStreamAttempt(
+        embyAbsoluteUrl(
+          serverUrl: serverUrl,
+          relativeOrAbsolute: raw,
+          accessToken: accessToken,
+        ),
+        hls: true,
+        label: 'server-transcode',
+      );
+    }
+
+    EmbyStreamAttempt handHls() => EmbyStreamAttempt(
+      embyHlsStreamUrl(
+        serverUrl: serverUrl,
+        itemId: itemId,
+        accessToken: accessToken,
+        mediaSourceId: mediaSourceId,
+        maxBitrateBps: bitrateBps,
+        playSessionId: playSessionId,
+        startTimeTicks: startTimeTicks,
+        audioStreamIndex: audioStreamIndex,
+        subtitleStreamIndex: subtitleStreamIndex,
+        deviceId: deviceId,
+        isJellyfin: isJellyfin,
+      ),
+      hls: true,
+      label: 'hand-hls',
+    );
+
+    List<EmbyStreamAttempt> directGroup() => [
+      if (serverDirect() != null) serverDirect()!,
+      handDirect(withSourceId: true),
+      if (mediaSourceId != null && mediaSourceId.isNotEmpty)
+        handDirect(withSourceId: false),
+    ];
+
+    List<EmbyStreamAttempt> transcodeGroup() => [
+      if (serverTranscode() != null) serverTranscode()!,
+      handHls(),
+    ];
+
+    final List<EmbyStreamAttempt> ordered;
+    switch (mode) {
+      case EmbyStreamMode.direct:
+        ordered = directGroup();
+      case EmbyStreamMode.transcode:
+        ordered = transcodeGroup();
+      case EmbyStreamMode.auto:
+        // 服务端明确说不能直连/直流，或源码率超过用户上限：转码优先。
+        final serverRefusesDirect =
+            source != null &&
+            !source.supportsDirectPlay &&
+            !source.supportsDirectStream;
+        final overBitrateCap =
+            bitrateBps > 0 && (source?.bitrate ?? 0) > bitrateBps;
+        if (!preferDirect || serverRefusesDirect || overBitrateCap) {
+          ordered = [...transcodeGroup(), ...directGroup()];
+        } else {
+          ordered = [...directGroup(), ...transcodeGroup()];
+        }
+    }
+
+    final seen = <String>{};
+    return [
+      for (final a in ordered)
+        if (a.url.isNotEmpty && seen.add(a.url)) a,
+    ];
+  }
 
   static Future<EmbyStreamResolution> resolve({
     required EmbyClient client,
@@ -75,113 +186,85 @@ class EmbyStreamResolver {
     bool preferDirect = true,
     EmbyStreamMode? mode,
     int? maxBitrateMbps,
+    String? mediaSourceId,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
   }) async {
     final stopwatch = Stopwatch()..start();
-    // consume: 这是真正的起播，命中详情页/下一集预取的缓存后摘掉它，
-    // 下次再播同一集重新问服务端。
-    final mediaSource = await client.fetchPlaybackInfo(
-      itemId: itemId,
-      userId: userId,
-      consume: true,
-    );
-    final playbackInfoMs = stopwatch.elapsedMilliseconds;
-    final mediaSourceId = mediaSource?.id;
     final streamMode = mode ?? EmbyStreamPrefs.mode;
     final mbps = maxBitrateMbps ?? EmbyStreamPrefs.bitrateMbps;
     final bitrateBps = mbps <= 0 ? 0 : mbps * 1000 * 1000;
 
-    _Attempt direct({required bool withSourceId}) => _Attempt(
-          client.directStreamUrl(
-            itemId,
-            mediaSourceId: withSourceId ? mediaSourceId : null,
-          ),
-        );
-    _Attempt hls() => _Attempt(
-          client.hlsStreamUrl(
-            itemId,
-            mediaSourceId: mediaSourceId,
-            maxBitrateBps: bitrateBps,
-          ),
-          hls: true,
-        );
+    final source = await client.fetchPlaybackInfo(
+      itemId: itemId,
+      userId: userId,
+      consume: true,
+      mediaSourceId: mediaSourceId,
+      startTimeTicks: startTimeTicks,
+      audioStreamIndex: audioStreamIndex,
+      subtitleStreamIndex: subtitleStreamIndex,
+      // 限码率时把上限报给服务端，它给的 TranscodingUrl 才带对参数；
+      // 原画不限时不传，免得服务端判不支持直连。
+      maxBitrateBps: streamMode == EmbyStreamMode.direct ? 0 : bitrateBps,
+      enableDirectPlay: streamMode != EmbyStreamMode.transcode,
+      enableDirectStream: streamMode != EmbyStreamMode.transcode,
+      enableTranscoding: streamMode != EmbyStreamMode.direct,
+    );
+    final playbackInfoMs = stopwatch.elapsedMilliseconds;
 
-    // 首选顺序与旧逻辑一致，只是「试」的方式变了。
-    final attempts = <_Attempt>[];
-    switch (streamMode) {
-      case EmbyStreamMode.direct:
-        attempts.add(direct(withSourceId: true));
-        if (mediaSourceId != null && mediaSourceId.isNotEmpty) {
-          attempts.add(direct(withSourceId: false));
-        }
-      case EmbyStreamMode.transcode:
-        attempts.add(hls());
-      case EmbyStreamMode.auto:
-        if (preferDirect) {
-          attempts.add(direct(withSourceId: true));
-          if (mediaSourceId != null && mediaSourceId.isNotEmpty) {
-            attempts.add(direct(withSourceId: false));
-          }
-          attempts.add(hls());
-        } else {
-          attempts.add(hls());
-          attempts.add(direct(withSourceId: true));
-        }
+    final attempts = buildAttempts(
+      serverUrl: client.serverUrl,
+      itemId: itemId,
+      accessToken: client.accessToken,
+      deviceId: client.deviceId,
+      isJellyfin: client.isJellyfin,
+      source: source,
+      mode: streamMode,
+      preferDirect: preferDirect,
+      bitrateBps: bitrateBps,
+      startTimeTicks: startTimeTicks,
+      audioStreamIndex: audioStreamIndex,
+      subtitleStreamIndex: subtitleStreamIndex,
+    );
+
+    EmbyStreamResolution ok(EmbyStreamAttempt attempt) {
+      final rest = attempts.where((a) => a.url != attempt.url).toList();
+      return EmbyStreamResolution(
+        url: attempt.url,
+        mediaSourceId: source?.id,
+        isHls: attempt.hls,
+        mediaSource: source,
+        forcedTranscode: attempt.hls && streamMode == EmbyStreamMode.transcode,
+        playbackInfoMs: playbackInfoMs,
+        fallbacks: rest,
+      );
     }
 
-    EmbyStreamResolution ok(_Attempt attempt) => EmbyStreamResolution(
-          url: attempt.url,
-          mediaSourceId: mediaSourceId,
-          isHls: attempt.hls,
-          mediaSource: mediaSource,
-          forcedTranscode:
-              attempt.hls && streamMode == EmbyStreamMode.transcode,
-          playbackInfoMs: playbackInfoMs,
-        );
-
-    if (mediaSource != null) {
-      // 服务端已经确认了这个媒体源（还带了 mpv 的直连能力声明），
-      // 不再探测，直接起播。首帧前失败由播放器回落转码。
+    if (source != null) {
       KazumiLogger().d(
-        'EmbyStreamResolver: trust playback info '
-        '(${attempts.first.hls ? "hls" : "direct"}, '
-        'supportsDirectPlay=${mediaSource.supportsDirectPlay}, '
-        'container=${mediaSource.container}), skip probe',
+        'EmbyStreamResolver: negotiated '
+        'first=${attempts.first.label} '
+        'supportsDirectPlay=${source.supportsDirectPlay} '
+        'supportsDirectStream=${source.supportsDirectStream} '
+        'container=${source.container} '
+        'session=${source.playSessionId != null}',
       );
       return ok(attempts.first);
     }
 
-    // PlaybackInfo 没拿到：地址是拼的，先探测再起播，把 4xx 的原因
-    // 翻成人话。直连候选并行探（旧逻辑串行等，一条卡 12 秒全卡住），
-    // 都不行再探转码——探 HLS 会拉起服务端转码会话，能不探就不探。
-    final directAttempts = attempts.where((a) => !a.hls).toList();
-    final hlsAttempts = attempts.where((a) => a.hls).toList();
+    // PlaybackInfo 没拿到：地址是拼的，先探测再起播，把 4xx 原因翻成人话。
+    // 按候选顺序逐条探（HLS 探会拉起转码会话，排在直连后面自然少探）。
     String lastError = '';
-
-    Future<_Attempt?> probeGroup(List<_Attempt> group) async {
-      if (group.isEmpty) return null;
-      final probes =
-          await Future.wait([for (final a in group) client.probeStream(a.url)]);
-      for (var i = 0; i < group.length; i++) {
-        if (probes[i].isOk) return group[i];
-        lastError = probes[i].userMessage;
-        KazumiLogger().w(
-          'EmbyStreamResolver: probe failed '
-          '(${group[i].hls ? "hls" : "direct"}) -> $lastError',
-        );
-      }
-      return null;
+    for (final attempt in attempts) {
+      final probe = await client.probeStream(attempt.url);
+      if (probe.isOk) return ok(attempt);
+      lastError = probe.userMessage;
+      KazumiLogger().w(
+        'EmbyStreamResolver: probe failed (${attempt.label}) -> $lastError',
+      );
+      // 强制直连模式只有直连候选，探完即报错，不偷偷转码。
     }
-
-    // 保持首选顺序：自动+优先转码时先探 HLS，否则先探直连。
-    final groups = (streamMode == EmbyStreamMode.auto && !preferDirect)
-        ? [hlsAttempts, directAttempts]
-        : [directAttempts, hlsAttempts];
-    for (final group in groups) {
-      final hit = await probeGroup(group);
-      if (hit != null) return ok(hit);
-    }
-
-    // 强制直连失败时给一句能指导下一步的话，而不是把服务端原文丢出去。
     if (streamMode == EmbyStreamMode.direct) {
       return EmbyStreamResolution.failed(
         lastError.isEmpty
@@ -193,11 +276,4 @@ class EmbyStreamResolver {
       lastError.isEmpty ? '无法播放这一集' : lastError,
     );
   }
-}
-
-class _Attempt {
-  const _Attempt(this.url, {this.hls = false});
-
-  final String url;
-  final bool hls;
 }

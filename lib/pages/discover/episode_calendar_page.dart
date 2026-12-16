@@ -85,14 +85,16 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
       final item = collect.bangumiItem;
       if (item.airWeekday < 1 || item.airWeekday > 7) continue;
       final date = weekStart.add(Duration(days: item.airWeekday - 1));
-      entries.add(_CalendarEntry(
-        weekday: item.airWeekday,
-        title: item.nameCn.isNotEmpty ? item.nameCn : item.name,
-        subtitle: '番剧 · ${type.label}',
-        posterUrl: item.images['common'] ?? item.images['large'],
-        date: date,
-        isToday: date.day == today.day && date.month == today.month,
-      ));
+      entries.add(
+        _CalendarEntry(
+          weekday: item.airWeekday,
+          title: item.nameCn.isNotEmpty ? item.nameCn : item.name,
+          subtitle: '番剧 · ${type.label}',
+          posterUrl: item.images['common'] ?? item.images['large'],
+          date: date,
+          isToday: date.day == today.day && date.month == today.month,
+        ),
+      );
     }
 
     // Emby 剧集 → TMDB 播出日期。最多查 12 部（收藏/在看优先，
@@ -102,7 +104,9 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
     final server = matcher.server;
     if (_tmdbConfigured && server != null) {
       final series = matcher.librarySeries.take(12).toList();
-      final client = EmbyService.instance.activeClient;
+      // 剧集来自 LibraryMatcher 索引那台服务器，client 必须同台，
+      // 用 activeClient 会在切过服务器后串台拉错库的进度。
+      final client = EmbyService.instance.clientFor(server);
       await Future.wait([
         for (final show in series)
           _loadShow(show, server, client, weekStart, weekEnd, entries),
@@ -135,8 +139,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
         tmdbId = found?.id;
       }
       if (tmdbId == null) return;
-      final detail =
-          await TmdbClient.instance.detail(TmdbMediaType.tv, tmdbId);
+      final detail = await TmdbClient.instance.detail(TmdbMediaType.tv, tmdbId);
 
       // 进度：Emby 单集已看 / 库内总集数（拉不到就退回集数信息）。
       String? progressLabel;
@@ -153,8 +156,10 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
             progressRatio = watched / episodes.length;
           }
         } catch (e) {
-          KazumiLogger().w('Calendar: episodes for ${show.name} failed',
-              error: e);
+          KazumiLogger().w(
+            'Calendar: episodes for ${show.name} failed',
+            error: e,
+          );
         }
       }
       progressLabel ??= detail.numberOfEpisodes == null
@@ -165,17 +170,24 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
       // （一周播多集的剧只靠 next 会漏）。
       final aired = <TmdbEpisode>[];
       final next = detail.nextEpisode;
-      final seasonNumber = next?.seasonNumber ??
+      final seasonNumber =
+          next?.seasonNumber ??
           detail.lastEpisode?.seasonNumber ??
           detail.numberOfSeasons;
       if (seasonNumber != null && seasonNumber > 0) {
         try {
-          final episodes = await TmdbClient.instance
-              .seasonEpisodes(tmdbId, seasonNumber);
-          aired.addAll(episodes.where((e) =>
-              e.airDate != null &&
-              !e.airDate!.isBefore(weekStart) &&
-              e.airDate!.isBefore(weekEnd)));
+          final episodes = await TmdbClient.instance.seasonEpisodes(
+            tmdbId,
+            seasonNumber,
+          );
+          aired.addAll(
+            episodes.where(
+              (e) =>
+                  e.airDate != null &&
+                  !e.airDate!.isBefore(weekStart) &&
+                  e.airDate!.isBefore(weekEnd),
+            ),
+          );
         } catch (_) {
           if (next?.airDate != null &&
               !next!.airDate!.isBefore(weekStart) &&
@@ -188,24 +200,32 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
       final today = DateTime.now();
       for (final episode in aired) {
         final date = episode.airDate!;
-        entries.add(_CalendarEntry(
-          weekday: date.weekday,
-          title: show.name,
-          subtitle:
-              '${episode.code}${episode.name.isEmpty ? '' : ' · ${episode.name}'}',
-          posterUrl: detail.item.posterUrl,
-          date: date,
-          isToday: date.day == today.day &&
-              date.month == today.month &&
-              date.year == today.year,
-          progressLabel: progressLabel,
-          progressRatio: progressRatio,
-          onTap: () {
-            if (mounted) {
-              context.pushNamed('/emby/detail', arguments: show);
-            }
-          },
-        ));
+        entries.add(
+          _CalendarEntry(
+            weekday: date.weekday,
+            title: show.name,
+            subtitle:
+                '${episode.code}${episode.name.isEmpty ? '' : ' · ${episode.name}'}',
+            posterUrl: detail.item.posterUrl,
+            date: date,
+            isToday:
+                date.day == today.day &&
+                date.month == today.month &&
+                date.year == today.year,
+            progressLabel: progressLabel,
+            progressRatio: progressRatio,
+            onTap: () async {
+              // 条目属于索引那台服务器，进详情前先切 activeServer 防串台。
+              if (EmbyService.instance.activeServer?.id != server.id &&
+                  EmbyService.instance.servers.any((s) => s.id == server.id)) {
+                await EmbyService.instance.setActive(server.id);
+              }
+              if (mounted) {
+                context.pushNamed('/emby/detail', arguments: show);
+              }
+            },
+          ),
+        );
       }
     } catch (e) {
       KazumiLogger().w('Calendar: show ${show.name} failed', error: e);
@@ -242,8 +262,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                   future: _future,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(
-                          child: CircularProgressIndicator());
+                      return const Center(child: CircularProgressIndicator());
                     }
                     final entries = snapshot.data ?? const <_CalendarEntry>[];
                     return ListView(
@@ -264,12 +283,16 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                             padding: const EdgeInsets.only(top: 32),
                             child: Column(
                               children: [
-                                Icon(Icons.calendar_month_outlined,
-                                    size: 40,
-                                    color: LuColors.ink3(context)),
+                                Icon(
+                                  Icons.calendar_month_outlined,
+                                  size: 40,
+                                  color: LuColors.ink3(context),
+                                ),
                                 const SizedBox(height: 12),
-                                Text('本周暂时没有更新',
-                                    style: LuText.section(context)),
+                                Text(
+                                  '本周暂时没有更新',
+                                  style: LuText.section(context),
+                                ),
                                 const SizedBox(height: 6),
                                 Text(
                                   'Emby 库里的剧集和追番的番剧，\n更新时间会汇总到这里。',
@@ -295,8 +318,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
   }
 
   List<Widget> _daySection(int weekday, List<_CalendarEntry> entries) {
-    final dayEntries =
-        entries.where((e) => e.weekday == weekday).toList();
+    final dayEntries = entries.where((e) => e.weekday == weekday).toList();
     if (dayEntries.isEmpty) return const [];
     final date = _weekStart.add(Duration(days: weekday - 1));
     final isToday = dayEntries.any((e) => e.isToday);
@@ -313,8 +335,7 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
             if (isToday) ...[
               const SizedBox(width: 8),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFF0A84FF),
                   borderRadius: BorderRadius.circular(999),
@@ -382,15 +403,16 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                                   child: LinearProgressIndicator(
                                     value: entry.progressRatio,
                                     minHeight: 5,
-                                    backgroundColor:
-                                        LuColors.capsule(context),
+                                    backgroundColor: LuColors.capsule(context),
                                     color: const Color(0xFF2FBF5C),
                                   ),
                                 ),
                               ),
                             const SizedBox(width: 8),
-                            Text(entry.progressLabel!,
-                                style: LuText.count(context)),
+                            Text(
+                              entry.progressLabel!,
+                              style: LuText.count(context),
+                            ),
                           ],
                         ),
                       ],
@@ -398,8 +420,10 @@ class _EpisodeCalendarPageState extends State<EpisodeCalendarPage> {
                   ),
                 ),
                 if (entry.onTap != null)
-                  Icon(Icons.chevron_right_rounded,
-                      color: LuColors.chev(context)),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: LuColors.chev(context),
+                  ),
               ],
             ),
           ),

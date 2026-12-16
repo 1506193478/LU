@@ -114,9 +114,12 @@ class EmbyPlayerController extends ChangeNotifier {
   /// 直连地址在首帧前报错也靠它判断要不要回落转码。
   bool hasVideoFrame = false;
 
-  /// 直连首帧前失败时回落转码只试一次，避免错误流刷屏时反复重开。
-  bool _transcodeFallbackTried = false;
-  bool _lineRotateTried = false;
+  /// 回退候选队列：首选失败后逐条试（直连→转码），试完再逐条换线。
+  List<EmbyStreamAttempt> _fallbacks = [];
+  bool _fallbackInProgress = false;
+  String? _playSessionId;
+  Timer? _firstFrameWatchdog;
+  DateTime? _engineOpenedAt;
 
   /// 已经为哪一集预热过下一集的 PlaybackInfo（片尾触发防重复）。
   int _prewarmedNextForIndex = -1;
@@ -194,10 +197,7 @@ class EmbyPlayerController extends ChangeNotifier {
   }
 
   /// PiP 的 AVURLAsset 请求头，与 mpv 起播时同一套鉴权。
-  Map<String, String> get pipHeaders => {
-    'X-Emby-Token': launch.server.accessToken,
-    'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
-  };
+  Map<String, String> get pipHeaders => _client.playbackHeaders;
 
   // ------------------------------------------------------------ 可观察状态
 
@@ -348,6 +348,7 @@ class EmbyPlayerController extends ChangeNotifier {
     int target, {
     bool forceTranscode = false,
     bool keepLineRotate = false,
+    EmbyStreamAttempt? attempt,
   }) async {
     if (_disposed) return;
     final item = launch.episodes[target];
@@ -359,9 +360,11 @@ class EmbyPlayerController extends ChangeNotifier {
     final previousTicks = _positionTicks;
     _index = target;
     _autoAdvanced = false;
-    if (!forceTranscode) {
-      _transcodeFallbackTried = false;
-      if (!keepLineRotate) _lineRotateTried = false;
+    _firstFrameWatchdog?.cancel();
+    if (attempt == null && !keepLineRotate) {
+      // 用户主动起播/换集：线路失败记录清零，候选队列重建。
+      _client.resetLineRotation();
+      _fallbacks = [];
     }
     _prewarmedNextForIndex = -1;
     hasVideoFrame = false;
@@ -391,12 +394,20 @@ class EmbyPlayerController extends ChangeNotifier {
     final isLiveChannel = launch.isLive && item.isLiveChannel && !isDirectUrl;
     final resolutionFuture = isDirectUrl || isLiveChannel
         ? null
+        : attempt != null
+        ? null
         : EmbyStreamResolver.resolve(
             client: _client,
             itemId: item.id,
             userId: launch.server.userId,
             preferDirect: GStorage.getSetting(SettingsKeys.embyDirectPlay),
             mode: forceTranscode ? EmbyStreamMode.transcode : null,
+            mediaSourceId: target == launch.initialIndex
+                ? launch.initialMediaSourceId
+                : null,
+            startTimeTicks: launch.isLive
+                ? null
+                : (item.resumePosition?.inMicroseconds ?? 0) * 10,
           );
     // 换集前先停掉旧引擎，避免两个 Player 抢同一个音频输出。
     await _teardownPlayer(
@@ -459,6 +470,16 @@ class EmbyPlayerController extends ChangeNotifier {
       embySubtitleStreams = const [];
       importedSubtitleTracks = const [];
       streamModeLabel = '本地文件';
+    } else if (attempt != null) {
+      // 回退候选：不重新协商，直接试下一条地址；媒体源/字幕信息沿用上一轮。
+      _url = attempt.url;
+      _isHls = attempt.hls;
+      isHls = attempt.hls;
+      streamModeLabel = attempt.hls ? '服务器转码' : '原盘直连';
+      KazumiLogger().w(
+        '[Emby秒播] fallback attempt ${attempt.label} '
+        'url=${embyRedactUrl(attempt.url)}',
+      );
     } else {
       final resolution = await resolutionFuture!;
       if (_disposed || serial != _openSerial) return;
@@ -479,6 +500,8 @@ class EmbyPlayerController extends ChangeNotifier {
       _isHls = resolution.isHls;
       _url = resolution.url;
       _mediaSourceId = resolution.mediaSourceId;
+      _playSessionId = resolution.playSessionId;
+      _fallbacks = [...resolution.fallbacks];
       streamModeLabel = resolution.modeLabel;
 
       // 字幕轨要从 `MediaStreams` 里翻。极少数服务端的 PlaybackInfo 只回
@@ -512,17 +535,27 @@ class EmbyPlayerController extends ChangeNotifier {
     // 服务端记着上次看到哪，直接接着播。
     final startAt = launch.isLive ? 0 : (item.resumePosition?.inSeconds ?? 0);
 
-    final player = await playback.createVideoController(
-      {
-        // HLS 的分片请求会继承这些头，只靠地址上的 api_key 不够。
-        'X-Emby-Token': launch.server.accessToken,
-        'Authorization': 'MediaBrowser Token="${launch.server.accessToken}"',
-      },
-      false,
-      canInstall: () => !_disposed && serial == _openSerial,
-      offset: startAt,
-      videoSourceFormat: isHls ? VideoSourceFormat.hls : VideoSourceFormat.auto,
-    );
+    Player? player;
+    try {
+      player = await playback.createVideoController(
+        // 与 dio 同一套完整身份；HLS 分片请求会继承这些头。
+        _client.playbackHeaders,
+        false,
+        canInstall: () => !_disposed && serial == _openSerial,
+        offset: startAt,
+        videoSourceFormat: isHls
+            ? VideoSourceFormat.hls
+            : VideoSourceFormat.auto,
+        allowBadCertificate: _client.allowBadCertificate,
+      );
+    } catch (e) {
+      KazumiLogger().w('Emby: createVideoController failed', error: e);
+      if (_disposed || serial != _openSerial) return;
+      _maybeFallback('播放器初始化失败：$e');
+      return;
+    }
+    _engineOpenedAt = DateTime.now();
+    _armFirstFrameWatchdog(serial);
     if (_disposed || serial != _openSerial) return;
     KazumiLogger().i(
       '[Emby秒播] player open returned '
@@ -530,9 +563,8 @@ class EmbyPlayerController extends ChangeNotifier {
     );
 
     if (player == null) {
-      loading = false;
-      error = '播放器初始化失败，请重试';
-      _notify();
+      if (_disposed || serial != _openSerial) return;
+      _maybeFallback('播放器初始化失败');
       return;
     }
 
@@ -611,36 +643,75 @@ class EmbyPlayerController extends ChangeNotifier {
     unawaited(set('hr-seek', 'yes'));
   }
 
-  /// 直连地址在首帧前就报错（容器/编码 mpv 解不了、服务端拒绝直连…）：
-  /// 自动回落到服务端转码重试一次。这正是去掉起播前探测的兜底——
-  /// 探测省下的每个 RTT，靠这条回落链保证不黑屏。
-  void _maybeFallbackToTranscode(String message) {
-    if (_disposed || hasVideoFrame || _isHls || _transcodeFallbackTried) {
+  /// 首帧看门狗：mpv 一直 buffering 不报错时，30 秒后当失败处理，
+  /// 走回退链，而不是永远转圈。
+  void _armFirstFrameWatchdog(int serial) {
+    _firstFrameWatchdog?.cancel();
+    _firstFrameWatchdog = Timer(const Duration(seconds: 30), () {
+      if (_disposed || serial != _openSerial || hasVideoFrame) return;
+      KazumiLogger().w('[Emby秒播] first frame watchdog fired');
+      _maybeFallback('首帧超时');
+    });
+  }
+
+  static bool _isSubtitleError(String message) {
+    final m = message.toLowerCase();
+    return m.contains('subtitle') || m.contains('sub-') || m.contains('字幕');
+  }
+
+  /// 首帧前失败回退链：候选地址逐条试（直连带id→不带→服务端转码→
+  /// 手拼HLS），试完逐条换线重新协商，全灭才落错误态（不吞错黑屏）。
+  void _maybeFallback(String message) {
+    if (_disposed || hasVideoFrame || _fallbackInProgress) return;
+    if (_isSubtitleError(message)) {
+      KazumiLogger().w('Emby: subtitle error ignored: $message');
       return;
     }
     final item = current;
     if (item == null) return;
     final direct = item.directUrl;
-    if (direct != null && direct.isNotEmpty) return;
-    // 只认起播窗口内的错误；播了半天冒出的非致命错误不该整集重开。
-    final elapsed = _startupWatch?.elapsed ?? Duration.zero;
-    if (elapsed > const Duration(seconds: 20)) return;
-    // 先换线路：主线路起播失败很可能是线路不通，换备用线路重试一次，
-    // 还不行再回落转码。
-    if (!_lineRotateTried && _client.rotateLine()) {
-      _lineRotateTried = true;
-      _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
-      unawaited(_open(_index, keepLineRotate: true));
+    if (direct != null && direct.isNotEmpty) {
+      loading = false;
+      error = '加载失败：$message';
+      _notify();
       return;
     }
-    _transcodeFallbackTried = true;
+    // 窗口从引擎 open 起算（旧逻辑从 _open 起算，含协商+拆引擎，
+    // 海外慢报错常被忽略）；首帧前 90 秒内的错误都算起播失败。
+    final openedAt = _engineOpenedAt;
+    if (openedAt != null &&
+        DateTime.now().difference(openedAt) > const Duration(seconds: 90)) {
+      return;
+    }
+    _fallbackInProgress = true;
     KazumiLogger().w(
-      '[Emby秒播] direct play failed before first frame '
-      '(+${elapsed.inMilliseconds}ms): $message -> fallback to transcode',
+      '[Emby秒播] open failed before first frame: $message '
+      'fallbacks=${_fallbacks.length}',
     );
-    // 直连地址可能已经把缓存里的媒体源消费掉，回落时重新问一次。
-    _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
-    unawaited(_open(_index, forceTranscode: true));
+    if (_fallbacks.isNotEmpty) {
+      final next = _fallbacks.removeAt(0);
+      unawaited(
+        _open(_index, attempt: next).whenComplete(() {
+          _fallbackInProgress = false;
+        }),
+      );
+      return;
+    }
+    if (_client.rotateLine()) {
+      _client.invalidatePlaybackInfo(item.id, userId: launch.server.userId);
+      unawaited(
+        _open(_index, keepLineRotate: true).whenComplete(() {
+          _fallbackInProgress = false;
+        }),
+      );
+      return;
+    }
+    _fallbackInProgress = false;
+    _firstFrameWatchdog?.cancel();
+    loading = false;
+    buffering = false;
+    error = '加载失败：$message。请检查线路/节点后重试，或到「转码与串流」改转码';
+    _notify();
   }
 
   void _attachStreams(Player player) {
@@ -662,7 +733,7 @@ class EmbyPlayerController extends ChangeNotifier {
       _notify();
     });
     bind(player.stream.error, (message) {
-      if (message.isNotEmpty) _maybeFallbackToTranscode(message);
+      if (message.isNotEmpty) _maybeFallback(message);
     });
     bind(player.stream.duration, (value) {
       duration = value;
@@ -708,6 +779,7 @@ class EmbyPlayerController extends ChangeNotifier {
       videoWidth = value ?? 0;
       if (videoWidth > 0 && !hasVideoFrame) {
         hasVideoFrame = true;
+        _firstFrameWatchdog?.cancel();
         KazumiLogger().i(
           '[Emby秒播] first frame '
           '+${_startupWatch?.elapsedMilliseconds}ms '
@@ -1242,6 +1314,8 @@ class EmbyPlayerController extends ChangeNotifier {
       itemId: item.id,
       mediaSourceId: source,
       positionTicks: _positionTicks,
+      playSessionId: _playSessionId,
+      playMethod: _isHls ? 'Transcode' : 'DirectStream',
     );
   }
 
@@ -1254,6 +1328,8 @@ class EmbyPlayerController extends ChangeNotifier {
       mediaSourceId: source,
       positionTicks: _positionTicks,
       isPaused: !playing,
+      playSessionId: _playSessionId,
+      playMethod: _isHls ? 'Transcode' : 'DirectStream',
     );
   }
 
@@ -1265,6 +1341,8 @@ class EmbyPlayerController extends ChangeNotifier {
       itemId: item.id,
       mediaSourceId: source,
       positionTicks: _positionTicks,
+      playSessionId: _playSessionId,
+      playMethod: _isHls ? 'Transcode' : 'DirectStream',
     );
   }
 
@@ -1312,6 +1390,7 @@ class EmbyPlayerController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _hideTimer?.cancel();
+    _firstFrameWatchdog?.cancel();
     _progressTimer?.cancel();
     _autoNextTimer?.cancel();
     _cancelSleepTimer();

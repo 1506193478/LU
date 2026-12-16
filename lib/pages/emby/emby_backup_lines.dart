@@ -74,13 +74,17 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
     if (_refreshing || _lines.isEmpty) return;
     _refreshing = true;
     try {
+      // 先快照再测速：await 期间用户增删线路会让 _lines 和 results
+      // 长度/顺序对不上——变长时 results[i] 越界 RangeError，
+      // 删除时还会把延迟错记到别的线路头上。按快照的 id 回填最稳。
+      final snapshot = List<LuBackupLine>.of(_lines);
       final results = await Future.wait([
-        for (final line in _lines) measureServerLatency(line.baseUrl),
+        for (final line in snapshot) measureServerLatency(line.baseUrl),
       ]);
       if (!mounted) return;
       setState(() {
-        for (var i = 0; i < _lines.length; i++) {
-          _latencies[_lines[i].id] = results[i];
+        for (var i = 0; i < snapshot.length && i < results.length; i++) {
+          _latencies[snapshot[i].id] = results[i];
         }
       });
     } finally {
@@ -132,8 +136,11 @@ class _BackupLinesSheetState extends State<_BackupLinesSheet> {
   }
 
   Future<void> _edit(int index) async {
+    if (index < 0 || index >= _lines.length) return;
     final result = await showBackupLineSheet(context, existing: _lines[index]);
+    // 编辑页打开期间列表可能已变，回来先守卫再按索引删改，防 RangeError。
     if (result == null || !mounted) return;
+    if (index < 0 || index >= _lines.length) return;
     _apply(
       result.deleted
           ? ([..._lines]..removeAt(index))
