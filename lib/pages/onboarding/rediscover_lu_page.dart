@@ -5,7 +5,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
 import 'package:XL/modules/tmdb/tmdb_models.dart';
-import 'package:XL/pages/discover/discover_page.dart';
+import 'package:XL/pages/emby/emby_page.dart';
 import 'package:XL/pages/discover/discover_widgets.dart';
 import 'package:XL/pages/discover/episode_calendar_page.dart';
 import 'package:XL/pages/discover/watch_stats_page.dart';
@@ -228,11 +228,14 @@ class _RediscoverLuPageState extends State<RediscoverLuPage>
         ),
       ),
       action: FilledButton.icon(
+        // 发现只在 Emby 胶囊内：落到胶囊「发现」页签，不开独立页。
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const DiscoverPage()),
+          MaterialPageRoute<void>(
+            builder: (_) => const EmbyPage(initialPane: 1),
+          ),
         ),
         icon: const Icon(Icons.explore_rounded, size: 18),
-        label: const Text('打开发现页'),
+        label: const Text('在胶囊里打开发现'),
       ),
     );
   }

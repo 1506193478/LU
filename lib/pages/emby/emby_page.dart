@@ -44,14 +44,19 @@ import 'package:XL/theme/rex_big_view.dart';
 ///
 /// 二级导航浮在底栏上方（不占内容高度），三个页签用 [IndexedStack] 保状态。
 class EmbyPage extends StatefulWidget {
-  const EmbyPage({super.key});
+  const EmbyPage({super.key, this.initialPane = 0});
+
+  /// 初始页签（0 首页 / 1 发现 / 2 资源库 / 3 搜索 / 4 设置）。
+  /// 旧独立发现页入口（`/emby/discover`、重新认识 LU）改落到这里的
+  /// 胶囊「发现」页签，不再有独立发现页。
+  final int initialPane;
 
   @override
   State<EmbyPage> createState() => _EmbyPageState();
 }
 
 class _EmbyPageState extends State<EmbyPage> {
-  int _pane = 0;
+  late int _pane = widget.initialPane.clamp(0, 4);
   Future<_HomeData>? _future;
   bool _opening = false;
 
@@ -647,11 +652,7 @@ class _EmbyPageState extends State<EmbyPage> {
             right: 0,
             bottom: MediaQuery.paddingOf(context).bottom + 6,
             child: Center(
-              child: _EmbySubDock(
-                index: _pane,
-                onChanged: _pickPane,
-                onManage: _importServer,
-              ),
+              child: _EmbySubDock(index: _pane, onChanged: _pickPane),
             ),
           ),
         ],
@@ -660,20 +661,17 @@ class _EmbyPageState extends State<EmbyPage> {
   }
 }
 
-/// 二级导航胶囊（恢复 Clara 设计的胶囊界面）：首页 / 发现 / 资源库 /
-/// 搜索 / 设置 / 管理。发现是 TMDB，在首页内按首页版式排。满圆角胶囊 + 滑动透镜指示器；前四项切页签，
-/// 「管理」打开导入服务器面板（不占页签）。玻璃开带高光渐变 +
-/// 背景模糊，关是优化实色雾面/石墨，版式不变。
+/// 二级导航胶囊（恢复 Clara 设计的胶囊界面，精简为五项）：首页 / 发现 /
+/// 资源库 / 搜索 / 设置。发现是 TMDB，只在胶囊内、按首页版式排；
+/// 「管理」已收进资源库 + 号 / 服务器长按 / 设置顶部，胶囊不再有管理项
+/// （顶部服务器胶囊下拉仍保留「管理服务器…」）。满圆角胶囊 + 滑动透镜
+/// 指示器，五项全是切页签。玻璃开带高光渐变 + 背景模糊，关是优化
+/// 实色雾面/石墨，版式不变。
 class _EmbySubDock extends StatelessWidget {
-  const _EmbySubDock({
-    required this.index,
-    required this.onChanged,
-    required this.onManage,
-  });
+  const _EmbySubDock({required this.index, required this.onChanged});
 
   final int index;
   final ValueChanged<int> onChanged;
-  final VoidCallback onManage;
 
   static const _items = <(IconData, String)>[
     (Icons.home_rounded, '首页'),
@@ -681,7 +679,6 @@ class _EmbySubDock extends StatelessWidget {
     (Icons.dns_rounded, '资源库'),
     (Icons.search_rounded, '搜索'),
     (Icons.settings_rounded, '设置'),
-    (Icons.tune_rounded, '管理'),
   ];
 
   @override
@@ -781,9 +778,7 @@ class _EmbySubDock extends StatelessWidget {
                           icon: _items[i].$1,
                           label: _items[i].$2,
                           selected: i == index,
-                          onTap: () => i == _items.length - 1
-                              ? onManage()
-                              : onChanged(i),
+                          onTap: () => onChanged(i),
                         ),
                       ),
                   ],
@@ -980,7 +975,7 @@ class _LibraryPane extends StatelessWidget {
         builder: (context, data) {
           if (data.server == null) {
             // 还没导入/加载服务器：TMDB 就是首页，点影片直接搜服务器；
-            // 导入入口在 TMDB 标题区与二级导航胶囊「管理」里。
+            // 导入入口在 TMDB hero 顶栏（胶囊已无「管理」项）。
             return DiscoverPage(embedded: true, onImportServer: onImportServer);
           }
           return _HomeBody(

@@ -338,7 +338,7 @@ class _TmdbDetailPageState extends State<TmdbDetailPage> {
                                 ? '还没确认库里有没有这部'
                                 : _searchedServers == 0
                                 ? '还没导入服务器，导入后点影片就能直接搜库播放'
-                                : '已搜 $_searchedServers 台服务器，库里还没有这部'
+                                : '媒体库里还没有这部作品（已搜 $_searchedServers 台服务器）'
                                       '${_failedServers > 0 ? '（$_failedServers 台没连上）' : ''}',
                             style: LuText.count(context),
                           ),

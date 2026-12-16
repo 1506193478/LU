@@ -3,6 +3,7 @@ import Flutter
 import AVKit
 import AVFoundation
 import app_links
+import UniformTypeIdentifiers
 import UserNotifications
 
 @main
@@ -117,6 +118,16 @@ import UserNotifications
             default:
                 result(FlutterMethodNotImplemented)
             }
+        }
+
+        // 本地媒体：封面抽帧/时长探测 + 文件夹挂载（security-scoped
+        // bookmark）。Dart 侧见 lib/pages/emby/local_media/。
+        let localMediaChannel = FlutterMethodChannel(
+            name: "com.predidit.kazumi/local_media",
+            binaryMessenger: engineBridge.applicationRegistrar.messenger()
+        )
+        localMediaChannel.setMethodCallHandler { (call: FlutterMethodCall, result: @escaping FlutterResult) in
+            LuLocalMediaController.shared.handle(call, result: result)
         }
     }
 
@@ -448,5 +459,340 @@ final class EmbyPipController: NSObject, AVPictureInPictureControllerDelegate {
         _ pictureInPictureController: AVPictureInPictureController
     ) {
         cleanup(notify: true)
+    }
+}
+
+
+// MARK: - 本地媒体（封面抽帧 / 文件夹挂载）
+//
+// 通道 com.predidit.kazumi/local_media，Dart 侧协议见
+// lib/pages/emby/local_media/local_media_native.dart。
+//
+// 挂载：UIDocumentPicker 选目录（asCopy=false）→ security-scoped
+// bookmark 存 UserDefaults（id -> name/scope/bookmark base64），
+// 重启后 resolvingBookmarkData 恢复，startAccessing 引用计数管理，
+// Dart 浏览页持有期间播放器（mpv 按路径读文件）scope 一直有效。
+// bookmark 失效（stale 且读不到）回报 stale/accessible=false，
+// Dart 提示重新选择。AVFoundation 解不了的容器（mkv 等）抽帧/时长
+// 失败回报 thumbnail=false/durationMs=-1，Dart 占位，不挡播放。
+final class LuLocalMediaController: NSObject, UIDocumentPickerDelegate {
+    static let shared = LuLocalMediaController()
+
+    private let defaultsKey = "lu.localMedia.mounts.v1"
+    private var accessed: [String: (url: URL, count: Int)] = [:]
+    private var pendingPick: FlutterResult?
+    private var pendingScope = "local"
+    private let probeQueue = DispatchQueue(
+        label: "lu.localMedia.probe", qos: .utility, attributes: .concurrent
+    )
+
+    private override init() { super.init() }
+
+    func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        let args = call.arguments as? [String: Any] ?? [:]
+        switch call.method {
+        case "probe":
+            guard let path = args["path"] as? String, !path.isEmpty else {
+                result(FlutterError(code: "bad_args", message: "路径为空", details: nil))
+                return
+            }
+            let outputPath = args["outputPath"] as? String ?? ""
+            let maxWidth = (args["maxWidth"] as? NSNumber)?.doubleValue ?? 480
+            probe(path: path, outputPath: outputPath, maxWidth: maxWidth, result: result)
+        case "pickFolder":
+            pickFolder(scope: args["scope"] as? String ?? "local", result: result)
+        case "listMounts":
+            let scope = args["scope"] as? String ?? "local"
+            result(loadMounts().filter { $0.value["scope"] == scope }
+                .map { describe(id: $0.key, record: $0.value) }
+                .sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") })
+        case "startAccess":
+            guard let id = args["id"] as? String else {
+                result(FlutterError(code: "bad_args", message: "id 为空", details: nil))
+                return
+            }
+            result(startAccess(id: id))
+        case "stopAccess":
+            if let id = args["id"] as? String { stopAccess(id: id) }
+            result(nil)
+        case "unmount":
+            if let id = args["id"] as? String { unmount(id: id) }
+            result(nil)
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+
+    // MARK: 封面 + 时长
+
+    private func probe(
+        path: String, outputPath: String, maxWidth: Double,
+        result: @escaping FlutterResult
+    ) {
+        probeQueue.async {
+            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+            asset.loadValuesAsynchronously(forKeys: ["duration", "tracks"]) {
+                var durationMs = -1
+                let seconds = asset.duration.seconds
+                if seconds.isFinite, seconds > 0 {
+                    durationMs = Int(seconds * 1000)
+                }
+                var thumbnail = false
+                if !outputPath.isEmpty {
+                    thumbnail = self.writeThumbnail(
+                        asset: asset, durationSeconds: seconds,
+                        outputPath: outputPath, maxWidth: maxWidth
+                    )
+                }
+                DispatchQueue.main.async {
+                    result(["durationMs": durationMs, "thumbnail": thumbnail])
+                }
+            }
+        }
+    }
+
+    private func writeThumbnail(
+        asset: AVAsset, durationSeconds: Double,
+        outputPath: String, maxWidth: Double
+    ) -> Bool {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxWidth, height: maxWidth)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        // 先试 1 秒处（避开黑场片头），不行退回第 0 帧。
+        var candidates = [CMTime.zero]
+        if durationSeconds.isFinite, durationSeconds > 2 {
+            candidates.insert(
+                CMTime(seconds: min(1.0, durationSeconds * 0.1), preferredTimescale: 600),
+                at: 0
+            )
+        }
+        for time in candidates {
+            guard let cgImage = try? generator.copyCGImage(at: time, actualTime: nil),
+                  let data = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.8)
+            else { continue }
+            let output = URL(fileURLWithPath: outputPath)
+            do {
+                try FileManager.default.createDirectory(
+                    at: output.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try data.write(to: output, options: .atomic)
+                return true
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    // MARK: 挂载存储
+
+    private func loadMounts() -> [String: [String: String]] {
+        UserDefaults.standard.dictionary(forKey: defaultsKey)
+            as? [String: [String: String]] ?? [:]
+    }
+
+    private func saveMounts(_ mounts: [String: [String: String]]) {
+        UserDefaults.standard.set(mounts, forKey: defaultsKey)
+    }
+
+    /// 解析 bookmark。返回 (url, stale)；解析失败 url=nil。
+    private func resolve(_ record: [String: String]) -> (url: URL?, stale: Bool) {
+        guard let base64 = record["bookmark"],
+              let data = Data(base64Encoded: base64) else { return (nil, true) }
+        var stale = false
+        do {
+            let url = try URL(
+                resolvingBookmarkData: data, options: [],
+                relativeTo: nil, bookmarkDataIsStale: &stale
+            )
+            return (url, stale)
+        } catch {
+            return (nil, true)
+        }
+    }
+
+    private func describe(id: String, record: [String: String]) -> [String: Any] {
+        let (url, stale) = resolve(record)
+        var accessible = false
+        if let url = url {
+            let started = url.startAccessingSecurityScopedResource()
+            accessible = FileManager.default.fileExists(atPath: url.path)
+            if started { url.stopAccessingSecurityScopedResource() }
+            // stale 但还读得到：顺手刷新 bookmark，下次不再报失效。
+            if stale && accessible { refreshBookmark(id: id, url: url) }
+        }
+        return [
+            "id": id,
+            "name": record["name"] ?? url?.lastPathComponent ?? "",
+            "path": url?.path ?? "",
+            "scope": record["scope"] ?? "local",
+            "stale": stale && !accessible,
+            "accessible": accessible,
+        ]
+    }
+
+    private func refreshBookmark(id: String, url: URL) {
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? url.bookmarkData(
+            options: [], includingResourceValuesForKeys: nil, relativeTo: nil
+        ) else { return }
+        var mounts = loadMounts()
+        mounts[id]?["bookmark"] = data.base64EncodedString()
+        saveMounts(mounts)
+    }
+
+    // MARK: access 引用计数
+
+    private func startAccess(id: String) -> [String: Any] {
+        if var held = accessed[id] {
+            held.count += 1
+            accessed[id] = held
+            return describeHeld(id: id, url: held.url)
+        }
+        guard let record = loadMounts()[id] else {
+            return ["id": id, "name": "", "path": "", "scope": "local",
+                    "stale": true, "accessible": false]
+        }
+        let (url, stale) = resolve(record)
+        guard let url = url, url.startAccessingSecurityScopedResource() else {
+            var info = describe(id: id, record: record)
+            info["stale"] = true
+            info["accessible"] = false
+            return info
+        }
+        let accessible = FileManager.default.fileExists(atPath: url.path)
+        if !accessible {
+            url.stopAccessingSecurityScopedResource()
+            var info = describe(id: id, record: record)
+            info["stale"] = true
+            info["accessible"] = false
+            return info
+        }
+        if stale { refreshBookmark(id: id, url: url) }
+        accessed[id] = (url: url, count: 1)
+        return [
+            "id": id, "name": record["name"] ?? url.lastPathComponent,
+            "path": url.path, "scope": record["scope"] ?? "local",
+            "stale": false, "accessible": true,
+        ]
+    }
+
+    private func describeHeld(id: String, url: URL) -> [String: Any] {
+        let record = loadMounts()[id] ?? [:]
+        return [
+            "id": id, "name": record["name"] ?? url.lastPathComponent,
+            "path": url.path, "scope": record["scope"] ?? "local",
+            "stale": false,
+            "accessible": FileManager.default.fileExists(atPath: url.path),
+        ]
+    }
+
+    private func stopAccess(id: String) {
+        guard var held = accessed[id] else { return }
+        held.count -= 1
+        if held.count <= 0 {
+            held.url.stopAccessingSecurityScopedResource()
+            accessed.removeValue(forKey: id)
+        } else {
+            accessed[id] = held
+        }
+    }
+
+    private func unmount(id: String) {
+        if let held = accessed.removeValue(forKey: id) {
+            held.url.stopAccessingSecurityScopedResource()
+        }
+        var mounts = loadMounts()
+        mounts.removeValue(forKey: id)
+        saveMounts(mounts)
+    }
+
+    // MARK: 选文件夹
+
+    private func pickFolder(scope: String, result: @escaping FlutterResult) {
+        guard pendingPick == nil else {
+            result(FlutterError(code: "busy", message: "正在选择文件夹", details: nil))
+            return
+        }
+        guard let presenter = topViewController() else {
+            result(FlutterError(code: "no_window", message: "找不到可呈现的窗口", details: nil))
+            return
+        }
+        pendingPick = result
+        pendingScope = scope
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [UTType.folder], asCopy: false
+        )
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        presenter.present(picker, animated: true)
+    }
+
+    private func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+            ?? scenes.first
+        var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            ?? scene?.windows.first?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+
+    func documentPicker(
+        _ controller: UIDocumentPickerViewController,
+        didPickDocumentsAt urls: [URL]
+    ) {
+        let result = pendingPick
+        pendingPick = nil
+        guard let url = urls.first else {
+            result?(nil)
+            return
+        }
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try url.bookmarkData(
+                options: [], includingResourceValuesForKeys: nil, relativeTo: nil
+            )
+            var mounts = loadMounts()
+            // 同 scope 同路径已挂载：直接返回旧的，不重复建。
+            if let existing = mounts.first(where: {
+                $0.value["scope"] == pendingScope
+                    && resolve($0.value).url?.path == url.path
+            }) {
+                result?(describe(id: existing.key, record: existing.value))
+                return
+            }
+            let id = UUID().uuidString
+            let record = [
+                "name": url.lastPathComponent,
+                "scope": pendingScope,
+                "bookmark": data.base64EncodedString(),
+            ]
+            mounts[id] = record
+            saveMounts(mounts)
+            result?([
+                "id": id, "name": url.lastPathComponent, "path": url.path,
+                "scope": pendingScope, "stale": false, "accessible": true,
+            ])
+        } catch {
+            result?(FlutterError(
+                code: "bookmark_failed",
+                message: "保存文件夹访问权限失败：\(error.localizedDescription)",
+                details: nil
+            ))
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        pendingPick?(nil)
+        pendingPick = nil
     }
 }

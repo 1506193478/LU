@@ -570,29 +570,30 @@ class LuSectionHead extends StatelessWidget {
   }
 }
 
-/// 资源库卡片的四色渐变（预览稿 `.tone-*`）。
+/// 资源库卡片底色：统一低饱和蓝灰，只带一丝类型色倾向。
+/// 类型识别靠小图标颜色，不靠整卡染色；无白卡、无高饱和整卡。
 class LuLibTone {
   LuLibTone._();
 
   static const amber = <Color>[
-    Color(0xFFD8D3C2),
-    Color(0xFFCFC7AE),
-    Color(0xFFC2B894),
+    Color(0xFFD3D8DC),
+    Color(0xFFC6D0DA),
+    Color(0xFFB4C3D2),
   ];
   static const gold = <Color>[
-    Color(0xFFD6D0BE),
-    Color(0xFFCBC2A6),
-    Color(0xFFBDB08C),
+    Color(0xFFD2D7DA),
+    Color(0xFFC4CED8),
+    Color(0xFFB1C1D1),
   ];
   static const sky = <Color>[
-    Color(0xFFC4D2E4),
-    Color(0xFFB6C7DC),
-    Color(0xFFA9BCD4),
+    Color(0xFFCBD9EA),
+    Color(0xFFBCCBDD),
+    Color(0xFFABC0D6),
   ];
   static const green = <Color>[
-    Color(0xFFC3D4CB),
-    Color(0xFFB2C8BC),
-    Color(0xFF9FB8AA),
+    Color(0xFFC8D6D8),
+    Color(0xFFB9CBD2),
+    Color(0xFFA9BFC9),
   ];
 }
 

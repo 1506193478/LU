@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -16,6 +17,7 @@ import 'package:XL/pages/emby/player/emby_player_controller.dart';
 import 'package:XL/pages/emby/player/emby_player_panels.dart';
 import 'package:XL/pages/emby/player/emby_scrub_math.dart';
 import 'package:XL/bean/settings/liquid_glass_controller.dart';
+import 'package:XL/services/emby/emby_orientation_prefs.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/player/emby_pip.dart';
 import 'package:XL/services/player/pip_utils.dart';
@@ -75,6 +77,15 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   bool _verticalActive = false;
   int _verticalToken = 0;
   int _brightnessApplyToken = 0;
+  int _volumeApplyToken = 0;
+
+  /// 上次读到的系统音量 0~1（右侧竖滑调系统音量，不再调 mpv 应用内音量；
+  /// 应用内音量/增益仍在面板里）。null=还没读到。
+  double? _lastSystemVolume;
+
+  /// 本次竖滑会话是否走系统音量；读/写系统音量失败时切 false，
+  /// 回退应用内音量并在 HUD 如实提示。
+  bool _verticalUseSystemVolume = true;
 
   double _lastBrightness = 0.5;
   bool _brightnessTouched = false;
@@ -93,6 +104,14 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
   // 长按倍速：按下切 2×，松手恢复原速。
   double? _longPressRestoreRate;
 
+  // 屏幕方向三设置项（进入/切换/横屏朝向，见 EmbyOrientationPrefs）。
+  // _orientationIndex 记录上次按哪一集应用过方向：index 变了就是切集，
+  // 按「切换视频后」设置走；同集重开（黑屏回退/解码切换）不重复转。
+  int _orientationIndex = -1;
+
+  /// 适应宽高但尺寸还没拿到时挂起的模式，尺寸出来立刻补转。
+  EmbyOrientationMode? _pendingFitMode;
+
   @override
   void initState() {
     super.initState();
@@ -107,7 +126,18 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     );
     if (!_isDesktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      // 进入播放器屏幕方向（默认强制横屏）；切集走切换设置，
+      // 靠 controller 通知里的 index 变化触发。
+      _orientationIndex = controller.index;
+      _applyOrientation(EmbyOrientationPrefs.enterMode);
+      controller.addListener(_onControllerOrientation);
       _readInitialBrightness();
+      // 竖滑调系统音量时不弹系统音量 HUD（我们有自己的 HUD）；
+      // dispose 时恢复，避免退出后物理键也不显示。
+      unawaited(
+        FlutterVolumeController.updateShowSystemUI(false).catchError((_) {}),
+      );
+      unawaited(_readSystemVolume());
     }
     if (EmbyPip.isIOS) {
       EmbyPip.setHandlers(
@@ -165,7 +195,17 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
       EmbyPip.clearHandlers();
     }
     if (!_isDesktop) {
+      controller.removeListener(_onControllerOrientation);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      // 退出播放器恢复竖屏，不把横屏锁定带回列表/详情页。
+      unawaited(
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+        ]).catchError((_) {}),
+      );
+      unawaited(
+        FlutterVolumeController.updateShowSystemUI(true).catchError((_) {}),
+      );
     }
     if (_windowFullscreen) {
       windowManager.setFullScreen(false);
@@ -173,6 +213,69 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     _focusNode.dispose();
     controller.dispose();
     super.dispose();
+  }
+
+  /// controller 通知里盯两件事：切集（index 变）按「切换视频后」
+  /// 设置转方向；适应宽高挂起时等视频尺寸出来补转。
+  /// 通知很频繁，这里只做廉价比较，不 setState。
+  void _onControllerOrientation() {
+    if (_isDesktop || !mounted) return;
+    if (controller.index != _orientationIndex) {
+      _orientationIndex = controller.index;
+      _applyOrientation(EmbyOrientationPrefs.switchMode);
+      return;
+    }
+    final pending = _pendingFitMode;
+    if (pending != null &&
+        controller.videoWidth > 0 &&
+        controller.videoHeight > 0) {
+      _applyOrientation(pending);
+    }
+  }
+
+  /// 按模式下发方向。适应宽高优先用引擎已报的尺寸，其次条目
+  /// 元数据里的视频流尺寸；都没有就挂起，等尺寸通知再补。
+  void _applyOrientation(EmbyOrientationMode mode) {
+    if (_isDesktop) return;
+    var width = controller.videoWidth;
+    var height = controller.videoHeight;
+    if (width <= 0 || height <= 0) {
+      final stream = (controller.current?.mediaSources ?? const [])
+          .map((source) => source.videoStream)
+          .whereType<EmbyMediaStream>()
+          .firstOrNull;
+      width = stream?.width ?? 0;
+      height = stream?.height ?? 0;
+    }
+    final orientations = resolveEmbyOrientations(
+      mode: mode,
+      side: EmbyOrientationPrefs.landscapeSide,
+      videoWidth: width,
+      videoHeight: height,
+    );
+    if (orientations == null) {
+      // 无变化：不锁定也不解锁，用户自己转；
+      // 适应宽高尺寸未知：挂起等尺寸。
+      _pendingFitMode = mode == EmbyOrientationMode.fitAspect ? mode : null;
+      return;
+    }
+    _pendingFitMode = null;
+    unawaited(
+      SystemChrome.setPreferredOrientations(orientations).catchError((_) {}),
+    );
+  }
+
+  /// 读当前系统音量 0~1 存起来；失败返回 null（调用方回退应用内音量）。
+  Future<double?> _readSystemVolume() async {
+    try {
+      final value = await FlutterVolumeController.getVolume();
+      if (value == null) return null;
+      final clamped = value.clamp(0.0, 1.0);
+      _lastSystemVolume = clamped;
+      return clamped;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _readInitialBrightness() async {
@@ -1738,12 +1841,41 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     final width = MediaQuery.sizeOf(context).width;
     final isVolume = details.localPosition.dx > width * 0.5;
     final token = ++_verticalToken;
+    // 右侧竖滑调系统音量：起始值先用上次读到的系统音量，
+    // 没读到先用应用内音量占位，落点异步重读回来再修正（同亮度）。
+    _verticalUseSystemVolume = !_isDesktop;
     _verticalSession = EmbyVerticalGestureSession(
       isVolume: isVolume,
-      // 音量用 baseVolume（不含增益），旧版用 volume（含增益）会越调越偏。
-      startValue: isVolume ? controller.baseVolume : _lastBrightness,
+      startValue: isVolume
+          ? (_lastSystemVolume != null
+                ? _lastSystemVolume! * 100
+                : controller.baseVolume)
+          : _lastBrightness,
       startDy: details.localPosition.dy,
     );
+    if (isVolume && !_isDesktop) {
+      unawaited(() async {
+        final value = await _readSystemVolume();
+        if (!mounted || token != _verticalToken || _verticalActive) return;
+        final session = _verticalSession;
+        if (session == null || !session.isVolume) return;
+        if (value == null) {
+          // 系统音量读不到：本次会话回退应用内音量，起始值换 baseVolume。
+          _verticalUseSystemVolume = false;
+          _verticalSession = EmbyVerticalGestureSession(
+            isVolume: true,
+            startValue: controller.baseVolume,
+            startDy: session.startDy,
+          );
+        } else {
+          _verticalSession = EmbyVerticalGestureSession(
+            isVolume: true,
+            startValue: value * 100,
+            startDy: session.startDy,
+          );
+        }
+      }());
+    }
     if (!isVolume) {
       unawaited(() async {
         try {
@@ -1788,13 +1920,34 @@ class _EmbyPlayerPageState extends State<EmbyPlayerPage> {
     // 总位移计算（当前位置 - 落点），不再是起始值 + 单帧增量。
     if (session.isVolume) {
       final next = session.valueAt(details.localPosition.dy, height, 100);
-      controller.setVolume(next);
-      _showHud(
-        '音量 ${next.round()}%',
-        icon: next <= 0.5
-            ? Icons.volume_off_rounded
-            : (next < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
-      );
+      final icon = next <= 0.5
+          ? Icons.volume_off_rounded
+          : (next < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
+      if (_verticalUseSystemVolume) {
+        final token = ++_volumeApplyToken;
+        unawaited(() async {
+          try {
+            await FlutterVolumeController.setVolume(next / 100);
+            if (!mounted || token != _volumeApplyToken) return;
+            _lastSystemVolume = next / 100;
+            _showHud('系统音量 ${next.round()}%', icon: icon);
+          } catch (_) {
+            if (!mounted || token != _volumeApplyToken) return;
+            // 系统音量写失败：本次会话回退应用内音量，如实提示。
+            _verticalUseSystemVolume = false;
+            controller.setVolume(next);
+            _showHud('应用内音量 ${next.round()}%（系统音量不可用）', icon: icon);
+          }
+        }());
+      } else {
+        controller.setVolume(next);
+        _showHud(
+          _isDesktop
+              ? '音量 ${next.round()}%'
+              : '应用内音量 ${next.round()}%（系统音量不可用）',
+          icon: icon,
+        );
+      }
     } else {
       final next = session.valueAt(details.localPosition.dy, height, 1);
       final token = ++_brightnessApplyToken;

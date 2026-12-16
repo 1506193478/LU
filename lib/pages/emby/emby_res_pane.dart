@@ -15,6 +15,7 @@ import 'package:XL/pages/emby/emby_cloud_browse_page.dart';
 import 'package:XL/pages/emby/emby_cloud_sheet.dart';
 import 'package:XL/pages/emby/emby_favorites_page.dart';
 import 'package:XL/pages/emby/emby_import_panel.dart';
+import 'package:XL/pages/emby/emby_orientation_settings.dart';
 import 'package:XL/pages/emby/emby_qr_scan_page.dart';
 import 'package:XL/pages/emby/emby_stream_settings_page.dart';
 import 'package:XL/pages/emby/emby_lu_play.dart';
@@ -23,22 +24,24 @@ import 'package:XL/pages/emby/emby_preview_style.dart';
 import 'package:XL/pages/emby/emby_server_form_page.dart';
 import 'package:XL/pages/emby/emby_unified_library_page.dart';
 import 'package:XL/pages/emby/emby_vault_browse_page.dart';
+import 'package:XL/pages/emby/local_media/local_media.dart';
+import 'package:XL/services/emby/emby_orientation_prefs.dart';
 import 'package:XL/services/emby/emby_service.dart';
 import 'package:XL/services/emby/emby_stream_prefs.dart';
 import 'package:XL/services/emby/emby_watch_log.dart';
 import 'package:XL/services/emby/lu_cloud_drive.dart';
 import 'package:XL/services/emby/lu_media_vault.dart';
 import 'package:XL/services/platform/cast_service.dart';
-import 'package:XL/services/storage/settings_keys.dart';
 import 'package:XL/services/storage/snapshot_cache.dart';
 import 'package:XL/services/storage/storage.dart';
 
 /// Emby「资源库」页签。
 ///
-/// 渐变底 + 大标题 + 右上（列表/网格、添加、扫码、更多）双材质按钮；
-/// 两列渐变卡：四个本地来源 + Emby 服务器（状态点 / 主线路 / 延迟或
-/// 最近使用）+ WebDAV/SMB/FTP + 网盘。长按卡片：震动、卡片浮起、
-/// 背景变暗模糊、液态玻璃上下文面板锚定在卡片旁（关总开关是实色）。
+/// 渐变底 + 大标题 + 右上（网格/列表、扫码、更多、添加来源）双材质按钮；
+/// 搜索框只过滤本页卡片。卡片统一低饱和蓝灰玻璃底、类型色小图标，
+/// 依次排名称、类型 · 主机、状态点 + 延迟；本地四卡、每台 Emby、
+/// 非 Emby 服务器与云盘账号一张不少。长按或点 ···：卡片浮起、背景
+/// 变暗模糊、液态玻璃管理面板锚定在卡片旁（关总开关是实色）。
 class EmbyResourcePane extends StatefulWidget {
   const EmbyResourcePane({
     super.key,
@@ -74,6 +77,10 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   bool _showMediaStats = true;
   bool _showConnState = true;
   bool _gridLayout = true;
+
+  /// 本页卡片过滤（不跳搜索页签）。
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
 
   /// 长按浮起的那张卡。
   String? _liftedId;
@@ -144,6 +151,12 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     _loadCounts();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   /// 只给服务器卡拉一次统计；拉到了顺带把状态点亮成绿色（确实连得上）。
   Future<void> _loadCounts({bool force = false}) async {
     for (final server in EmbyService.instance.servers) {
@@ -208,10 +221,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => EmbyVaultBrowsePage(
-            title: kind == 'private' ? '本地私密' : '本地文件',
-            kind: kind,
-          ),
+          builder: (_) => kind == 'private'
+              ? const LocalPrivatePage()
+              : const LocalFilesPage(),
         ),
       );
       if (mounted) setState(() {});
@@ -223,30 +235,20 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   Future<void> _openLocal(String kind) async {
     await _markUsed('local:$kind');
     if (!mounted) return;
-    // 还没有导入记录时点开就是导入（旧行为）；有记录则进浏览页看列表，
-    // 导入入口在长按面板里。
-    if (LuMediaVault.instance.entriesOf(kind).isEmpty) {
-      switch (kind) {
-        case 'gallery':
-          await _importGallery();
-        case 'link':
-          await _addLink();
-        default:
-          await _importLocal(kind);
-      }
+    // 本地/私密/相册进封面网格页（空态自带导入/挂载入口）；
+    // 网络链接无记录时点开就是添加，有记录进浏览页。
+    if (kind == 'link' && LuMediaVault.instance.entriesOf(kind).isEmpty) {
+      await _addLink();
       return;
     }
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => EmbyVaultBrowsePage(
-          title: switch (kind) {
-            'private' => '本地私密',
-            'gallery' => '相册视频',
-            'link' => '网络链接',
-            _ => '本地文件',
-          },
-          kind: kind,
-        ),
+        builder: (_) => switch (kind) {
+          'private' => const LocalPrivatePage(),
+          'gallery' => const LocalGalleryPage(),
+          'link' => const EmbyVaultBrowsePage(title: '网络链接', kind: 'link'),
+          _ => const LocalFilesPage(),
+        },
       ),
     );
     if (mounted) setState(() {});
@@ -385,6 +387,12 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       position: const RelativeRect.fromLTRB(120, 110, 20, 260),
       minWidth: 240,
       items: [
+        LuMenuItem('添加来源', icon: Icons.add_rounded, onTap: _openAddMenu),
+        LuMenuItem(
+          '服务器管理',
+          icon: Icons.dns_outlined,
+          onTap: widget.onEditServer,
+        ),
         LuMenuItem(
           '显示观看时间',
           icon: Icons.schedule_rounded,
@@ -417,7 +425,13 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
           icon: Icons.search_rounded,
           checked: _showSearch,
           onTap: () async {
-            setState(() => _showSearch = !_showSearch);
+            setState(() {
+              _showSearch = !_showSearch;
+              if (!_showSearch) {
+                _query = '';
+                _searchController.clear();
+              }
+            });
             await GStorage.putSetting(
               const SettingKey<bool>(
                 'pv.resShowSearch',
@@ -571,6 +585,26 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       ),
     ];
 
+    if (entry.emby != null) {
+      list.add((
+        LuContextAction(
+          label: entry.isCurrent ? '当前服务器' : '设为当前',
+          icon: entry.isCurrent
+              ? Icons.check_circle_rounded
+              : Icons.radio_button_unchecked_rounded,
+          subtitle: entry.isCurrent ? '正在使用这台' : '首页与媒体库改用这台',
+          enabled: !entry.isCurrent,
+        ),
+        () async {
+          await EmbyService.instance.setActive(entry.emby!.id);
+          await _markUsed(entry.id);
+          if (!mounted) return;
+          setState(() {});
+          _toast('已设为当前服务器「${entry.title}」');
+        },
+      ));
+    }
+
     if (entry.localKind != null) {
       final kind = entry.localKind!;
       final count = LuMediaVault.instance.entriesOf(kind).length;
@@ -614,7 +648,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       final probe = _probes[entry.id];
       list.add((
         LuContextAction(
-          label: '测试连接',
+          label: '测速',
           icon: Icons.speed_rounded,
           subtitle: probe == null
               ? '测一下延迟'
@@ -668,12 +702,12 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       ));
     } else if (vault != null) {
       list.add((
-        const LuContextAction(label: '管理 / 编辑服务器', icon: Icons.dns_outlined),
+        const LuContextAction(label: '编辑服务器', icon: Icons.dns_outlined),
         () => _openForm(vault.type, existing: vault),
       ));
     } else if (entry.emby != null) {
       list.add((
-        const LuContextAction(label: '管理服务器', icon: Icons.dns_outlined),
+        const LuContextAction(label: '编辑服务器', icon: Icons.dns_outlined),
         () async => widget.onEditServer(),
       ));
     }
@@ -863,6 +897,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
 
   List<_Entry> _entries() {
     final embyServers = EmbyService.instance.servers;
+    final activeId = EmbyService.instance.activeServer?.id;
     final vaultServers = LuMediaVault.instance.servers;
     String localFoot(String kind) {
       final n = LuMediaVault.instance.entriesOf(kind).length;
@@ -873,7 +908,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       _Entry(
         id: 'local:local',
         title: '本地文件',
-        subtitle: '本地',
+        subtitle: '本地 · 本机',
         localKind: 'local',
         glyph: _Glyph.folder,
         tone: _Tone.amber,
@@ -882,7 +917,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       _Entry(
         id: 'local:private',
         title: '本地私密',
-        subtitle: '私密',
+        subtitle: '私密 · 本机',
         localKind: 'private',
         glyph: _Glyph.folderLock,
         tone: _Tone.amber,
@@ -891,7 +926,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       _Entry(
         id: 'local:gallery',
         title: '相册视频',
-        subtitle: '相册',
+        subtitle: '相册 · 本机',
         localKind: 'gallery',
         glyph: _Glyph.album,
         tone: _Tone.gold,
@@ -900,7 +935,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
       _Entry(
         id: 'local:link',
         title: '网络链接',
-        subtitle: '链接',
+        subtitle: '链接 · 直链',
         localKind: 'link',
         glyph: _Glyph.link,
         tone: _Tone.sky,
@@ -910,11 +945,12 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
         _Entry(
           id: 'emby:${s.id}',
           title: s.name,
-          subtitle: '主线路 · ${Uri.tryParse(s.url)?.host ?? s.url}',
+          subtitle: 'Emby · ${Uri.tryParse(s.url)?.host ?? s.url}',
           panelSubtitle: s.url,
           glyph: _Glyph.emby,
           tone: _Tone.green,
           emby: s,
+          isCurrent: s.id == activeId,
           stats: _showMediaStats ? _counts[s.id] : null,
         ),
       for (final v in vaultServers.where((v) => !v.isEmbyLike))
@@ -931,7 +967,9 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
         _Entry(
           id: 'cloud:${a.id}',
           title: a.label.isNotEmpty ? a.label : a.typeLabel,
-          subtitle: a.typeLabel,
+          subtitle: a.user.isEmpty
+              ? '${a.typeLabel} · 云端'
+              : '${a.typeLabel} · ${a.user}',
           panelSubtitle: a.user.isEmpty ? a.typeLabel : a.user,
           glyph: _Glyph.cloud,
           tone: _Tone.gold,
@@ -940,7 +978,22 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
     ];
   }
 
-  /// 卡片右下角状态文案：延迟 > 最近使用 > 未检测。
+  /// 搜索框真过滤：名称、类型 · 主机、完整地址/账号都可命中。
+  List<_Entry> _visibleEntries(List<_Entry> entries) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return entries;
+    return entries.where((e) {
+      final haystack = [
+        e.title,
+        e.subtitle,
+        e.panelSubtitle ?? '',
+        if (e.isCurrent) '当前服务器',
+      ].join(' ').toLowerCase();
+      return q.split(RegExp(r'\s+')).every(haystack.contains);
+    }).toList();
+  }
+
+  /// 状态行文案：延迟 > 最近使用 > 未检测。
   String _statusText(_Entry entry) {
     if (entry.localKind != null) return entry.footRight;
     final probe = _probes[entry.id];
@@ -954,7 +1007,10 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   }
 
   Color? _dotColor(_Entry entry) {
-    if (!_showConnState || entry.localKind != null) return null;
+    if (!_showConnState) return null;
+    if (entry.localKind != null) {
+      return const Color(0xFF8FA3BC);
+    }
     final probe = _probes[entry.id];
     if (probe == null) return const Color(0xFFC7C7CC); // 未检测：灰
     return probe.ok ? const Color(0xFF2FBF5C) : const Color(0xFFFF3B30);
@@ -963,7 +1019,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
   @override
   Widget build(BuildContext context) {
     final dark = LuColors.isDark(context);
-    final entries = _entries();
+    final entries = _visibleEntries(_entries());
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1003,27 +1059,78 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
                   onMore: _openMoreMenu,
                 ),
               ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-                  child: LuGlassButton(
-                    label: '统一媒体库（所有服务器合并）',
-                    icon: Icons.library_books_rounded,
-                    height: 46,
-                    tone: LuGlassButtonTone.secondary,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const LuUnifiedLibraryPage(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               if (_showSearch)
                 SliverToBoxAdapter(
                   child: LuSearchField(
-                    hint: '搜索',
-                    onTap: () => _toast('搜索请到「搜索」页签'),
+                    hint: '搜索来源、服务器或主机',
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _query = value),
+                  ),
+                ),
+              // 统一媒体库只做小入口，不再占整行大按钮；右侧报当前
+              // 过滤后的来源数，搜索有没有生效一眼可见。
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    _showSearch ? 0 : 10,
+                    16,
+                    10,
+                  ),
+                  child: Row(
+                    children: [
+                      _UnifiedEntry(
+                        dark: dark,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const LuUnifiedLibraryPage(),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        _query.trim().isEmpty
+                            ? '共 ${entries.length} 个来源'
+                            : '找到 ${entries.length} 个',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: LuColors.ink3(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (entries.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.search_off_rounded,
+                          size: 30,
+                          color: LuColors.ink3(context),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '没有匹配「${_query.trim()}」的来源',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: LuColors.ink2(context),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _query = '';
+                            _searchController.clear();
+                          }),
+                          child: const Text('清除搜索'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               SliverPadding(
@@ -1087,6 +1194,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
             lifted: _liftedId == entry.id,
             onTap: () => _openEntry(entry),
             onLongPress: () => _longPressEntry(entry),
+            onMore: () => _longPressEntry(entry),
           ),
         );
       },
@@ -1110,6 +1218,7 @@ class _EmbyResourcePaneState extends State<EmbyResourcePane> {
               lifted: _liftedId == entries[i].id,
               onTap: () => _openEntry(entries[i]),
               onLongPress: () => _longPressEntry(entries[i]),
+              onMore: () => _longPressEntry(entries[i]),
             ),
           ),
         ],
@@ -1193,8 +1302,6 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
                 onTap: onToggleLayout,
               ),
               const SizedBox(width: 4),
-              LuIconBtn(icon: Icons.add_rounded, tooltip: '添加来源', onTap: onAdd),
-              const SizedBox(width: 4),
               LuIconBtn(
                 icon: Icons.qr_code_scanner_rounded,
                 tooltip: '扫码添加',
@@ -1206,6 +1313,13 @@ class _ResHeaderDelegate extends SliverPersistentHeaderDelegate {
                 circled: true,
                 tooltip: '更多选项',
                 onTap: onMore,
+              ),
+              const SizedBox(width: 4),
+              // 添加来源承接原胶囊「管理」：打开 14 源导入面板。
+              LuIconBtn(
+                icon: Icons.add_rounded,
+                tooltip: '添加来源 / 管理',
+                onTap: onAdd,
               ),
             ],
           ),
@@ -1272,6 +1386,7 @@ class _Entry {
     this.cloud,
     this.stats,
     this.footRight = '',
+    this.isCurrent = false,
   });
 
   final String id;
@@ -1288,26 +1403,32 @@ class _Entry {
   /// (电影数, 集数)，只有 Emby 服务器卡有。
   final (String, String)? stats;
   final String footRight;
+
+  /// 当前 Emby 服务器（activeServer），卡上明确标记。
+  final bool isCurrent;
 }
 
 enum _Tone { amber, gold, sky, green }
 
+/// 卡面只借一点类型色，主体始终是低饱和蓝灰（见 LuLibTone）；
+/// 类型识别靠小图标的颜色，不靠整卡高饱和染色，也不用白卡。
 const Map<_Tone, List<Color>> _toneLight = {
-  _Tone.amber: [Color(0xFFD8D3C2), Color(0xFFCFC7AE), Color(0xFFC2B894)],
-  _Tone.gold: [Color(0xFFD6D0BE), Color(0xFFCBC2A6), Color(0xFFBDB08C)],
-  _Tone.sky: [Color(0xFFC4D2E4), Color(0xFFB6C7DC), Color(0xFFA9BCD4)],
-  _Tone.green: [Color(0xFFC3D4CB), Color(0xFFB2C8BC), Color(0xFF9FB8AA)],
+  _Tone.amber: LuLibTone.amber,
+  _Tone.gold: LuLibTone.gold,
+  _Tone.sky: LuLibTone.sky,
+  _Tone.green: LuLibTone.green,
 };
 
 const Map<_Tone, Color> _toneDark = {
-  _Tone.amber: Color(0xFFFFB340),
-  _Tone.gold: Color(0xFFFFD426),
-  _Tone.sky: Color(0xFF64B5FF),
-  _Tone.green: Color(0xFF34C759),
+  _Tone.amber: Color(0xFFC99A4A),
+  _Tone.gold: Color(0xFFC7A94E),
+  _Tone.sky: Color(0xFF6E97C4),
+  _Tone.green: Color(0xFF4FA873),
 };
 
 enum _Glyph { folder, folderLock, album, link, emby, server, cloud }
 
+/// 类型色小图标：统一 30 的圆角盒，颜色只出现在这里。
 class _LibGlyph extends StatelessWidget {
   const _LibGlyph(this.kind);
 
@@ -1315,138 +1436,115 @@ class _LibGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    switch (kind) {
-      case _Glyph.emby:
-        return Container(
-          width: 31,
-          height: 31,
-          decoration: BoxDecoration(
-            color: const Color(0xFF2FBF5C),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: const Icon(
-            Icons.play_arrow_rounded,
-            color: Colors.white,
-            size: 21,
-          ),
-        );
-      case _Glyph.server:
-        return Container(
-          width: 31,
-          height: 31,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF7FB2F0), Color(0xFF3E7BD6)],
+    final (icon, colors) = switch (kind) {
+      _Glyph.folder => (
+        Icons.folder_rounded,
+        const [Color(0xFFD9A94E), Color(0xFFC08A2E)],
+      ),
+      _Glyph.folderLock => (
+        Icons.folder_rounded,
+        const [Color(0xFF8B93B8), Color(0xFF646E96)],
+      ),
+      _Glyph.album => (
+        Icons.photo_library_rounded,
+        const [Color(0xFFD9B45C), Color(0xFFBE9435)],
+      ),
+      _Glyph.link => (
+        Icons.link_rounded,
+        const [Color(0xFF7FA8D0), Color(0xFF5583B8)],
+      ),
+      _Glyph.emby => (
+        Icons.play_arrow_rounded,
+        const [Color(0xFF57B87E), Color(0xFF37945E)],
+      ),
+      _Glyph.server => (
+        Icons.dns_rounded,
+        const [Color(0xFF7FA3CC), Color(0xFF527CAE)],
+      ),
+      _Glyph.cloud => (
+        Icons.cloud_rounded,
+        const [Color(0xFF93B4D4), Color(0xFF6B8FB8)],
+      ),
+    };
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(icon, color: Colors.white, size: 17),
+          if (kind == _Glyph.folderLock)
+            const Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Icon(Icons.lock_rounded, size: 9, color: Colors.white),
             ),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: const Icon(Icons.dns_rounded, color: Colors.white, size: 18),
-        );
-      case _Glyph.cloud:
-        return Container(
-          width: 31,
-          height: 31,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFFFFC94D), Color(0xFFFF9500)],
-            ),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: const Icon(Icons.cloud_rounded, color: Colors.white, size: 19),
-        );
-      case _Glyph.link:
-        return Container(
-          width: 31,
-          height: 31,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF9CC6F5), Color(0xFF5E9BE8)],
-            ),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.link_rounded, color: Colors.white, size: 19),
-        );
-      case _Glyph.album:
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (r) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFFFFD05E), Color(0xFFFFA514)],
-          ).createShader(r),
-          child: const Icon(
-            Icons.photo_library_rounded,
-            size: 33,
-            color: Colors.white,
-          ),
-        );
-      case _Glyph.folder:
-      case _Glyph.folderLock:
-        return SizedBox(
-          width: 34,
-          height: 34,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (r) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFFFFC94D), Color(0xFFFFA514)],
-                ).createShader(r),
-                child: const Icon(
-                  Icons.folder_rounded,
-                  size: 34,
-                  color: Colors.white,
-                ),
-              ),
-              if (kind == _Glyph.folderLock)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Icon(
-                    Icons.lock_rounded,
-                    size: 12,
-                    color: Colors.white,
-                  ),
-                ),
-            ],
-          ),
-        );
-    }
+        ],
+      ),
+    );
   }
 }
 
-BoxDecoration _cardDecoration(_Tone tone, bool dark, {bool lifted = false}) {
+/// 蓝灰玻璃底卡：玻璃开是半透明蓝灰渐变，关是同布局的优化实色；
+/// 当前服务器用蓝灰强调描边区分，不换整卡颜色。
+BoxDecoration _cardDecoration(
+  _Tone tone,
+  bool dark, {
+  required bool glassEnabled,
+  required bool frostEnabled,
+  bool lifted = false,
+  bool isCurrent = false,
+}) {
   final tint = _toneDark[tone]!;
-  final colors = dark
-      ? <Color>[
-          const Color(0xFF26282F),
-          const Color(0xFF24262C),
+  final List<Color> solid = dark
+      ? [
+          const Color(0xFF272C35),
+          const Color(0xFF232830),
           Color.alphaBlend(
-            tint.withValues(alpha: 0.18),
-            const Color(0xFF23252B),
+            tint.withValues(alpha: 0.10),
+            const Color(0xFF20242C),
           ),
         ]
-      : _toneLight[tone]!;
+      : [
+          Color.lerp(
+            _toneLight[tone]![0],
+            LuSurfacePalette.lightGlassTop,
+            0.45,
+          )!,
+          Color.lerp(_toneLight[tone]![1], LuSurfacePalette.lightCard, 0.45)!,
+          Color.lerp(_toneLight[tone]![2], LuSurfacePalette.lightRaised, 0.45)!,
+        ];
+  final alphas = glassEnabled
+      ? (frostEnabled ? const [0.80, 0.72, 0.66] : const [0.68, 0.60, 0.54])
+      : const [1.0, 1.0, 1.0];
+  final accent = dark ? const Color(0xFF7FA8D0) : const Color(0xFF4A7FB5);
   return BoxDecoration(
     borderRadius: BorderRadius.circular(18),
     gradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: colors,
-      stops: const [0, 0.42, 1],
+      colors: [
+        for (var i = 0; i < solid.length; i++)
+          solid[i].withValues(
+            alpha: dark && glassEnabled ? alphas[i] + 0.12 : alphas[i],
+          ),
+      ],
+      stops: const [0, 0.45, 1],
     ),
     border: Border.all(
-      color: dark
-          ? Colors.white.withValues(alpha: lifted ? 0.22 : 0.07)
+      color: isCurrent
+          ? accent.withValues(alpha: dark ? 0.75 : 0.65)
+          : dark
+          ? Colors.white.withValues(alpha: lifted ? 0.22 : 0.08)
           : Colors.white.withValues(alpha: 0.38),
+      width: isCurrent ? 1.4 : 1,
     ),
     boxShadow: [
       BoxShadow(
@@ -1458,7 +1556,218 @@ BoxDecoration _cardDecoration(_Tone tone, bool dark, {bool lifted = false}) {
   );
 }
 
-/// 网格卡：按压形变、长按浮起、状态点、语义标注。
+/// 「当前」小标签，贴在当前 Emby 服务器卡上。
+class _CurrentChip extends StatelessWidget {
+  const _CurrentChip({required this.dark, this.long = false});
+
+  final bool dark;
+  final bool long;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = dark ? const Color(0xFF9DBFE4) : const Color(0xFF35618F);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: dark ? 0.20 : 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.35), width: 0.6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.check_rounded, size: 11, color: accent),
+          const SizedBox(width: 3),
+          Text(
+            long ? '当前服务器' : '当前',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 卡上的 ···：与长按打开同一个液态玻璃管理面板。
+class _MoreBtn extends StatelessWidget {
+  const _MoreBtn({required this.dark, required this.onTap});
+
+  final bool dark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPress: onTap,
+      child: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: dark
+              ? Colors.white.withValues(alpha: 0.07)
+              : Colors.white.withValues(alpha: 0.22),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          Icons.more_horiz_rounded,
+          size: 18,
+          color: dark
+              ? Colors.white.withValues(alpha: 0.65)
+              : const Color(0xFF4A5E76),
+        ),
+      ),
+    );
+  }
+}
+
+/// 状态行：状态点 + 延迟/最近使用同行，媒体统计靠右。
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({
+    required this.entry,
+    required this.dark,
+    required this.statusText,
+    required this.dotColor,
+  });
+
+  final _Entry entry;
+  final bool dark;
+  final String statusText;
+  final Color? dotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink3 = dark
+        ? Colors.white.withValues(alpha: 0.45)
+        : const Color(0xFF53677F);
+    return Row(
+      children: [
+        if (dotColor != null) ...[
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: dotColor!.withValues(alpha: 0.45),
+                  blurRadius: 5,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          statusText,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: ink3,
+          ),
+        ),
+        if (entry.stats != null) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${entry.stats!.$1} 电影 · ${entry.stats!.$2} 集',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: TextStyle(fontSize: 11.5, color: ink3),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 统一媒体库小入口：紧凑胶囊，不占整行。
+class _UnifiedEntry extends StatelessWidget {
+  const _UnifiedEntry({required this.dark, required this.onTap});
+
+  final bool dark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return LuGlassBuilder(
+      builder: (context, glass) => LuPressScale(
+        onTap: onTap,
+        scale: 0.94,
+        semanticLabel: '统一媒体库，所有服务器合并',
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? [
+                      const Color(
+                        0xFF2A303A,
+                      ).withValues(alpha: glass.enabled ? 0.82 : 1),
+                      const Color(
+                        0xFF232830,
+                      ).withValues(alpha: glass.enabled ? 0.78 : 1),
+                    ]
+                  : [
+                      LuSurfacePalette.lightGlassTop.withValues(
+                        alpha: glass.enabled ? 0.72 : 1,
+                      ),
+                      LuSurfacePalette.lightRaised.withValues(
+                        alpha: glass.enabled ? 0.62 : 1,
+                      ),
+                    ],
+            ),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: dark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : Colors.white.withValues(alpha: 0.40),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.library_books_rounded,
+                size: 16,
+                color: LuColors.ink2(context),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '统一媒体库',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: LuColors.ink(context),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 15,
+                color: LuColors.ink3(context),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 网格卡：图标 + 当前标签 + ··· / 名称 / 类型 · 主机 / 状态行。
 class _LibCard extends StatelessWidget {
   const _LibCard({
     super.key,
@@ -1469,6 +1778,7 @@ class _LibCard extends StatelessWidget {
     required this.lifted,
     required this.onTap,
     required this.onLongPress,
+    required this.onMore,
   });
 
   final _Entry entry;
@@ -1478,13 +1788,14 @@ class _LibCard extends StatelessWidget {
   final bool lifted;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
     final ink = LuColors.ink(context);
-    final ink3 = dark
-        ? Colors.white.withValues(alpha: 0.42)
-        : const Color(0xFF8A8A8E);
+    final ink2 = dark
+        ? Colors.white.withValues(alpha: 0.55)
+        : const Color(0xFF3F5068);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
     return AnimatedScale(
@@ -1496,120 +1807,71 @@ class _LibCard extends StatelessWidget {
         onLongPress: onLongPress,
         scale: 0.955,
         semanticLabel:
-            '${entry.title}，${entry.subtitle}${statusText.isEmpty ? '' : '，$statusText'}',
-        semanticHint: '长按打开更多操作',
-        child: AnimatedContainer(
-          duration: Duration(milliseconds: reduce ? 0 : 260),
-          curve: Curves.easeOutCubic,
-          decoration: _cardDecoration(entry.tone, dark, lifted: lifted),
-          padding: const EdgeInsets.fromLTRB(14, 13, 13, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            entry.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
-                              letterSpacing: -0.4,
-                              color: ink,
-                            ),
-                          ),
-                        ),
-                        if (dotColor != null)
-                          Container(
-                            width: 7,
-                            height: 7,
-                            margin: const EdgeInsets.only(left: 4, top: 2),
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: dotColor!.withValues(alpha: 0.45),
-                                  blurRadius: 5,
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  _LibGlyph(entry.glyph),
-                ],
-              ),
-              if (entry.stats != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 9),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.movie_creation_outlined,
-                        size: 13,
-                        color: dark
-                            ? Colors.white.withValues(alpha: 0.5)
-                            : const Color(0xFF5E5E64),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(entry.stats!.$1, style: _statStyle(dark)),
-                      const SizedBox(width: 11),
-                      Icon(
-                        Icons.videocam_outlined,
-                        size: 13,
-                        color: dark
-                            ? Colors.white.withValues(alpha: 0.5)
-                            : const Color(0xFF5E5E64),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(entry.stats!.$2, style: _statStyle(dark)),
+            '${entry.title}，${entry.subtitle}'
+            '${entry.isCurrent ? '，当前服务器' : ''}'
+            '${statusText.isEmpty ? '' : '，$statusText'}',
+        semanticHint: '点右上角更多或长按打开管理面板',
+        child: LuGlassBuilder(
+          builder: (context, glass) => AnimatedContainer(
+            duration: Duration(milliseconds: reduce ? 0 : 260),
+            curve: Curves.easeOutCubic,
+            decoration: _cardDecoration(
+              entry.tone,
+              dark,
+              glassEnabled: glass.enabled,
+              frostEnabled: glass.frostEnabled,
+              lifted: lifted,
+              isCurrent: entry.isCurrent,
+            ),
+            padding: const EdgeInsets.fromLTRB(13, 11, 11, 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    _LibGlyph(entry.glyph),
+                    const Spacer(),
+                    if (entry.isCurrent) ...[
+                      _CurrentChip(dark: dark),
+                      const SizedBox(width: 6),
                     ],
+                    _MoreBtn(dark: dark, onTap: onMore),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    letterSpacing: -0.4,
+                    color: ink,
                   ),
                 ),
-              const Spacer(),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      entry.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: ink3,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(statusText, style: TextStyle(fontSize: 12, color: ink3)),
-                ],
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  entry.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: ink2),
+                ),
+                const Spacer(),
+                _StatusRow(
+                  entry: entry,
+                  dark: dark,
+                  statusText: statusText,
+                  dotColor: dotColor,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
-
-  static TextStyle _statStyle(bool dark) => TextStyle(
-    fontSize: 12.5,
-    fontWeight: FontWeight.w500,
-    color: dark
-        ? Colors.white.withValues(alpha: 0.55)
-        : const Color(0xFF5E5E64),
-  );
 }
 
 /// 列表行：与网格卡同一套数据/动作，只是横向排布。
@@ -1623,6 +1885,7 @@ class _LibRow extends StatelessWidget {
     required this.lifted,
     required this.onTap,
     required this.onLongPress,
+    required this.onMore,
   });
 
   final _Entry entry;
@@ -1632,13 +1895,14 @@ class _LibRow extends StatelessWidget {
   final bool lifted;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
     final ink = LuColors.ink(context);
-    final ink3 = dark
-        ? Colors.white.withValues(alpha: 0.42)
-        : const Color(0xFF8A8A8E);
+    final ink2 = dark
+        ? Colors.white.withValues(alpha: 0.55)
+        : const Color(0xFF3F5068);
     final reduce = MediaQuery.disableAnimationsOf(context);
 
     return AnimatedScale(
@@ -1650,69 +1914,73 @@ class _LibRow extends StatelessWidget {
         onLongPress: onLongPress,
         scale: 0.98,
         semanticLabel:
-            '${entry.title}，${entry.subtitle}${statusText.isEmpty ? '' : '，$statusText'}',
-        semanticHint: '长按打开更多操作',
-        child: AnimatedContainer(
-          duration: Duration(milliseconds: reduce ? 0 : 260),
-          curve: Curves.easeOutCubic,
-          decoration: _cardDecoration(entry.tone, dark, lifted: lifted),
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-          child: Row(
-            children: [
-              _LibGlyph(entry.glyph),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            entry.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.4,
-                              color: ink,
+            '${entry.title}，${entry.subtitle}'
+            '${entry.isCurrent ? '，当前服务器' : ''}'
+            '${statusText.isEmpty ? '' : '，$statusText'}',
+        semanticHint: '点右侧更多或长按打开管理面板',
+        child: LuGlassBuilder(
+          builder: (context, glass) => AnimatedContainer(
+            duration: Duration(milliseconds: reduce ? 0 : 260),
+            curve: Curves.easeOutCubic,
+            decoration: _cardDecoration(
+              entry.tone,
+              dark,
+              glassEnabled: glass.enabled,
+              frostEnabled: glass.frostEnabled,
+              lifted: lifted,
+              isCurrent: entry.isCurrent,
+            ),
+            padding: const EdgeInsets.fromLTRB(13, 12, 11, 12),
+            child: Row(
+              children: [
+                _LibGlyph(entry.glyph),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                                color: ink,
+                              ),
                             ),
                           ),
-                        ),
-                        if (dotColor != null)
-                          Container(
-                            width: 7,
-                            height: 7,
-                            margin: const EdgeInsets.only(left: 5),
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      entry.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: ink3),
-                    ),
-                  ],
+                          if (entry.isCurrent) ...[
+                            const SizedBox(width: 8),
+                            _CurrentChip(dark: dark, long: true),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        entry.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: ink2),
+                      ),
+                      const SizedBox(height: 5),
+                      _StatusRow(
+                        entry: entry,
+                        dark: dark,
+                        statusText: statusText,
+                        dotColor: dotColor,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              if (entry.stats != null) ...[
-                Text(
-                  '${entry.stats!.$1} 电影 · ${entry.stats!.$2} 集',
-                  style: TextStyle(fontSize: 12, color: ink3),
-                ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
+                _MoreBtn(dark: dark, onTap: onMore),
               ],
-              Text(statusText, style: TextStyle(fontSize: 12, color: ink3)),
-              const SizedBox(width: 2),
-              Icon(Icons.chevron_right_rounded, size: 18, color: ink3),
-            ],
+            ),
           ),
         ),
       ),
@@ -1813,6 +2081,8 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
         children: [
           const LuPageHead(title: 'Emby 设置'),
           const SizedBox(height: 14),
+          // 设置顶部就是服务器管理入口：当前服务器 + 管理行，
+          // 不再埋在下面的「资源模块」里重复一份。
           LuGroup(
             children: [
               if (server != null)
@@ -1820,8 +2090,10 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   icon: Icons.play_arrow_rounded,
                   iconColor: LuColors.green,
                   title: server.name,
-                  subtitle: _version.isEmpty ? '主线路' : '$_version · 主线路',
-                  onTap: () => _toast('服务器：${server.name}'),
+                  subtitle: _version.isEmpty
+                      ? '当前服务器 · 主线路'
+                      : '当前服务器 · $_version · 主线路',
+                  onTap: () => context.pushNamed('/emby/servers'),
                 )
               else
                 LuRow(
@@ -1831,18 +2103,20 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                   subtitle: '连接 Emby / Jellyfin',
                   onTap: () => context.pushNamed('/emby/servers'),
                 ),
+              LuRow(
+                icon: Icons.dns_outlined,
+                iconColor: const Color(0xFF527CAE),
+                title: '服务器管理',
+                subtitle: '添加、编辑、切换与删除服务器',
+                value: '${widget.libraryCount} 个库',
+                onTap: () => context.pushNamed('/emby/servers'),
+                showDivider: false,
+              ),
             ],
           ),
           const LuGroupLabel('资源模块'),
           LuGroup(
             children: [
-              LuRow(
-                icon: Icons.grid_view_rounded,
-                iconColor: const Color(0xFFFF9F0A),
-                title: '服务器管理',
-                value: '${widget.libraryCount} 个库',
-                onTap: () => context.pushNamed('/emby/servers'),
-              ),
               LuRow(
                 icon: Icons.playlist_play_rounded,
                 iconColor: const Color(0xFF5E5CE6),
@@ -1903,6 +2177,72 @@ class _EmbyMinePaneState extends State<EmbyMinePane> {
                 title: '投屏',
                 value: CastService.supported ? '未连接' : '不支持',
                 onTap: _openCast,
+                showDivider: false,
+              ),
+            ],
+          ),
+          const LuGroupLabel('屏幕方向'),
+          LuGroup(
+            children: [
+              LuRow(
+                icon: Icons.screen_rotation_rounded,
+                iconColor: const Color(0xFF0A84FF),
+                title: '进入播放器屏幕方向',
+                value: EmbyOrientationPrefs.enterMode.label,
+                trailing: LuRowTrailing.widget,
+                trailingWidget: Icon(
+                  Icons.unfold_more_rounded,
+                  size: 17,
+                  color: LuColors.chev(context),
+                ),
+                onTap: () async {
+                  if (await EmbyOrientationSettingActions.pickEnterMode(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
+              ),
+              LuRow(
+                icon: Icons.swap_horiz_rounded,
+                iconColor: const Color(0xFF5E5CE6),
+                title: '切换视频后屏幕方向',
+                value: EmbyOrientationPrefs.switchMode.label,
+                trailing: LuRowTrailing.widget,
+                trailingWidget: Icon(
+                  Icons.unfold_more_rounded,
+                  size: 17,
+                  color: LuColors.chev(context),
+                ),
+                onTap: () async {
+                  if (await EmbyOrientationSettingActions.pickSwitchMode(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
+              ),
+              LuRow(
+                icon: Icons.stay_current_landscape_rounded,
+                iconColor: const Color(0xFF34C759),
+                title: '设备横屏方向',
+                value: EmbyOrientationPrefs.landscapeSide.label,
+                trailing: LuRowTrailing.widget,
+                trailingWidget: Icon(
+                  Icons.unfold_more_rounded,
+                  size: 17,
+                  color: LuColors.chev(context),
+                ),
+                onTap: () async {
+                  if (await EmbyOrientationSettingActions.pickLandscapeSide(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
                 showDivider: false,
               ),
             ],

@@ -22,9 +22,8 @@ enum MyDestination {
   emby,
   report,
   settings,
-  // 更新日历 / 观看统计。发现已移入 Emby 胶囊，想看票根入口已删。
-  discover,
-  watchlist,
+  // 更新日历 / 观看统计。发现只在 Emby 胶囊内、想看票根入口已删，
+  // 「我的」不再有这两项（TMDB / 票根数据保留）。
   calendar,
   stats,
 }

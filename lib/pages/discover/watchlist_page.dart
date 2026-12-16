@@ -3,7 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/modules/emby/emby_models.dart';
 import 'package:XL/modules/tmdb/tmdb_models.dart';
-import 'package:XL/pages/discover/discover_page.dart';
+import 'package:XL/pages/emby/emby_page.dart';
 import 'package:XL/pages/discover/discover_widgets.dart';
 import 'package:XL/pages/discover/tmdb_detail_page.dart';
 import 'package:XL/pages/emby/emby_preview_style.dart';
@@ -199,7 +199,7 @@ class _WatchlistPageState extends State<WatchlistPage> {
           ),
           const SizedBox(height: 20),
           Text(
-            '在发现页或详情页点「收一张想看票」，\n票根就会收在这里。',
+            '在胶囊「发现」或详情页点「收一张想看票」，\n票根就会收在这里。',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
@@ -209,11 +209,14 @@ class _WatchlistPageState extends State<WatchlistPage> {
           ),
           const SizedBox(height: 18),
           FilledButton.icon(
+            // 发现只在 Emby 胶囊内：落到胶囊「发现」页签，不开独立页。
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const DiscoverPage()),
+              MaterialPageRoute<void>(
+                builder: (_) => const EmbyPage(initialPane: 1),
+              ),
             ),
             icon: const Icon(Icons.explore_rounded, size: 18),
-            label: const Text('去发现页逛逛'),
+            label: const Text('去胶囊发现逛逛'),
           ),
         ],
       ),

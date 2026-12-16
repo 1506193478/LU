@@ -148,7 +148,7 @@ class EmbyVerticalGestureSession {
   /// true=右侧音量，false=左侧亮度。落点时定死，拖动中不许换边。
   final bool isVolume;
 
-  /// 落点那一刻的值：音量 0~100（baseVolume，不含增益），亮度 0~1。
+  /// 落点那一刻的值：音量 0~100（系统音量百分比，回退时为应用内音量），亮度 0~1。
   final double startValue;
 
   /// 落点的纵坐标（px）。

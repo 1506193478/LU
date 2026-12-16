@@ -3,7 +3,9 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:XL/bean/settings/settings_detail_scaffold.dart';
 import 'package:XL/bean/settings/settings_list.dart';
+import 'package:XL/pages/emby/emby_orientation_settings.dart';
 import 'package:XL/pages/emby/emby_stream_settings_page.dart';
+import 'package:XL/services/emby/emby_orientation_prefs.dart';
 import 'package:XL/services/emby/emby_auto_scrape.dart';
 import 'package:XL/services/emby/emby_home_prefs.dart';
 import 'package:XL/services/emby/emby_service.dart';
@@ -138,12 +140,6 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 },
               ),
               SettingsTile(
-                leading: Icons.explore_rounded,
-                title: const Text('发现'),
-                description: const Text('趋势、热门与为你推荐，已在库的直接能播'),
-                onPressed: (_) => context.pushNamed('/emby/discover'),
-              ),
-              SettingsTile(
                 leading: Icons.confirmation_number_outlined,
                 title: const Text('想看票根'),
                 description: const Text('一张票收好想看的'),
@@ -190,6 +186,53 @@ class _EmbySettingsPageState extends State<EmbySettingsPage> {
                 leading: Icons.picture_in_picture_alt_rounded,
                 title: Text('画中画'),
                 description: Text('在 Emby 播放器顶栏开启，mkv 自动走服务端 HLS'),
+              ),
+            ],
+          ),
+          SettingsSection(
+            title: const Text('屏幕方向'),
+            tiles: [
+              SettingsTile(
+                leading: Icons.screen_rotation_rounded,
+                title: const Text('进入播放器屏幕方向'),
+                value: Text(EmbyOrientationPrefs.enterMode.label),
+                trailing: const Icon(Icons.unfold_more_rounded),
+                onPressed: (_) async {
+                  if (await EmbyOrientationSettingActions.pickEnterMode(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
+              ),
+              SettingsTile(
+                leading: Icons.swap_horiz_rounded,
+                title: const Text('切换视频后屏幕方向'),
+                value: Text(EmbyOrientationPrefs.switchMode.label),
+                trailing: const Icon(Icons.unfold_more_rounded),
+                onPressed: (_) async {
+                  if (await EmbyOrientationSettingActions.pickSwitchMode(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
+              ),
+              SettingsTile(
+                leading: Icons.stay_current_landscape_rounded,
+                title: const Text('设备横屏方向'),
+                value: Text(EmbyOrientationPrefs.landscapeSide.label),
+                trailing: const Icon(Icons.unfold_more_rounded),
+                onPressed: (_) async {
+                  if (await EmbyOrientationSettingActions.pickLandscapeSide(
+                        context,
+                      ) &&
+                      mounted) {
+                    setState(() {});
+                  }
+                },
               ),
             ],
           ),

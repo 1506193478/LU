@@ -7,7 +7,6 @@ import 'package:XL/pages/emby/emby_page.dart';
 import 'package:XL/pages/emby/emby_server_page.dart';
 import 'package:XL/pages/emby/player/emby_player_args.dart';
 import 'package:XL/pages/emby/player/emby_player_page.dart';
-import 'package:XL/pages/discover/discover_page.dart';
 import 'package:XL/pages/discover/episode_calendar_page.dart';
 import 'package:XL/pages/discover/watch_stats_page.dart';
 import 'package:XL/pages/discover/watchlist_page.dart';
@@ -60,11 +59,12 @@ final embyModule = createModule(
         '/servers',
         child: (context, state) => const EmbyServerPage(),
       )
-      // —— TASK D：TMDB 发现 / 想看票根 / 更新日历 / 观看统计 /
-      // 重新认识 LU。入口在「我的」与 Emby 设置枢纽，不动 Emby 首页。
+      // —— 发现只在 Emby 底胶囊内，没有独立发现页：旧 `/discover`
+      // 入口（Emby 设置枢纽等）落到胶囊「发现」页签。想看票根 /
+      // 更新日历 / 观看统计 / 重新认识 LU 路由保留，数据不动。
       ..route(
         '/discover',
-        child: (context, state) => const DiscoverPage(),
+        child: (context, state) => const EmbyPage(initialPane: 1),
       )
       ..route(
         '/watchlist',

@@ -930,6 +930,9 @@ class SettingsKeys {
     luAssStyle,
     luAudioDelayMs,
     luAccentColor,
+    embyEnterOrientation,
+    embySwitchOrientation,
+    embyLandscapeSide,
   ];
 
   /// Emby / Jellyfin 服务器列表，整份 JSON 数组存在这里。
@@ -1021,6 +1024,28 @@ class SettingsKeys {
     'luAccentColor',
     0,
     group: SettingGroup.theme,
+  );
+
+  /// 进入 Emby 播放器时的屏幕方向：fit/unchanged/landscape/portrait，
+  /// 默认强制横屏。解析见 EmbyOrientationPrefs。
+  static const embyEnterOrientation = SettingKey<String>(
+    'embyEnterOrientation',
+    'landscape',
+    group: SettingGroup.emby,
+  );
+
+  /// 切换视频（切集/自动下一集）后的屏幕方向，默认无变化。
+  static const embySwitchOrientation = SettingKey<String>(
+    'embySwitchOrientation',
+    'unchanged',
+    group: SettingGroup.emby,
+  );
+
+  /// 设备横屏方向：auto/cameraLeft/cameraRight，默认自动。
+  static const embyLandscapeSide = SettingKey<String>(
+    'embyLandscapeSide',
+    'auto',
+    group: SettingGroup.emby,
   );
   static const embyAutoScrape = SettingKey<bool>(
     _SettingBoxKey.embyAutoScrape,
